@@ -84,8 +84,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn an_argument_is_quoted_only_when_the_c_runtime_would_split_it_otherwise() {
-        assert_eq!(shown(Path::new(r"C:\env\neurobrix.exe"), &["setup".into(), "two words".into(), r#"a"b"#.into(), r"d\ ".into()]),
-                   r#"C:\env\neurobrix.exe setup "two words" "a\"b" "d\ \\""#);
+        assert_eq!(shown(Path::new(r"C:\env\neurobrix.exe"), &["setup".into(), "two words".into(), r#"a"b"#.into(), r"d\ e".into(), r"f g\".into()]),
+                   r#"C:\env\neurobrix.exe setup "two words" "a\"b" "d\ e" "f g\\""#, "a backslash doubled before the closing quote only");
         assert_eq!(shown(Path::new(r"C:\my env\neurobrix.exe"), &["x\u{1b}".into()]), r#""C:\my env\neurobrix.exe" x\x1b"#);
     }
 }
