@@ -41,14 +41,26 @@ impl Fixed {
     /// compared arguments as written (before 2026-11-30); without `repeat_cycle` it caught only the same call in a row
     /// (before 2026-12-01); without `temperature` / `top_p` it sampled at temperature 0, `top_p` unset, and without
     /// `effort` it said nothing of the thinking, and without `compact_at` it compacted on overflow (before L14).
-    pub(crate) fn recorded(header: &Value) -> Fixed {
+    /// A `repeat_cycle` no build writes (0 turns the rule off; larger than today's; not a number) is refused by name
+    /// (review finding C1): the journal is neither replayed nor continued.
+    pub(crate) fn recorded(header: &Value) -> Result<Fixed, String> {
         let plan_shown = if header["plan_shown"] == "result" { PlanShown::InResult } else { PlanShown::InSystem };
         let by = if header["repeat_by"] == "value" { RepeatBy::Value } else { RepeatBy::AsWritten };
-        let longest_cycle = header["repeat_cycle"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(1);
+        let longest_cycle = recorded_cycle(&header["repeat_cycle"])?;
         let sampling = Sampling { temperature: header["temperature"].as_f64().unwrap_or(Sampling::REPRODUCIBLE.temperature),
                                   top_p: header["top_p"].as_f64(), thinking: thinking(header) };
         let compact_at = header["compact_at"].as_u64().and_then(|p| u8::try_from(p).ok());
-        Fixed { plan_shown, repeat: RepeatRule { by, longest_cycle }, sampling, compact_at }
+        Ok(Fixed { plan_shown, repeat: RepeatRule { by, longest_cycle }, sampling, compact_at })
+    }
+}
+
+/// The longest cycle a header recorded: absent, 1 (a journal written before cycles were caught); else 1 to today's.
+fn recorded_cycle(value: &Value) -> Result<usize, String> {
+    let most = RepeatRule::NEW.longest_cycle;
+    match value {
+        Value::Null => Ok(1),
+        _ => value.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| (1..=most).contains(n)).ok_or_else(|| format!(
+            "header: repeat_cycle {value} is not a value nibux writes (absent, or 1 to {most}): the journal is not replayed")),
     }
 }
 
@@ -68,8 +80,8 @@ mod tests {
         let fixed = Fixed { plan_shown: PlanShown::InResult, repeat: RepeatRule::NEW, sampling: Sampling { temperature: 0.7, top_p: Some(0.9),
                            thinking: Some(Thinking { effort: Effort::Low, param: EffortParam::ChatTemplateKwargs }) },
                            compact_at: Some(80) };
-        assert_eq!(Fixed::recorded(&fixed.header()), fixed);
-        let old = Fixed::recorded(&json!({"level": "project"}));
+        assert_eq!(Fixed::recorded(&fixed.header()).unwrap(), fixed);
+        let old = Fixed::recorded(&json!({"level": "project"})).unwrap();
         assert_eq!((old.plan_shown, old.repeat.by, old.repeat.longest_cycle), (PlanShown::InSystem, RepeatBy::AsWritten, 1));
         assert_eq!(old.sampling, Sampling::REPRODUCIBLE, "a header before L14 sampled at temperature 0, top_p unset");
         assert_eq!(old.compact_at, None, "and compacted on overflow");

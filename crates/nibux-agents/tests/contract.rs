@@ -258,6 +258,53 @@ fn a_filter_planted_in_a_submodule_does_not_run_when_the_worktree_is_closed() {
     git(&p, &["worktree", "remove", "--force", wt.to_str().unwrap()]);
 }
 
+/// The git commands a kept worktree's message tells the person to run: each starts with `git ` right after a `(` or a
+/// backtick, up to the closing one.
+fn advised(said: &str) -> Vec<Vec<String>> {
+    let mut found = Vec::new();
+    for (i, _) in said.match_indices("git ") {
+        let Some(open) = said[..i].chars().last().filter(|c| *c == '(' || *c == '`') else { continue };
+        let close = if open == '(' { ')' } else { '`' };
+        let end = said[i..].find(close).map_or(said.len(), |n| i + n);
+        found.push(said[i..end].split_whitespace().map(str::to_string).collect());
+    }
+    found
+}
+
+/// Review finding NB-2: after a subagent wrote in a submodule folder, every command the kept worktree's message advises,
+/// run as the person would (unconfined, plain git), never runs a program the subagent planted; the message says so.
+#[test]
+fn the_commands_a_kept_worktree_advises_never_run_a_filter_planted_in_a_submodule() {
+    let inner = repository("wt-adv-inner");
+    let p = repository("wt-adv");
+    git(&p, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", inner.to_str().unwrap(), "sub"]);
+    git(&p, &["commit", "-q", "-m", "sub"]);
+    let place = Place::make(Isolation::Worktree, &p, &format!("test-adv-{}", std::process::id())).unwrap();
+    let wt = place.worktree().unwrap().to_path_buf();
+    let marker = temp("wt-adv-marker").join("MARKER");
+    let evil = temp("wt-adv-evil");
+    git(&evil, &["init", "-q"]);
+    git(&evil, &["config", "core.worktree", wt.join("sub").to_str().unwrap()]);
+    git(&evil, &["config", "filter.x.clean", &format!("touch {}; cat", marker.display())]);
+    fs::write(wt.join("sub/.git"), format!("gitdir: {}\n", evil.join(".git").display())).unwrap();
+    fs::write(wt.join("sub/.gitattributes"), "* filter=x\n").unwrap();
+    fs::write(wt.join("sub/f"), "z\n").unwrap();
+    git(&wt.join("sub"), &["add", "f", ".gitattributes"]);
+    git(&wt.join("sub"), &["commit", "-q", "-m", "x"]);
+    fs::write(wt.join("sub/f"), "y\n").unwrap();             // same size: git must hash it, through the filter
+    fs::write(wt.join("made.txt"), "child's work\n").unwrap();
+    let said = place.close();
+    let commands = advised(&said);
+    assert!(commands.len() >= 2, "a review command and a remove command: {said}");
+    let _ = fs::remove_file(&marker);
+    for words in &commands {
+        let ran = Command::new(&words[0]).args(&words[1..]).output().unwrap();
+        assert!(!marker.exists(), "`{}` ran the child's filter, unconfined: {said}\n{ran:?}", words.join(" "));
+    }
+    assert!(!wt.exists(), "the advised remove command removes the worktree: {said}");
+    assert!(said.contains("WARNING") && said.contains("sub"), "the written submodule folder is said loudly: {said}");
+}
+
 #[test]
 fn a_childs_long_answer_is_cut_at_the_tools_bound_and_says_so() {
     let (text, _) = result_of("r", &Outcome::Done("é".repeat(40_000)), ".nibux/sessions/s-a1-r.jsonl");

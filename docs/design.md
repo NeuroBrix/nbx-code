@@ -643,7 +643,11 @@ outside the sandbox. So, on Linux:
 - **bubblewrap first** (`--ro-bind` lays `.git` and `.nibux` read-only over the writable project). A mount needs
   its path to exist: a one-shot command gathers the disk at each run; a long-lived program (§26) is mounted once, so
   a read-only directory missing at its start is first made EMPTY and laid read-only like a real one (git ignores an
-  empty `.git`), and removed when the program stops if it is still that empty directory (review finding B9-1);
+  empty `.git`), and removed when the program stops if it is still that empty directory (review finding B9-1). A
+  `.git` or `.nibux` that is a LINK TO NOTHING cannot be made nor laid read-only, and its target, once a command made
+  it, would be writable (on every OS: Seatbelt judges the path a write resolves to): at the project level it refuses
+  every command and program by name, before anything starts ("… is a link to nothing … remove the link or make its
+  target, or run with --level read-only");
 - **where bubblewrap is missing,** Landlock + seccomp runs the READ-ONLY level, which is complete under it, and the
   project level is refused by name: "the project level needs bubblewrap on Linux… install bubblewrap, or run with
   --level read-only";
@@ -1225,7 +1229,9 @@ asks, is refused, and the line says how to allow it.
 
 **Limits of this lot, said:** no subagent inside a subagent; children never run at the same time (the loop's order);
 the child's steps are not shown live (its journal holds them); a kept worktree is the person's to merge or remove
-(`git worktree remove <path>`); MCP servers and hooks stay the parent's (confined by the parent project's policy,
+(`git -C <repo> worktree remove --force <path>`, reviewed with `git -C <path> diff --ignore-submodules=all`: review
+finding NB-2 — the message advises only commands that never go into a submodule folder, where the child may have
+written a `.git` naming a program, and warns loudly when it wrote in one); MCP servers and hooks stay the parent's (confined by the parent project's policy,
 not the worktree's).
 
 ## 31. SessionStart and Stop hooks, recorded and replayed (lot L7, 2026-11-30)

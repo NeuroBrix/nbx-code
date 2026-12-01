@@ -130,7 +130,7 @@ pub(super) fn resumed(base: Base, options: &Options, path: &Path) -> Result<Sess
     let name = events[0].data["session"].as_str().unwrap_or_default().to_string();
     let rules = Rules::from_json(&header["rules"])?;
     let started: Vec<String> = header["session_start"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-    let fixed = Fixed::recorded(&header);
+    let fixed = Fixed::recorded(&header)?;
     let setup = with_started(setup(options, &base.catalogue, fixed), &started);
     let recorded = Current { model: header["model"].as_str().unwrap_or_default().to_string(), thinking: fixed.sampling.thinking };
     let current = Current { model: options.model.clone().unwrap_or_default(), thinking: switched_thinking(options, &base, &recorded) };

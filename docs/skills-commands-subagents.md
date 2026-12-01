@@ -179,6 +179,9 @@ replay with `nibux verify`.
 
 **`isolation: worktree`.** The subagent works in a fresh git worktree in a temporary folder, never in your project.
 If it changed something, the worktree is kept and its path, `git status` and `git diff --stat` are in the result;
-if not, it is removed. Outside a git repository this is refused by name, and the subagent does not run.
+if not, it is removed. Review and remove a kept worktree with the two commands the result gives
+(`git -C <worktree> diff --ignore-submodules=all`, then `git -C <repo> worktree remove --force <worktree>`): a plain
+`git diff` or `git status` inside a submodule folder the subagent wrote in can run a program it planted there, and the
+result says so in a WARNING line when it wrote in one. Outside a git repository this is refused by name, and the subagent does not run.
 
 Limits: subagents run one at a time, and their steps are not shown live (they are in their journal).

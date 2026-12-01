@@ -29,7 +29,7 @@
 //! - Without a human, a call that asks is answered no, and the model is told which option would allow it.
 //! - The home is read from the user database, never from `$HOME`; a `$HOME` that disagrees is refused by name.
 //! - Exit codes: 0 done (or verified), 1 a session that does not verify, 2 cut by the token bound, 3 the turn limit,
-//!   4 failed, 5 cancelled, 6 stuck (the same call with the same result three times in a row), 64 a refusal before anything started (usage, the level, the home).
+//!   4 failed, 5 cancelled, 6 stuck (the same call, or the same cycle of 2 or 3 calls, with the same results three times in a row), 64 a refusal before anything started (usage, the level, the home).
 
 mod args;
 mod builtins;

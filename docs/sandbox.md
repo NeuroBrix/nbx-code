@@ -6,7 +6,9 @@ so by name and runs nothing.
 
 ## Two levels
 
-- `--level project` (the default): the command may write in the project, never in `.git` or `.nibux`.
+- `--level project` (the default): the command may write in the project, never in `.git` or `.nibux`. If `.git` or
+  `.nibux` is a link to something that does not exist, no command runs at this level (refused by name): a command
+  could create what the link points to, which nothing would keep read-only.
 - `--level read-only`: the command writes only in a private temporary directory.
 
 At both levels:

@@ -63,6 +63,9 @@ pub enum SandboxError {
     NotInstalled { driver: &'static str, path: &'static str },
     /// Linux without bubblewrap: the project level cannot keep `.git` read-only (Landlock alone).
     NeedsBubblewrap,
+    /// At the project level, `.git` or `.nibux` is a link whose target does not exist (review finding B9-1, open point 1):
+    /// a program could create the target, which nothing lays read-only, and plant a git hook there.
+    DanglingReadOnly(std::path::PathBuf),
     /// The command could not be started.
     Spawn(String),
 }
@@ -79,6 +82,10 @@ impl fmt::Display for SandboxError {
                 f, "the project level and the proxied network need bubblewrap on Linux (/usr/bin/bwrap): without it the \
                     sandbox cannot keep .git and .nibux read-only inside the project, nor bridge the proxy; install \
                     bubblewrap, or run with --level read-only and --network none"),
+            SandboxError::DanglingReadOnly(path) => write!(
+                f, "{} is a link to nothing: at the project level nibux keeps it read-only, and a command could create \
+                    what it points to and plant a git hook there; remove the link or make its target, or run with \
+                    --level read-only. The command is not run", path.display()),
             SandboxError::Spawn(why) => write!(f, "the command could not be started: {why}"),
         }
     }
@@ -95,6 +102,7 @@ pub fn run(command: &str, policy: &Policy, env: &[(String, String)], limit: Dura
 /// writer: the write itself is then judged by the profile, like any other).
 pub fn run_with_input(command: &str, input: &[u8], policy: &Policy, env: &[(String, String)], limit: Duration)
                       -> Result<Outcome, SandboxError> {
+    refuse_dangling_read_only(policy)?;
     let scratch = process::Scratch::new().map_err(|e| SandboxError::Spawn(e.to_string()))?;
     let (child_env, stripped) = environment::for_child(env, policy, scratch.path());
     let (argv, hook) = confined(command, policy, scratch.path())?;
@@ -108,6 +116,7 @@ pub fn start(argv: &[String], policy: &Policy, env: &[(String, String)]) -> Resu
     if argv.is_empty() {
         return Err(SandboxError::Spawn("no program to start".to_string()));
     }
+    refuse_dangling_read_only(policy)?;
     let scratch = process::Scratch::new().map_err(|e| SandboxError::Spawn(e.to_string()))?;
     let held = held_read_only(policy).map_err(|e| SandboxError::Spawn(format!("a read-only directory could not be made: {e}")))?;
     let (child_env, stripped) = environment::for_child(env, policy, scratch.path());
@@ -115,6 +124,22 @@ pub fn start(argv: &[String], policy: &Policy, env: &[(String, String)]) -> Resu
     let (argv, hook) = confined(&line, policy, scratch.path())?;
     let child = process::start(&argv, &policy.project, &child_env, hook).map_err(SandboxError::Spawn)?;
     Ok(Running::new(child, scratch, held, stripped))
+}
+
+/// At the project level, a read-only directory (`.git`, `.nibux`) that is a link to nothing is refused by name: every
+/// driver lays read-only only what exists (bubblewrap mounts what it finds; Seatbelt judges the path a write resolves
+/// to), so the link's target, once a command made it, would be writable. Every OS, a one-shot command or a long-lived
+/// program alike. At the read-only level nothing in the project is writable: nothing to refuse.
+fn refuse_dangling_read_only(policy: &Policy) -> Result<(), SandboxError> {
+    if policy.level != Level::Project {
+        return Ok(());
+    }
+    let dangling = |path: &std::path::PathBuf| std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+        && std::fs::metadata(path).is_err();
+    match policy.project_read_only.iter().map(|name| policy.project.join(name)).find(dangling) {
+        Some(path) => Err(SandboxError::DanglingReadOnly(path)),
+        None => Ok(()),
+    }
 }
 
 /// Linux, under bubblewrap, at the project level: the read-only directories (`.git`, `.nibux`) missing at a

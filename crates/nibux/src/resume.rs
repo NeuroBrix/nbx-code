@@ -56,7 +56,7 @@ fn refuse_recorded_flags(options: &Options, journal: &Path) -> Result<(), String
 /// a flag is kept (the switch). A key an older header lacks is what nibux did then (`Fixed::recorded`).
 fn from_header(options: &mut Options, header: &Value, journal: &Path) -> Result<(), String> {
     let said = format!("the header of {}", journal.display());
-    let fixed = Fixed::recorded(header);
+    let fixed = Fixed::recorded(header)?;
     options.sampling = nibux_context::Sampling { thinking: None, ..fixed.sampling };
     options.compact_at = fixed.compact_at;
     options.read = header["read"].as_array().into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect();

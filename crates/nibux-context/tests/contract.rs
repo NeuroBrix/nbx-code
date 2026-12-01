@@ -402,3 +402,19 @@ fn a_compaction_asked_now_is_the_same_request_saying_it_was_asked_and_nothing_to
     again.push(ev(last + 1, Kind::User, events::user("Next.")));
     assert_eq!(nibux_context::compaction_now(&again, &setup()), Err(ContextError::NothingToCompact), "nothing answered since the last");
 }
+
+/// Review finding C1: the rule's longest cycle comes from a journal's header on replay; however large it is, the rule looks
+/// no further than the calls made (a cycle longer than half of them cannot have gone round twice) and ends at once.
+#[test]
+fn a_huge_longest_cycle_looks_no_further_than_the_calls_made() {
+    let (sent, got) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let huge = RepeatRule { longest_cycle: usize::MAX, ..RepeatRule::NEW };
+        let seen = standings(&[READ, REPLACE, CREATE, READ], huge);
+        let caught = standings(&[READ, REPLACE, READ, REPLACE], huge);
+        let _ = sent.send((seen, caught));
+    });
+    let (seen, caught) = got.recv_timeout(std::time::Duration::from_secs(10)).expect("the rule ended within 10 s");
+    assert!(seen.iter().all(|s| *s == Repeat::No), "{seen:?}");
+    assert_eq!(caught[3], Repeat::Told, "a real cycle is still caught: {caught:?}");
+}

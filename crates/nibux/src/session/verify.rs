@@ -25,7 +25,7 @@ pub(crate) fn verify(options: &Options) -> Result<u8, String> {
     tools.catalogue = Some(catalogue.clone());                  // the skill tool is in the specs the session ran with
     let specs: Vec<ToolSpecView> = tools.specs().into_iter().chain(recorded_mcp(header)).collect();
     let started: Vec<String> = header["session_start"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-    let (specs, setup) = replayed_as(header, specs, with_started(setup(options, &catalogue, Fixed::recorded(header)), &started), &catalogue);
+    let (specs, setup) = replayed_as(header, specs, with_started(setup(options, &catalogue, Fixed::recorded(header)?), &started), &catalogue);
     let report = verify_journal(&journal, &specs, &setup, options.mode, options.calls, &model, limits(options))?;
     println!("{}", json!({"event": "verify", "events": report.events, "verified": report.first_difference.is_none(),
                           "first_difference": report.first_difference}));
