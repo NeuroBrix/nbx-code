@@ -145,6 +145,34 @@ fn a_long_output_is_cut_and_says_so() {
 const FORCEABLE: [&str; 13] = ["type", "properties", "required", "additionalProperties", "items", "minItems", "maxItems", "enum", "const",
                                "anyOf", "$ref", "$defs", "description"];
 
+/// Review note M11-4: a command's output is kept within a bound (its head and its last words), and the shell's working
+/// directory, said at the very end of a flood of output, still persists.
+#[test]
+fn after_a_flood_of_output_the_shells_working_directory_still_persists() {
+    let (w, mut tools) = world("flood");
+    let flood = tools.run("shell", &json!({"command": "cd src && head -c 20000000 /dev/zero | tr '\\0' a"}));
+    assert!(!flood.is_error && flood.output.contains("bytes of output cut"), "{}", &flood.output[flood.output.len() - 200..]);
+    let next = tools.run("shell", &json!({"command": "pwd"}));
+    assert_eq!(next.output.trim(), format!("{}/src", w.project.display()), "the directory of the flooding call is kept");
+}
+
+/// The editor reads a file whole and writes it back whole: a file larger than what nibux keeps of a command's output
+/// is refused by name, never written back cut.
+#[test]
+fn a_file_larger_than_the_kept_output_is_refused_by_the_editor_and_left_whole() {
+    let (w, mut tools) = world("bigfile");
+    let big = w.project.join("big.txt");
+    let text = format!("needle\n{}end\n", "x".repeat(nibux_sandbox::MOST_KEPT + 64 * 1024));     // past the head and the tail
+    fs::write(&big, &text).unwrap();
+    for arguments in [json!({"action": "replace", "path": "big.txt", "old": "needle", "new": "pin"}),
+                      json!({"action": "insert", "path": "big.txt", "after_line": 0, "text": "top\n"}),
+                      json!({"action": "view", "path": "big.txt"})] {
+        let r = tools.run("edit", &arguments);
+        assert!(r.is_error && r.output.contains("larger than"), "{arguments}: {}", &r.output[..r.output.len().min(300)]);
+        assert!(fs::read_to_string(&big).unwrap() == text, "{arguments}: the file was changed");
+    }
+}
+
 fn keywords(schema: &serde_json::Value, found: &mut Vec<String>) {
     match schema {
         serde_json::Value::Object(map) => {

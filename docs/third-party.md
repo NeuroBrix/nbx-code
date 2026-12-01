@@ -1,6 +1,6 @@
 # Third-party crates
 
-NBX Code's dependencies were the Rust standard library, `serde` and `serde_json`. Lot L12 (design page §34) adds
+NBX Code's dependencies were the Rust standard library, `serde` and `serde_json`. Design page §34 adds
 TLS in ONE brick, `nibux-tls`: `rustls` (ring provider), `rustls-platform-verifier`, `webpki-roots`, and `rcgen` for
 the tests. Below, every crate these bring into `Cargo.lock`, transitive included, read from `cargo metadata` and
 `cargo tree` (Linux build, `--target all` for the others) and crates.io (publication date), 2026-12-01.
@@ -14,8 +14,10 @@ data (Mozilla's root certificates) under CDLA-Permissive-2.0, whose text must go
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), with the copyright and permission notices of every crate linked
 into the binary.
 
-No version was published in the two weeks before the lot: five newer transitive versions were held back (`cc`
-1.11.2, `find-msvc-tools` 0.1.15, `walkdir` 2.5.0, `zeroize` 1.9.1, `bytes` 1.12.1).
+Every version in `Cargo.lock` was published at least two weeks before it was chosen (2026-12-01). Five transitive
+crates had a newer release younger than that, which was not taken: `cc` stays at 1.11.2 (not 1.11.3 or 1.12.0),
+`find-msvc-tools` at 0.1.15 (not 0.1.16), `walkdir` at 2.5.0 (not 2.5.1), `zeroize` at 1.9.1 (not 1.9.2), `bytes` at
+1.12.1 (not 1.12.2).
 
 | crate | version | licence (SPDX, as declared) | where | published |
 |---|---|---|---|---|

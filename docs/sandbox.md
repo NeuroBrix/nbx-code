@@ -124,3 +124,6 @@ the hosts the session's own proxy can reach directly.
   one on this machine (loopback) always; another host only with `--network proxy` and the host in `network.json`
   (see [mcp.md](mcp.md)).
 - There is no mode that lets the agent act outside the project.
+- Of what a command (a shell call, a hook, the editor's read) prints, NBX Code keeps the first 16 MiB and the last
+  8 KiB; what lies between is counted and said where it was cut. The model sees at most 30 000 bytes of it. The
+  editor refuses a file larger than that bound by name and leaves it unchanged: it never writes back a cut file.

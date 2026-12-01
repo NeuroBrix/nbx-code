@@ -44,6 +44,9 @@ pub use running::{Running, Stopper};
 use std::fmt;
 use std::time::Duration;
 
+/// The most bytes kept of the start of a command's output (its last few are kept too, the middle counted in `cut`).
+pub const MOST_KEPT: usize = process::HEAD;
+
 /// What a command did.
 #[derive(Debug)]
 pub struct Outcome {
@@ -51,6 +54,8 @@ pub struct Outcome {
     /// Standard output and standard error, in the order they were written.
     pub output: String,
     pub timed_out: bool,
+    /// The bytes of the output not kept (its middle, past `HEAD`): the output then says so where it was cut.
+    pub cut: u64,
     /// The variables removed from the child's environment: (name, value).
     pub stripped: Vec<(String, String)>,
 }
@@ -106,8 +111,8 @@ pub fn run_with_input(command: &str, input: &[u8], policy: &Policy, env: &[(Stri
     let scratch = process::Scratch::new().map_err(|e| SandboxError::Spawn(e.to_string()))?;
     let (child_env, stripped) = environment::for_child(env, policy, scratch.path());
     let (argv, hook) = confined(command, policy, scratch.path())?;
-    let (exit, output, timed_out) = process::run(&argv, input, &policy.project, &child_env, limit, hook).map_err(SandboxError::Spawn)?;
-    Ok(Outcome { exit, output, timed_out, stripped })
+    let (exit, kept, timed_out) = process::run(&argv, input, &policy.project, &child_env, limit, hook).map_err(SandboxError::Spawn)?;
+    Ok(Outcome { exit, output: kept.text, timed_out, cut: kept.cut, stripped })
 }
 
 /// Start `argv` (a program and its arguments) under `policy`, its pipes handed back. `env` is the parent's
