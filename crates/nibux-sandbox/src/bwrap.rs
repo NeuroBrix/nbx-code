@@ -9,6 +9,8 @@ pub(crate) const BWRAP: &str = "/usr/bin/bwrap";
 /// The names of the project's secret files — the same as Seatbelt's expressions over one path component
 /// (`policy::PROJECT_SECRETS`): `.env` and `.env.<anything>`, `<anything>.pem`, `id_<anything>`.
 pub(crate) fn is_secret_name(name: &str) -> bool {
+    // in any case: Windows and macOS name `.ENV` and `.env` the same file (on Linux this only hides more)
+    let name = name.to_lowercase();
     name == ".env" || name.starts_with(".env.") || (name.ends_with(".pem") && name.len() > 4) || (name.starts_with("id_") && name.len() > 3)
 }
 
@@ -192,7 +194,7 @@ mod tests {
 
     #[test]
     fn the_secret_names_are_seatbelts() {
-        // policy::PROJECT_SECRETS: \.env(\.[^/]*)? , [^/]*\.pem , id_[^/]* — over one whole path component
+        // policy::PROJECT_SECRETS: \.env(\.[^/]*)? , [^/]*\.pem , id_[^/]* in any case — over one whole path component
         for yes in [".env", ".env.local", "key.pem", "id_rsa", "id_ed25519.pub"] {
             assert!(is_secret_name(yes), "{yes}");
         }

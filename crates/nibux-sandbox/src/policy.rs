@@ -40,16 +40,21 @@ const SECRET_PATTERNS: [&str; 9] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSW
 
 /// Under the home, never readable (below the full-access level): where credentials live, on every system (a name
 /// absent on this machine is skipped): Unix's dot folders, macOS's keychains, and on Windows the folders the same
-/// tools use under `AppData` with the system's own credential stores and DPAPI keys; git's credential store, Azure,
-/// Vault and Terraform at the profile's root.
+/// tools use under `AppData` with the system's own credential stores, vault and DPAPI keys, PowerShell's secret
+/// store; git's credential store, Azure, Vault, Terraform, cargo's registry token, PostgreSQL's password file, and
+/// Firefox's profiles (its saved logins) on the three systems.
 /// nibux's own files under `~/.nibux/` are on it too: `mcp.json` may hold a server's `Authorization` header, `hooks.json`
 /// and `trusted.json` say what runs and what is trusted.
-const HOME_SECRETS: [&str; 27] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
+const HOME_SECRETS: [&str; 36] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
                                   ".npmrc", ".pypirc", "Library/Keychains",
                                   ".git-credentials", ".config/git/credentials", ".azure", ".vault-token", ".terraform.d",
                                   "AppData/Roaming/GitHub CLI", "AppData/Roaming/gcloud", "AppData/Roaming/gnupg",
                                   "AppData/Roaming/Microsoft/Credentials", "AppData/Local/Microsoft/Credentials",
                                   "AppData/Roaming/Microsoft/Protect", "AppData/Roaming/NuGet",
+                                  ".cargo/credentials", ".cargo/credentials.toml", ".pgpass", ".mozilla",
+                                  "Library/Application Support/Firefox", "AppData/Roaming/Mozilla",
+                                  "AppData/Local/Microsoft/Vault", "AppData/Roaming/Microsoft/Vault",
+                                  "AppData/Local/Microsoft/PowerShell/secretmanagement",
                                   ".nibux/mcp.json", ".nibux/hooks.json", ".nibux/trusted.json", ".nibux/settings.json"];
 
 /// Under the home, never readable unless the person opens one (`with_opened`): the person's own files (documents,
@@ -61,7 +66,9 @@ const HOME_PERSONAL: [&str; 15] = ["Desktop", "Documents", "Downloads", "Picture
 
 /// Inside the project, never readable (below the full-access level): file NAMES that hold secrets, as regular
 /// expressions over one path component.
-const PROJECT_SECRETS: [&str; 3] = [r"\.env(\.[^/]*)?", r"[^/]*\.pem", r"id_[^/]*"];
+/// In any case (Windows and macOS name `.ENV` and `.env` the same file), spelt with classes so every regular-expression
+/// dialect reads it the same.
+const PROJECT_SECRETS: [&str; 3] = [r"\.[eE][nN][vV](\.[^/]*)?", r"[^/]*\.[pP][eE][mM]", r"[iI][dD]_[^/]*"];
 
 /// Inside the project, never writable: git's own state, and nibux's (its journal and its permission rules).
 const PROJECT_READ_ONLY: [&str; 2] = [".git", ".nibux"];
