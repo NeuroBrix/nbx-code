@@ -1,8 +1,19 @@
 # The GitLab mirror runs the Linux half of .github/workflows/ci.yml (the macOS half runs on GitHub).
+# The job provides what the tests need (git with an identity, bubblewrap that really confines here) and says so;
+# a test that still cannot run is named at the end (testing/skip.rs, testing/ci-not-run.sh), never skipped in silence.
 test-linux:
   image: rust:1.99.1        # pinned: the toolchain the code is built and tested with
-  script:
-    - uname -r
+  variables:
+    NIBUX_REQUIRE: "bubblewrap"                 # provided below: a test needing it fails rather than skips
+    NIBUX_TEST_SKIPS: "$CI_PROJECT_DIR/not-run"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends bubblewrap git >/dev/null
+    - git config --global user.name "CI" && git config --global user.email "ci@example.invalid"
+    - uname -r && (grep -o landlock /sys/kernel/security/lsm || echo "Landlock not active on this kernel")
+    - sh testing/ci-bubblewrap.sh
     - rustup component add clippy
-    - cargo test --workspace
-    - cargo clippy --workspace --all-targets -- -D warnings
+  script:
+    - cargo test --workspace --locked --no-fail-fast
+    - cargo clippy --workspace --all-targets --locked -- -D warnings
+  after_script:
+    - sh testing/ci-not-run.sh

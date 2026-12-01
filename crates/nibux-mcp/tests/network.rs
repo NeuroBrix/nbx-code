@@ -4,6 +4,8 @@
 //! refused. A loopback server is always reached and never recorded.
 #[path = "../../nibux-tls/tests/support/mod.rs"]
 mod support;
+#[path = "../../../testing/skip.rs"]
+mod skip;
 
 use nibux_mcp::{Config, Contact, Entry, Gate, Reach, Servers, Spec, Timeouts};
 use nibux_proxy::AllowList;
@@ -29,7 +31,7 @@ fn listing(host: &str) -> AllowList {
 /// A remote-looking server, or None (said skipped) on a machine with no address but loopback.
 fn remote(test: &str) -> Option<(IpAddr, u16, support::Seen)> {
     let Some(ip) = support::non_loopback_ip() else {
-        eprintln!("skipped {test}: this machine has no address but loopback");
+        skip::skipped(test, "lan", "this machine has no address but loopback");
         return None;
     };
     let seen = Arc::new(Mutex::new(Vec::new()));

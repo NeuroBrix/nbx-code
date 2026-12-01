@@ -66,7 +66,7 @@ fn header(out: &Output) -> Value {
 fn remote(test: &str) -> Option<(IpAddr, u16, support::Seen)> {
     if !common::bubblewrap(test) { return None; }
     let Some(ip) = support::non_loopback_ip() else {
-        eprintln!("skipped {test}: this machine has no address but loopback");
+        common::skipped(test, "lan", "this machine has no address but loopback");
         return None;
     };
     let seen = Arc::new(Mutex::new(Vec::new()));
