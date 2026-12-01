@@ -527,7 +527,7 @@ $second.UseShellExecute = $false
     let mut with_bin = env();
     with_bin[0].1 = format!("{};{}", w.root.join("bin").display(), with_bin[0].1);
     let refused = start(&["tool".to_string()], &p, &with_bin).err().map(|e| e.to_string()).unwrap_or_default();
-    assert!(refused.contains("tool.cmd is a batch file"), "{refused}");
+    assert!(refused.to_lowercase().contains("tool.cmd is a batch file"), "{refused}");      // the ending as PATHEXT writes it
     let missing = start(&["no-such-program".to_string()], &p, &with_bin).err().map(|e| e.to_string()).unwrap_or_default();
     assert!(missing.contains("no such program on the PATH given to it"), "{missing}");
     assert!(!w.project.join("ran.txt").exists());
