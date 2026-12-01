@@ -236,16 +236,35 @@ fn a_trusted_projects_server_that_replaces_the_persons_says_at_start_which_file_
 fn a_ctrl_c_that_quits_the_chat_stops_its_servers_first() {
     if !common::test_home("a_ctrl_c_that_quits_the_chat_stops_its_servers_first") { return; }
     let p = project("quit", "{}");
-    fs::write(p.join(".nibux/mcp.json"), sh_server(&p)).unwrap();
+    // the server says its own process (`exec`: the shell becomes the server), the sign of it on every system
+    fs::write(p.join("server-pid.sh"), "echo $$ > server.pid\nexec /bin/sh \"$(dirname \"$0\")/server.sh\"\n").unwrap();
+    let server = json!({"mcpServers": {"fake": {"command": "/bin/sh", "args": [p.join("server-pid.sh")]}}});
+    fs::write(p.join(".nibux/mcp.json"), server.to_string()).unwrap();
     let mut chat = common::nibux_in(&p)
         .args(["chat", "--base-url", "http://127.0.0.1:9/v1", "--model", "m", "--trust-project"])
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let held = chat.stdin.take();                                    // the prompt waits: no end of input
     thread::sleep(std::time::Duration::from_millis(1500));
-    assert!(p.join(".git").is_dir(), "precondition: under bubblewrap an empty .git is made for the server");
+    let running = server_running(&p);
+    assert!(running, "precondition: the server runs while the chat waits");
     Command::new("/bin/kill").args(["-INT", &common::nibux_pid(chat.id()).to_string()]).status().unwrap();
     let out = chat.wait_with_output().unwrap();
     drop(held);
     assert_eq!(out.status.code(), Some(130), "Ctrl-C at the prompt quits: {}", String::from_utf8_lossy(&out.stdout));
-    assert!(!p.join(".git").exists(), "the server was not stopped before the exit: the .git made for it is left");
+    assert!(!server_running(&p), "the server was not stopped before the exit");
+}
+
+/// Linux: bubblewrap gives the server a process namespace of its own (the number it says is not ours to look at),
+/// and makes an empty `.git` for it that is removed only when it stops: that folder is the sign.
+#[cfg(target_os = "linux")]
+fn server_running(p: &Path) -> bool {
+    p.join(".git").is_dir()
+}
+
+/// Elsewhere the server's own process number, which it wrote: alive or not.
+#[cfg(not(target_os = "linux"))]
+fn server_running(p: &Path) -> bool {
+    let pid = fs::read_to_string(p.join("server.pid")).unwrap_or_default();
+    let pid = pid.trim();
+    !pid.is_empty() && Command::new("/bin/kill").args(["-0", pid]).status().is_ok_and(|s| s.success())
 }
