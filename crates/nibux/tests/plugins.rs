@@ -115,7 +115,8 @@ fn a_plugins_mcp_server_brings_its_tools_under_the_plugins_name() {
     let out = nibux(&p, &["exec", "Echo.", "--base-url", &url, "--model", "scripted", "--approve", "free"]);
     assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let result = lines(&out).into_iter().find(|e| e["event"] == "result").unwrap();
-    assert!(result["output"].as_str().unwrap().contains("echo from sh"), "{result}");
+    let header = fs::read_to_string(&sessions(&p)[0]).unwrap().lines().next().unwrap_or_default().to_string();
+    assert!(result["output"].as_str().unwrap().contains("echo from sh"), "{result}\n{}{}\n{header}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 }
 
 #[test]
