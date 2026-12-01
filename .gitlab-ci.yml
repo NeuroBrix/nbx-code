@@ -1,6 +1,15 @@
 # The GitLab mirror runs the Linux half of .github/workflows/ci.yml (the macOS half runs on GitHub).
 # The job provides what the tests need (git with an identity, bubblewrap that really confines here) and says so;
 # a test that still cannot run is named at the end (testing/skip.rs, testing/ci-not-run.sh), never skipped in silence.
+# Pipelines run for the default branch, tags, merge requests and by hand (web); never for another branch's push.
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - when: never
+
 test-linux:
   image: rust:1.99.1        # pinned: the toolchain the code is built and tested with
   variables:

@@ -1,10 +1,13 @@
-# NBX Code's tests on every push and pull request: Linux and macOS, the two systems with a sandbox. The sandbox
+# NBX Code's tests on a push to main or a tag, on a pull request, and when started by hand (workflow_dispatch: the
+# way to test another branch, one run at a time): Linux and macOS, the two systems with a sandbox. The sandbox
 # tests run on the system they confine (the escape tests use the real bubblewrap / Landlock / Seatbelt).
 # Each job provides what the tests need and says so; a test that still cannot run is named at the end
 # (testing/skip.rs, testing/ci-not-run.sh), never skipped in silence.
 name: CI
 on:
   push:
+    branches: [main]
+    tags: ['*']
   pull_request:
   workflow_dispatch:
 permissions:
