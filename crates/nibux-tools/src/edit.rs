@@ -27,7 +27,7 @@ pub(crate) fn run(context: &Context, arguments: &Value) -> ToolResult {
         (Err(refusal), _) | (_, Err(refusal)) => return refusal,
     };
     let done = match action {
-        "view" => read(context, path, "edit").map(|content| numbered(&content)),
+        "view" => read(context, path, "edit").map(|content| numbered(&as_lf(&content))),
         "create" => create(context, path, arguments, "edit"),
         "replace" => replace(context, path, arguments, "edit"),
         "insert" => insert(context, path, arguments, "edit"),
@@ -46,8 +46,10 @@ pub(crate) fn create(context: &Context, path: &str, arguments: &Value, who: &str
 }
 
 pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
-    let (old, new) = (text(arguments, "old", who)?, text(arguments, "new", who)?);
     let content = read(context, path, who)?;
+    let endings = Endings::of(&content);
+    let (old, new) = (endings.of_file(text(arguments, "old", who)?), endings.of_file(text(arguments, "new", who)?));
+    let (old, new) = (old.as_str(), new.as_str());
     match content.matches(old).count() {
         1 => {
             let changed = content.replacen(old, new, 1);
@@ -55,7 +57,7 @@ pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &st
             let start = crate::hunk::line_of(&content, at);
             let said = format!("replaced in {path} at line {}:", start + 1);
             write(context, path, &changed, false, who)
-                .map(|()| crate::hunk::hunk(&said, &content, &changed, start, span(old), span(new)))
+                .map(|()| crate::hunk::hunk(&said, &as_lf(&content), &as_lf(&changed), start, span(old), span(new)))
         }
         0 => Err(ToolResult::error(format!("{who}: `old` was not found in {path}: nothing changed"))),
         n => Err(ToolResult::error(format!("{who}: `old` is at {n} places in {path}: give more of the text around the one meant; nothing changed"))),
@@ -63,10 +65,12 @@ pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &st
 }
 
 pub(crate) fn insert(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
-    let new = text(arguments, "text", who)?;
+    let given = text(arguments, "text", who)?;
     let after = arguments.get("after_line").and_then(Value::as_u64)
         .ok_or_else(|| ToolResult::error(format!("{who}: the argument `after_line` (an integer, 0 for the top) is required")))? as usize;
     let content = read(context, path, who)?;
+    let new = Endings::of(&content).of_file(given);
+    let new = new.as_str();
     let mut lines: Vec<&str> = content.split_inclusive('\n').collect();
     if after > lines.len() {
         return Err(ToolResult::error(format!("{who}: {path} has {} lines; `after_line` {after} is past its end; nothing changed", lines.len())));
@@ -75,7 +79,37 @@ pub(crate) fn insert(context: &Context, path: &str, arguments: &Value, who: &str
     let changed = lines.concat();
     let said = format!("inserted after line {after} of {path}:");
     write(context, path, &changed, false, who)
-        .map(|()| crate::hunk::hunk(&said, &content, &changed, after, 0, new.lines().count().max(1)))
+        .map(|()| crate::hunk::hunk(&said, &as_lf(&content), &as_lf(&changed), after, 0, new.lines().count().max(1)))
+}
+
+/// A file's line endings: every line ending with CR LF (common on Windows), or anything else (taken as it is).
+#[derive(Clone, Copy, PartialEq)]
+enum Endings {
+    Crlf,
+    AsItIs,
+}
+
+impl Endings {
+    fn of(content: &str) -> Endings {
+        let lf = content.matches('\n').count();
+        if lf > 0 && content.matches("\r\n").count() == lf { Endings::Crlf } else { Endings::AsItIs }
+    }
+
+    /// The model's text (its lines end with LF) with the file's endings.
+    fn of_file(self, text: &str) -> String {
+        match self {
+            Endings::Crlf => text.replace("\r\n", "\n").replace('\n', "\r\n"),
+            Endings::AsItIs => text.to_string(),
+        }
+    }
+}
+
+/// A file's text as the model reads it: CR LF shown as LF in a file of CR LF lines (the same lines, the same numbers).
+fn as_lf(content: &str) -> std::borrow::Cow<'_, str> {
+    match Endings::of(content) {
+        Endings::Crlf => std::borrow::Cow::Owned(content.replace("\r\n", "\n")),
+        Endings::AsItIs => std::borrow::Cow::Borrowed(content),
+    }
 }
 
 pub(crate) fn numbered(content: &str) -> String {

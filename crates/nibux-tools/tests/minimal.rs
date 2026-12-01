@@ -86,6 +86,28 @@ fn the_editor_views_creates_replaces_and_inserts() {
     assert_eq!(fs::read_to_string(w.project.join("src/new.txt")).unwrap(), "one\none and a half\ntwo\n");
 }
 
+/// Windows files often end their lines with CR LF, and the model writes LF: in a file whose every line ends with CR LF,
+/// `old`, `new` and an inserted text are read with CR LF, the file keeps its line endings, and `view` shows no CR. A
+/// file of mixed endings is taken as it is.
+#[test]
+fn a_file_of_crlf_lines_is_edited_with_lf_text_and_keeps_its_line_endings() {
+    let (w, mut tools) = world("crlf");
+    let file = w.project.join("src/win.txt");
+    fs::write(&file, "alpha\r\nbeta\r\ngamma\r\n").unwrap();
+    let view = tools.run("edit", &json!({"action": "view", "path": "src/win.txt"}));
+    assert_eq!(view.output, "1\talpha\n2\tbeta\n3\tgamma\n");
+    let replaced = tools.run("edit", &json!({"action": "replace", "path": "src/win.txt", "old": "beta\ngamma", "new": "BETA\ndelta\ngamma"}));
+    assert!(!replaced.is_error, "{}", replaced.output);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "alpha\r\nBETA\r\ndelta\r\ngamma\r\n");
+    let inserted = tools.run("edit", &json!({"action": "insert", "path": "src/win.txt", "after_line": 1, "text": "one\ntwo\n"}));
+    assert!(!inserted.is_error, "{}", inserted.output);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "alpha\r\none\r\ntwo\r\nBETA\r\ndelta\r\ngamma\r\n");
+    fs::write(&file, "mixed\r\nlines\n").unwrap();
+    let mixed = tools.run("edit", &json!({"action": "replace", "path": "src/win.txt", "old": "lines\n", "new": "rows\n"}));
+    assert!(!mixed.is_error, "{}", mixed.output);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "mixed\r\nrows\n", "a file of mixed endings is taken as it is");
+}
+
 #[test]
 fn a_replace_that_is_not_one_exact_place_is_refused_and_changes_nothing() {
     let (w, mut tools) = world("ambiguous");
