@@ -13,9 +13,14 @@
 //!   scrubbed of anything shaped as a token before it is shown.
 //! - A `401` (`token_expired`, `invalid_token`) is `HubError::LoginAgain`: the person is told to run `nibux login`,
 //!   never a silent fallback.
+//! - The same client asks the package index for the latest `nbx-code` (`index`, the update check: one GET, nothing
+//!   of the person sent), and `kept` reads and writes the person's small files under `~/.nibux` (no link followed,
+//!   a new file renamed over the old).
 
 mod client;
 mod http;
+pub mod index;
+pub mod kept;
 pub mod licence;
 pub mod login;
 pub mod models;

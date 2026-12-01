@@ -1,0 +1,127 @@
+//! `nibux engine setup`: NeuroBrix's own `neurobrix setup`, run and reported — never done again here: the engine knows
+//! which torch build each driver needs, nibux does not.
+//! - The `neurobrix` run is the one installed next to `nibux` (the same environment's scripts folder: pip puts both
+//!   there), else the first on PATH (absolute folders only); none found is refused by name with the pip line.
+//! - It runs OUTSIDE the sandbox, with the person's own rights, standard streams and environment: it installs into
+//!   the person's Python environment. The first line says so; the output is passed through as it comes; the last
+//!   line says the exit code, which is nibux's own.
+//! - Exit codes: neurobrix's own (4 when it could not be started, or was ended without one); 64 a refusal (none
+//!   found).
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+/// What a person runs to install the engine.
+const PIP_LINE: &str = r#"pip install "neurobrix>=0.7.6""#;
+
+/// When `neurobrix` could not be started, or ended without a code.
+const FAILED: u8 = 4;
+
+/// The names `neurobrix` may have in a folder: pip's launcher on Windows (an `.exe`; a `.cmd` or `.bat` also run),
+/// the script itself elsewhere.
+#[cfg(windows)]
+const NAMES: [&str; 3] = ["neurobrix.exe", "neurobrix.cmd", "neurobrix.bat"];
+#[cfg(not(windows))]
+const NAMES: [&str; 1] = ["neurobrix"];
+
+/// `neurobrix` in `folder`, when one is there that can be run.
+fn in_folder(folder: &Path) -> Option<PathBuf> {
+    NAMES.iter().map(|name| folder.join(name)).find(|path| runnable(path))
+}
+
+#[cfg(unix)]
+fn runnable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn runnable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file())
+}
+
+/// The folder nibux runs from: its environment's scripts folder when pip installed it.
+fn own_folder() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
+}
+
+/// The `neurobrix` nibux runs: next to it first, then on PATH (a relative PATH entry is passed over: the project's
+/// folder never chooses the program).
+fn found(own: Option<&Path>, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+    let on_path = || path.map(std::env::split_paths).into_iter().flatten().filter(|dir| dir.is_absolute()).find_map(|dir| in_folder(&dir));
+    own.and_then(in_folder).or_else(on_path)
+}
+
+/// `nibux engine setup`.
+pub(crate) fn setup() -> Result<u8, String> {
+    let own = own_folder();
+    let Some(neurobrix) = found(own.as_deref(), std::env::var_os("PATH").as_deref()) else {
+        let next_to = own.map_or_else(|| "nibux's folder".to_string(), |dir| dir.display().to_string());
+        return Err(format!("neurobrix was found neither next to nibux ({next_to}) nor on PATH: install NeuroBrix in the \
+                            Python environment nibux is installed in, with {PIP_LINE}, then run nibux engine setup again"));
+    };
+    let shown = neurobrix.display();
+    println!("nibux engine setup: running {shown} setup, outside the sandbox, with your rights: it installs into the \
+              Python environment it belongs to");
+    let _ = std::io::stdout().flush();
+    let status = match std::process::Command::new(&neurobrix).arg("setup").status() {
+        Ok(status) => status,
+        Err(e) => {
+            eprintln!("nibux: {shown} could not be started: {e}");
+            return Ok(FAILED);
+        }
+    };
+    match status.code() {
+        Some(code) => {
+            println!("nibux engine setup: {shown} setup exited with code {code}");
+            Ok(u8::try_from(code).unwrap_or(FAILED))
+        }
+        None => {
+            println!("nibux engine setup: {shown} setup was ended without an exit code ({status})");
+            Ok(FAILED)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("nibux-engine-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn put(dir: &Path) -> PathBuf {
+        let file = dir.join(NAMES[0]);
+        std::fs::write(&file, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        file
+    }
+
+    #[test]
+    fn the_one_next_to_nibux_comes_first_then_path_and_a_relative_path_entry_is_passed_over() {
+        let (own, on_path, empty) = (folder("own"), folder("path"), folder("empty"));
+        let there = put(&on_path);
+        let path = std::env::join_paths([empty.clone(), on_path.clone()]).unwrap();
+        assert_eq!(found(Some(&empty), Some(&path)), Some(there.clone()), "PATH, when none is next to nibux");
+        let here = put(&own);
+        assert_eq!(found(Some(&own), Some(&path)), Some(here), "next to nibux first");
+        assert_eq!(found(Some(&empty), None), None);
+        let relative = std::env::join_paths([PathBuf::from("."), PathBuf::from("bin")]).unwrap();
+        assert_eq!(found(None, Some(&relative)), None, "never a relative PATH entry");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_run_is_not_taken() {
+        let dir = folder("plain");
+        std::fs::write(dir.join("neurobrix"), "").unwrap();
+        assert_eq!(in_folder(&dir), None);
+    }
+}

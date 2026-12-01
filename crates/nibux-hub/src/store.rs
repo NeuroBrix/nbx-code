@@ -2,11 +2,10 @@
 //!
 //! The file is the person's alone: written as a new file of mode 0600 (on Unix; on Windows the profile's folder is
 //! the account's own) beside it, then renamed over it; read without following a link and only when it is a regular
-//! file, within a bound. A link at its place is refused by name, never read nor written through. The sandbox never
-//! lets a command read it (`HOME_SECRETS` of `nibux-sandbox`).
-use crate::{Account, Grant, Token};
+//! file, within a bound (`kept`). A link at its place is refused by name, never read nor written through. The sandbox
+//! never lets a command read it (`HOME_SECRETS` of `nibux-sandbox`).
+use crate::{kept, Account, Grant, Token};
 use serde_json::{json, Value};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// The file as the person reads its name.
@@ -54,105 +53,44 @@ pub fn file(home: &Path) -> PathBuf {
     home.join(".nibux").join("hub.json")
 }
 
-fn is_link(file: &Path) -> bool {
-    std::fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink())
-}
-
 fn link_said() -> String {
     format!("{SHOWN} is a link: nibux never reads nor writes the hub's token through one; remove it, then log in again")
+}
+
+/// A refusal of `kept`, in the words of the token file.
+fn said(refused: kept::Refused, not_regular: &str) -> String {
+    match refused {
+        kept::Refused::Link => link_said(),
+        kept::Refused::NotRegular => format!("{SHOWN} is not a regular file: {not_regular}"),
+        kept::Refused::Io(e) => format!("{SHOWN}: {e}"),
+    }
 }
 
 /// Whether a login can be written at the file's place: nothing there, or a regular file. Asked before a login starts,
 /// so the person never confirms a code for a token nibux will not keep.
 pub fn writable(home: &Path) -> Result<(), String> {
-    match std::fs::symlink_metadata(file(home)) {
-        Ok(m) if m.file_type().is_symlink() => Err(link_said()),
-        Ok(m) if !m.is_file() => Err(format!("{SHOWN} is not a regular file: nibux neither reads nor writes the hub's token there")),
-        _ => Ok(()),
-    }
+    kept::writable(&file(home)).map_err(|r| said(r, "nibux neither reads nor writes the hub's token there"))
 }
 
 /// The login kept under `home`; `None` when there is none.
 pub fn read(home: &Path) -> Result<Option<Stored>, String> {
-    let file = file(home);
-    writable(home)?;                         // a link or a folder, said as such (Windows opens neither as a file)
-    let mut handle = match no_follow().open(&file) {
-        Ok(handle) => handle,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) if is_link(&file) => return Err(link_said()),
-        Err(e) => return Err(format!("{SHOWN}: {e}")),
+    writable(home)?;
+    let Some(text) = kept::read(&file(home), MOST_BYTES).map_err(|r| said(r, "nibux does not read the hub's token from it"))? else {
+        return Ok(None);
     };
-    let found = handle.metadata().map_err(|e| format!("{SHOWN}: {e}"))?;
-    if found.file_type().is_symlink() {
-        return Err(link_said());
-    }
-    if !found.is_file() {
-        return Err(format!("{SHOWN} is not a regular file: nibux does not read the hub's token from it"));
-    }
-    let mut text = String::new();
-    handle.by_ref().take(MOST_BYTES).read_to_string(&mut text).map_err(|e| format!("{SHOWN}: {e}"))?;
     let v: Value = serde_json::from_str(&text).map_err(|_| format!("{SHOWN} is not JSON: log in again with `nibux login`"))?;
     Stored::from_json(&v).map(Some)
-}
-
-/// Opening for reading without following a link, and without waiting on a pipe.
-fn no_follow() -> std::fs::OpenOptions {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;      // the link itself, never what it points to
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    options
 }
 
 /// `stored` as the whole new file: written beside it (a name of this process, made new here, mode 0600 on Unix), then
 /// renamed over it.
 pub fn write(home: &Path, stored: &Stored) -> Result<(), String> {
-    use std::io::Write;
-    let file = file(home);
-    if is_link(&file) {
-        return Err(link_said());
-    }
-    let dir = file.parent().unwrap_or(home);
-    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let fresh = file.with_extension(format!("{}.new", std::process::id()));
-    let _ = std::fs::remove_file(&fresh);                           // one a crash of this same pid left
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut out = options.open(&fresh).map_err(|e| format!("{SHOWN}: {e}"))?;
-    let text = format!("{:#}\n", stored.to_json());
-    let written = out.write_all(text.as_bytes()).and_then(|()| out.sync_all()).and_then(|()| std::fs::rename(&fresh, &file));
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&fresh);
-        return Err(format!("{SHOWN}: {e}"));
-    }
-    Ok(())
+    kept::write(&file(home), &format!("{:#}\n", stored.to_json())).map_err(|r| said(r, "nibux does not write the hub's token there"))
 }
 
 /// The file removed; false when there was none. A link at its place is refused by name.
 pub fn remove(home: &Path) -> Result<bool, String> {
-    let file = file(home);
-    if is_link(&file) {
-        return Err(link_said());
-    }
-    match std::fs::remove_file(&file) {
-        Ok(()) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(format!("{SHOWN}: {e}")),
-    }
+    kept::remove(&file(home)).map_err(|r| said(r, "nibux does not remove it"))
 }
 
 /// Seconds since 1970 now.

@@ -7,12 +7,13 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// What a key holds: one text, one number, or a list (a repeatable flag).
+/// What a key holds: one text, one number, a list (a repeatable flag), or a switch (`true` or `false`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Text,
     Number,
     List,
+    Switch,
 }
 
 /// Every key, its kind. Its flag is `--` and the key with `-` for `_`; its variable `NIBUX_` and the key in capitals.
@@ -23,12 +24,13 @@ pub(crate) const KEYS: &[(&str, Kind)] = &[
     ("api_key_file", Kind::Text), ("wait_first", Kind::Number), ("wait_between", Kind::Number), ("tls_roots", Kind::Text),
     ("ca_file", Kind::List), ("proxy", Kind::Text), ("temperature", Kind::Number), ("top_p", Kind::Number),
     ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number), ("hub_url", Kind::Text),
+    ("update_check", Kind::Switch), ("update_index", Kind::Text),
 ];
 
 /// The keys only the person sets (their own file, a variable, a flag), never a project's files: which
-/// file is sent as the key, which authorities and roots are trusted, which of their folders are opened, and which hub
-/// their login (its token) is sent to.
-const PERSONS_ONLY: [&str; 5] = ["api_key_file", "ca_file", "tls_roots", "read", "hub_url"];
+/// file is sent as the key, which authorities and roots are trusted, which of their folders are opened, which hub
+/// their login (its token) is sent to, and whether and where nibux asks for a newer version of itself.
+const PERSONS_ONLY: [&str; 7] = ["api_key_file", "ca_file", "tls_roots", "read", "hub_url", "update_check", "update_index"];
 
 fn kind_of(key: &str) -> Option<(&'static str, Kind)> {
     KEYS.iter().find(|(k, _)| *k == key).copied()
@@ -125,7 +127,8 @@ pub(crate) fn from_file(text: &str, origin: Origin) -> Result<Vec<Given>, String
         let (key, kind) = kind_of(key).ok_or_else(|| format!("{place}: no setting {key:?}; the settings are: {}", names()))?;
         if PERSONS_ONLY.contains(&key) && matches!(origin, Origin::Project(_) | Origin::Local(_)) {
             return Err(format!("{place}: {key} is not a project's to set: it names your own files, what you trust, \
-                                which of your folders are opened or where your hub login is sent; set it in \
+                                which of your folders are opened, where your hub login is sent or whether and where \
+                                nibux checks for updates; set it in \
                                 ~/.nibux/settings.json, NIBUX_{} or {}",
                                key.to_uppercase(), flag(key)));
         }
@@ -140,6 +143,7 @@ fn values_of(value: &Value, kind: Kind) -> Option<Vec<String>> {
         (Kind::Text, Value::String(s)) => Some(vec![s.clone()]),
         (Kind::Number, Value::Number(n)) => Some(vec![n.to_string()]),
         (Kind::List, Value::Array(items)) => items.iter().map(|i| i.as_str().map(str::to_string)).collect(),
+        (Kind::Switch, Value::Bool(on)) => Some(vec![on.to_string()]),
         _ => None,
     }
 }
@@ -149,6 +153,7 @@ fn expected(kind: Kind) -> &'static str {
         Kind::Text => "a string",
         Kind::Number => "a number",
         Kind::List => "a list of strings",
+        Kind::Switch => "true or false",
     }
 }
 

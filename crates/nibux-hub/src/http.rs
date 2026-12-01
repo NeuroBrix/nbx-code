@@ -1,5 +1,6 @@
-//! One request to the hub over HTTP/1.1, plain or over TLS (`nibux-tls`): one connection, `Connection: close`, a JSON
-//! body sent with its Content-Length, the answer read within a bound of time and of size.
+//! One request to the hub (or to the package index, `index.rs`) over HTTP/1.1, plain or over TLS (`nibux-tls`): one
+//! connection, `Connection: close`, a JSON body sent with its Content-Length, the answer read within a bound of time
+//! and of size.
 use crate::{HubError, Token};
 use nibux_tls::{Address, Connection, Scheme, Tls};
 use serde_json::Value;
@@ -54,7 +55,7 @@ pub(crate) fn request(hub: &Address, tls: &Tls, method: &str, path: &str, body: 
     let _ = connection.set_write_timeout(Some(WAIT));
     let text = body.map(Value::to_string).unwrap_or_default();
     let mut head = format!("{method} {}{path} HTTP/1.1\r\nHost: {}\r\nAccept: application/json\r\nConnection: close\r\n\
-                            User-Agent: nibux/{}\r\n", hub.path.trim_end_matches('/'), hub.authority(), env!("CARGO_PKG_VERSION"));
+                            User-Agent: nibux/{}\r\n", hub.path.trim_end_matches('/'), hub.authority(), crate::index::version());
     if body.is_some() {
         head.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", text.len()));
     }
