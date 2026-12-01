@@ -2,7 +2,7 @@
 //! `MOST` kept). The person's own: git ignores it and the trust inventory leaves it out. Only lines typed at the chat's
 //! prompt come here; the answer to a question (y/N) is read elsewhere and never does.
 //!
-//! The file comes with the project, so it is never read nor written through a link (qa 1430 B2): it is opened
+//! The file comes with the project, so it is never read nor written through a link: it is opened
 //! without following one and without blocking, judged on the handle (a regular file only), read within a bound, and
 //! written as a new file renamed over it (a rename replaces the name, never what a link points to). One that is not
 //! a regular file is refused by name; the chat then keeps its lines for itself only.
@@ -152,7 +152,7 @@ mod tests {
         assert_eq!(History::of(&p).lines()[0], "3", "a longer file is read for its last lines");
     }
 
-    /// qa 1430 B2: `.nibux/history` comes with the project; a link there (to `~/.bashrc`, say) is neither read nor
+    /// `.nibux/history` comes with the project; a link there (to `~/.bashrc`, say) is neither read nor
     /// written through, and the refusal is said; a FIFO there does not block the chat.
     #[cfg(unix)]
     #[test]

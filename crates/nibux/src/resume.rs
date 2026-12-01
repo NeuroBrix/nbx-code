@@ -97,8 +97,8 @@ fn from_header(options: &mut Options, header: &Value, journal: &Path) -> Result<
 }
 
 /// What a continued header would do that the person's own layers (`person`: settings, variables, flags) do not give:
-/// change the server, or widen the approval, the level, the network, the tool set or the folders opened for reading
-/// (qa 1430 B1). Each named with the person's value and the header's. A key the person flagged is theirs already
+/// change the server, or widen the approval, the level, the network, the tool set or the folders opened for reading.
+/// Each named with the person's value and the header's. A key the person flagged is theirs already
 /// (`refuse_recorded_flags` made sure it equals the header's): not counted.
 fn widened(person: &Options, continued: &Options) -> Vec<String> {
     let rank = |mode: Mode| match mode { Mode::ValidateAll => 0, Mode::Default => 1, Mode::Edits => 2, Mode::Free => 3 };
@@ -232,7 +232,7 @@ mod widening {
         o
     }
 
-    /// qa 1430 B1: a journal comes with the project (a clone, an archive): its header may keep or narrow what the
+    /// A journal comes with the project (a clone, an archive): its header may keep or narrow what the
     /// person's own layers give, never widen it nor change the server, unless the person says so on the command line.
     #[test]
     fn a_header_that_widens_the_persons_layers_or_changes_the_server_is_named_key_by_key() {

@@ -145,7 +145,7 @@ mod secrets {
     use super::is_secret_path;
     use std::path::Path;
 
-    /// qa 1430 M2: the person's settings file may hold the proxy's credentials: as hidden as their MCP and hook files.
+    /// The person's settings file may hold the proxy's credentials: as hidden as their MCP and hook files.
     #[test]
     fn the_persons_settings_file_is_a_secret_as_their_mcp_and_hooks_files_are() {
         let (home, project) = (Path::new("/h"), Path::new("/p"));
