@@ -10,6 +10,13 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "web"
     - when: never
 
+commit-messages:
+  image: rust:1.99.1        # the same image as test-linux: it has git
+  variables:
+    GIT_DEPTH: "0"          # the whole history: the check refuses a shallow clone
+  script:
+    - sh testing/ci-commit-words.sh
+
 test-linux:
   image: rust:1.99.1        # pinned: the toolchain the code is built and tested with
   variables:

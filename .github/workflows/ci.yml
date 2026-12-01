@@ -4,6 +4,7 @@
 # tests run on the system they confine (the escape tests use the real bubblewrap / Landlock / Seatbelt).
 # Each job provides what the tests need and says so; a test that still cannot run is named at the end
 # (testing/skip.rs, testing/ci-not-run.sh), never skipped in silence.
+# commit-messages reads every commit message of the history (testing/ci-commit-words.sh).
 name: CI
 on:
   push:
@@ -14,6 +15,14 @@ on:
 permissions:
   contents: read
 jobs:
+  commit-messages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0     # the whole history: the check refuses a shallow clone
+      - name: No commit message names a coding assistant or its maker
+        run: sh testing/ci-commit-words.sh
   test:
     strategy:
       fail-fast: false
