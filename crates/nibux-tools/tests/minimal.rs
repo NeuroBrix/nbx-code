@@ -115,10 +115,36 @@ fn the_shell_is_confined_like_any_command() {
     let (w, mut tools) = world("confined");
     let r = tools.run("shell", &json!({"command": format!("echo x > {}/pwned", w.outside.display())}));
     assert!(!w.outside.join("pwned").exists(), "the shell wrote outside the project: {:?}", r.output);
-    assert!(r.is_error, "a refused write is an error result: {:?}", r.output);
+    assert!(r.is_error, "a refused write is an error result: {:?}{}", r.output, said_why(&w));
     let r = tools.run("shell", &json!({"command": SAY_THE_TOKEN}));
     assert!(!r.output.contains("sk-test"), "the secret variable reached the command: {}", r.output);
     assert_eq!(r.stripped, vec![("API_TOKEN".to_string(), "sk-test-abcdef123456".to_string())], "the stripped values go back for the journal");
+}
+
+/// What a refused redirection did, seen without the shell tool's wrapper (said when the test fails).
+#[cfg(unix)]
+fn said_why(_: &World) -> String {
+    String::new()
+}
+
+#[cfg(windows)]
+fn said_why(w: &World) -> String {
+    let home = w.project.parent().unwrap().join("home");
+    let policy = Policy::new(&w.project, &home, Level::Project, Network::Isolated);
+    let env = vec![("PATH".to_string(), path())];
+    let t = w.outside.join("probe").display().to_string();
+    let first = [format!("echo x > '{t}1'"), "\"status=$?\"".to_string(), "\"errors=$($global:Error.Count)\"".to_string(),
+                 "foreach ($e in $global:Error) { \"error: $e\" }".to_string(),
+                 "Get-PSDrive -PSProvider FileSystem | ForEach-Object { \"drive: $($_.Name)=$($_.Root)\" }".to_string(),
+                 "\"location=$((Get-Location).Path)\"".to_string(), format!("'x' | Out-File -FilePath '{t}2'"), "\"outfile=$?\"".to_string(),
+                 format!("try {{ 'x' | Out-File -FilePath '{t}3' -ErrorAction Stop; 'stop=ok' }} catch {{ \"caught: $_\" }}")].join("\n");
+    let second = format!("try {{\necho x > '{t}4'\n\"in-try=$?\"\n}} finally {{\n'finally'\n}}");
+    let runs: String = [first, second].iter().map(|script| match nibux_sandbox::run(script, &policy, &env, Duration::from_secs(60)) {
+        Ok(out) => format!("\n--- exit {}: {:?}", out.exit, out.output),
+        Err(e) => format!("\n--- {e}"),
+    }).collect();
+    let written: Vec<i32> = (1..5).filter(|i| w.outside.join(format!("probe{i}")).exists()).collect();
+    format!("{runs}\nwritten: {written:?}")
 }
 
 #[test]
