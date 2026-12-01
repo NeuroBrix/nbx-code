@@ -31,9 +31,11 @@ The wheel only carries the `nibux` binary; there is no Python code in it. It dep
 `neurobrix>=0.7.6`. `nibux engine setup` runs NeuroBrix's `neurobrix setup` outside the sandbox and reports it
 ([the engine's setup and updates](docs/engine-and-updates.md)).
 
+Once a day at most nibux checks PyPI for a newer `nbx-code` in the background (one request with nothing of you in
+it; `"update_check": false` in `~/.nibux/settings.json` turns it off), and `nibux update` checks now.
+
 *Planned for the first release, not available today:* `pip install nbx-code` (alias `nibux`), built for Linux,
-macOS and Windows. Once a day at most nibux checks PyPI for a newer `nbx-code` in the background (one request with
-nothing of you in it; `"update_check": false` turns it off) and `nibux update` checks now.
+macOS and Windows.
 
 ## First run
 
