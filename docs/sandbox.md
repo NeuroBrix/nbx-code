@@ -176,8 +176,9 @@ profiles of your account):
   the container's entry — `.git` and `.nibux` keep one for reading. (A "deny" entry does not do this: Windows
   ignores one that names an AppContainer.)
 
-Each change is first written in a file under `~/.nibux` (`sandbox-acl-<process>.txt`: the path, and the list as it
-was), and put back when NBX Code ends. If NBX Code is killed, the next one you start puts back what the killed one
+Each change is first written in a file under `~/.nibux` (`sandbox-acl-<process>-<time>.txt`: the path, and the list
+as it was), and put back when NBX Code ends. Two NBX Code of yours share the containers, so each changes these lists
+only while it holds `~/.nibux/sandbox.lock`: one putting a project back never falls between the other's steps. If NBX Code is killed, the next one you start puts back what the killed one
 left, before it does anything else. If that file cannot be written, no command runs (refused by name). `icacls
 <project>` shows the entry while NBX Code runs: a line naming an identifier that starts with `S-1-15-2-`.
 
@@ -206,7 +207,8 @@ left, before it does anything else. If that file cannot be written, no command r
   - while NBX Code runs, a change you make to the access list of the project is not carried into `.git`, `.nibux`
     or a secret file, and one you make to theirs is undone when NBX Code ends;
   - two NBX Code running in the same project at once share the container's access to it, and the first to end
-    takes it back (the other gives it again at its next command).
+    takes it back: a command the other is running then loses its access to the project (it is refused, never given
+    more), and the other gives it again at its next command.
 - Of what a command (a shell call, a hook, the editor's read) prints, NBX Code keeps the first 16 MiB and the last
   8 KiB; what lies between is counted and said where it was cut. The model sees at most 30 000 bytes of it. The
   editor refuses a file larger than that bound by name and leaves it unchanged: it never writes back a cut file.
