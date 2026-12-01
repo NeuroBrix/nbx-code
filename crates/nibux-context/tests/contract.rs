@@ -361,3 +361,19 @@ fn a_rule_of_cycles_of_one_does_not_catch_a_cycle_of_two() {
     assert!(!asked(&round(&calls), &Setup { repeat: old, ..setup() }).messages.iter().any(|m| m.to_string().contains("[These last calls")));
     assert_eq!(standings(&[READ, READ], old)[1], Repeat::Told, "the same call in a row is caught as before");
 }
+
+/// Review finding C1: the rule's longest cycle comes from a journal's header on replay; however large it is, the rule looks
+/// no further than the calls made (a cycle longer than half of them cannot have gone round twice) and ends at once.
+#[test]
+fn a_huge_longest_cycle_looks_no_further_than_the_calls_made() {
+    let (sent, got) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let huge = RepeatRule { longest_cycle: usize::MAX, ..RepeatRule::NEW };
+        let seen = standings(&[READ, REPLACE, CREATE, READ], huge);
+        let caught = standings(&[READ, REPLACE, READ, REPLACE], huge);
+        let _ = sent.send((seen, caught));
+    });
+    let (seen, caught) = got.recv_timeout(std::time::Duration::from_secs(10)).expect("the rule ended within 10 s");
+    assert!(seen.iter().all(|s| *s == Repeat::No), "{seen:?}");
+    assert_eq!(caught[3], Repeat::Told, "a real cycle is still caught: {caught:?}");
+}
