@@ -541,6 +541,9 @@ fn a_model_going_round_two_calls_is_stuck_at_the_sixth_result_and_the_header_rec
 /// (the rule off), larger, huge, not a number — is refused by name, before anything is replayed.
 #[test]
 fn verify_refuses_a_repeat_cycle_no_build_writes_by_name() {
+    if !common::bubblewrap("verify_refuses_a_repeat_cycle_no_build_writes_by_name") {
+        return;
+    }
     let p = project("cyclebad");
     let replace = json!({"path": "notes.txt", "old": "gamma", "new": "delta"});
     let answers: Vec<Value> = (1..=7).map(|n| if n % 2 == 1 { call(&format!("c{n}"), "replace", replace.clone()) }
@@ -571,6 +574,9 @@ fn verify_refuses_a_repeat_cycle_no_build_writes_by_name() {
 /// (the session still runs: a server on the person's own network is a common setup); none for this machine.
 #[test]
 fn a_key_over_plain_http_to_another_machine_is_warned_at_start() {
+    if !common::bubblewrap("a_key_over_plain_http_to_another_machine_is_warned_at_start") {
+        return;
+    }
     let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
     let ip = probe.connect("192.0.2.1:9").ok().and_then(|_| probe.local_addr().ok()).map(|a| a.ip())
         .filter(|ip| !ip.is_loopback() && !ip.is_unspecified() && TcpListener::bind((*ip, 0)).is_ok());
