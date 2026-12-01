@@ -94,6 +94,73 @@ fn engine_setup_without_neurobrix_is_refused_by_name_with_the_pip_line() {
     assert!(shown.contains(&dir.join("bin").display().to_string()), "where it looked is said: {shown}");
 }
 
+/// A fake `neurobrix` in `folder` that writes each argument it was given on a line of `record`, then exits 0. On
+/// Windows a `.cmd` sees its command line whole (`%*`): the line is written as cmd.exe received it.
+#[cfg(unix)]
+fn recording_neurobrix(folder: &Path, record: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = folder.join("neurobrix");
+    fs::write(&script, format!("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\nexit 0\n", record.display())).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[cfg(windows)]
+fn recording_neurobrix(folder: &Path, record: &Path) -> PathBuf {
+    let script = folder.join("neurobrix.cmd");
+    fs::write(&script, format!("@echo %*> \"{}\"\r\n@exit /b 0\r\n", record.display())).unwrap();
+    script
+}
+
+/// Everything after `--` reaches `neurobrix setup` as it was typed: one argument per word given, a space inside one
+/// kept, one starting with `-` passed (never read as nibux's). The first line is the exact command, each argument
+/// quoted when it needs to be.
+#[test]
+fn engine_setup_passes_everything_after_the_double_dash_to_neurobrix_setup_unchanged_and_shows_the_exact_command() {
+    if !common::test_home("engine_setup_passes_everything_after_the_double_dash_to_neurobrix_setup_unchanged_and_shows_the_exact_command") { return; }
+    let dir = project("passed");
+    let exe = copied(&dir);
+    let record = dir.join("argv.txt");
+    let next = recording_neurobrix(&dir.join("bin"), &record);
+    let passed = ["--torch", "cu128", "two words", "-v", "--", "--model"];
+    let mut command = common::nibux_exe_at_home(&exe, &dir.join("project"), &dir.join("user-nibux"));
+    let out = command.env("PATH", dir.join("path")).args(["engine", "setup", "--"]).args(passed).output().unwrap();
+    let shown = said(&out);
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    let got = fs::read_to_string(&record).unwrap_or_else(|e| panic!("neurobrix was not run ({e}): {shown}"));
+    #[cfg(unix)]
+    assert_eq!(got.lines().collect::<Vec<_>>(), [&["setup"][..], &passed].concat(), "{shown}");
+    #[cfg(windows)]
+    assert_eq!(got.trim_end(), r#"setup --torch cu128 "two words" -v -- --model"#, "{shown}");
+    let first = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or_default().to_string();
+    let program = next.display().to_string();
+    #[cfg(unix)]
+    let exact = format!("{program} setup --torch cu128 'two words' -v -- --model");
+    #[cfg(windows)]
+    let exact = format!("{program} setup --torch cu128 \"two words\" -v -- --model");
+    assert!(first.contains(&format!("running {exact}, outside the sandbox")), "the first line is the exact command: {first}");
+}
+
+/// Before `--`, only nibux's own words: `setup` and no option (engine setup takes none); a flag meant for neurobrix
+/// given there is refused by name, with where it goes. No other command takes `--`.
+#[test]
+fn engine_setup_refuses_a_neurobrix_flag_given_before_the_double_dash() {
+    if !common::test_home("engine_setup_refuses_a_neurobrix_flag_given_before_the_double_dash") { return; }
+    let dir = project("before");
+    let exe = copied(&dir);
+    fake_neurobrix(&dir.join("bin"), "never run", 0);
+    for words in [&["engine", "setup", "--torch", "cu128"][..], &["engine", "setup", "-v"], &["engine", "--", "setup"],
+                  &["engine", "setup", "extra", "--", "-v"], &["whoami", "--", "x"]] {
+        let mut command = common::nibux_exe_at_home(&exe, &dir.join("project"), &dir.join("user-nibux"));
+        let out = command.args(words).output().unwrap();
+        assert_eq!(out.status.code(), Some(64), "{words:?}: {}", said(&out));
+        assert!(!said(&out).contains("never run"), "{words:?}: {}", said(&out));
+    }
+    let mut command = common::nibux_exe_at_home(&exe, &dir.join("project"), &dir.join("user-nibux"));
+    let out = command.args(["engine", "setup", "--torch", "cu128"]).output().unwrap();
+    assert!(said(&out).contains("nibux engine setup -- --torch"), "where a neurobrix flag goes is said: {}", said(&out));
+}
+
 #[test]
 fn engine_takes_setup_and_nothing_else() {
     if !common::test_home("engine_takes_setup_and_nothing_else") { return; }
