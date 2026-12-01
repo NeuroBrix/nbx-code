@@ -7,7 +7,7 @@ test-linux:
     NIBUX_REQUIRE: "bubblewrap"                 # provided below: a test needing it fails rather than skips
     NIBUX_TEST_SKIPS: "$CI_PROJECT_DIR/not-run"
   before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends bubblewrap git >/dev/null
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends bubblewrap git netcat-openbsd curl >/dev/null
     - git config --global user.name "CI" && git config --global user.email "ci@example.invalid"
     - uname -r && (grep -o landlock /sys/kernel/security/lsm || echo "Landlock not active on this kernel")
     - sh testing/ci-bubblewrap.sh

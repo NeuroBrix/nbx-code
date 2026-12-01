@@ -6,6 +6,13 @@ command -v bwrap >/dev/null || { echo "bubblewrap is not installed on this runne
 bwrap --version
 if bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent /bin/true; then
   echo "bubblewrap confines on this runner"
+  # the binary's tests run nibux under a test home bound by bubblewrap: nibux's own bubblewrap is then nested
+  if bwrap --dev-bind / / bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent /bin/true; then
+    echo "bubblewrap nests on this runner (the binary's tests need it)"
+  else
+    echo "bubblewrap cannot nest on this runner: the binary's tests, which run nibux under a test home, cannot confine"
+    exit 1
+  fi
 else
   echo "bubblewrap is installed but cannot create its namespaces on this runner (unprivileged user namespaces refused)"
   exit 1

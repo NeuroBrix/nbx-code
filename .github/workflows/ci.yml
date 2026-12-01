@@ -27,9 +27,11 @@ jobs:
       - name: bubblewrap, which the Linux sandbox and the binary's test home need (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap netcat-openbsd
+          echo "-- on the stock runner (said, not required):"; sh testing/ci-bubblewrap.sh || true
           # Ubuntu 24.04 refuses unprivileged user namespaces through AppArmor; bubblewrap needs them
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          echo "-- AppArmor profiles naming bwrap:"; (sudo aa-status 2>/dev/null | grep -i bwrap) || echo "none loaded"
           uname -r && (grep -o landlock /sys/kernel/security/lsm || echo "Landlock not active on this kernel")
           sh testing/ci-bubblewrap.sh
           echo "NIBUX_REQUIRE=bubblewrap" >> "$GITHUB_ENV"
