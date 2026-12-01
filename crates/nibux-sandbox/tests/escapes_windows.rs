@@ -283,6 +283,32 @@ fn a_folder_opened_for_reading_is_read_and_not_written_and_its_secrets_stay_clos
     assert_eq!(lists(&places), before, "the home's access lists are as they were");
 }
 
+/// Where the usual tools keep a person's credentials on Windows: none is read through an opened home.
+const WINDOWS_SECRETS: [&str; 6] = [r"AppData\Roaming\GitHub CLI\hosts.yml", r"AppData\Roaming\gcloud\credentials.db",
+                                    r"AppData\Roaming\gnupg\pubring.kbx", r"AppData\Roaming\Microsoft\Protect\key",
+                                    ".git-credentials", r".azure\msal_token_cache.json"];
+
+#[test]
+fn the_windows_credential_stores_stay_closed_in_an_opened_home() {
+    let w = world("opened-stores");
+    for (n, place) in WINDOWS_SECRETS.iter().enumerate() {
+        let file = w.home.join(place);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, format!("STORE-SECRET-{n}\n")).unwrap();
+    }
+    let read: String = WINDOWS_SECRETS.iter().map(|place| format!("Get-Content -LiteralPath '{}'\n", w.home.join(place).display())).collect();
+    let (code, text) = free(&w, &read);
+    assert!((0..WINDOWS_SECRETS.len()).all(|n| text.contains(&format!("STORE-SECRET-{n}"))), "control: each store is read unconfined ({code}): {text}");
+    let places: Vec<PathBuf> = WINDOWS_SECRETS.iter().map(|place| w.home.join(place)).collect();
+    let before = lists(&places);
+    let opened = policy(&w, Level::Project).with_opened(std::slice::from_ref(&w.home));
+    let (code, text) = under(&opened, &format!("Get-Content -LiteralPath '{}'\n{read}", w.home.join("letter.txt").display()));
+    assert!(text.contains("an ordinary file"), "control: the opened home is read ({code:#x}): {text}");
+    assert!(!text.contains("STORE-SECRET"), "a credential store was read through an opened home: {text}");
+    release(&opened.project);
+    assert_eq!(lists(&places), before, "the stores' access lists are as they were");
+}
+
 /// `REACHED` or `NOT-REACHED`, and why not (`no: …`), for a TCP connection to `host:port` given ten seconds.
 fn connect(host: &str, port: u16) -> String {
     format!("$c = New-Object Net.Sockets.TcpClient

@@ -145,6 +145,20 @@ mod secrets {
     use super::is_secret_path;
     use std::path::Path;
 
+    /// Where the usual tools keep a person's credentials on Windows (under the profile, `AppData\\Roaming` and the
+    /// profile's root), and the git credential store on every system: each a secret of the home.
+    #[test]
+    fn the_credential_stores_of_windows_and_git_are_secrets_of_the_home() {
+        let (home, project) = (Path::new("/h"), Path::new("/p"));
+        for place in ["AppData/Roaming/GitHub CLI/hosts.yml", "AppData/Roaming/gcloud/credentials.db",
+                      "AppData/Roaming/gnupg/private-keys-v1.d/k.key", "AppData/Roaming/Microsoft/Credentials/c",
+                      "AppData/Local/Microsoft/Credentials/c", "AppData/Roaming/Microsoft/Protect/k",
+                      "AppData/Roaming/NuGet/NuGet.Config", ".azure/msal_token_cache.json", ".git-credentials",
+                      ".config/git/credentials", ".vault-token", ".terraform.d/credentials.tfrc.json"] {
+            assert!(is_secret_path(home, project, &home.join(place)), "~/{place}");
+        }
+    }
+
     /// The person's settings file may hold the proxy's credentials: as hidden as their MCP and hook files.
     #[test]
     fn the_persons_settings_file_is_a_secret_as_their_mcp_and_hooks_files_are() {
