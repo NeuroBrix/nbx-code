@@ -57,6 +57,12 @@ jobs:
           uname -r && (grep -o landlock /sys/kernel/security/lsm || echo "Landlock not active on this kernel")
           sh testing/ci-bubblewrap.sh
           echo "NIBUX_REQUIRE=bubblewrap" >> "$GITHUB_ENV"
+      - name: The binary's test home on macOS and Windows (this runner is thrown away after the job)
+        if: runner.os != 'Linux'
+        run: |
+          # only here: the tests then replace the profile's own ~/.nibux, one at a time (never set on a person's machine)
+          echo "NIBUX_TEST_HOME=disposable" >> "$GITHUB_ENV"
+          echo "NIBUX_REQUIRE=test home" >> "$GITHUB_ENV"
       - name: Tests
         run: cargo test --workspace --locked --no-fail-fast
       - name: Clippy

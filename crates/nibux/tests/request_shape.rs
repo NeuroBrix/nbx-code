@@ -31,7 +31,7 @@ fn exec(p: &Path, url: &str, more: &[&str]) -> Output {
 
 #[test]
 fn the_sampling_asked_is_sent_recorded_and_replayed_and_a_header_without_it_is_temperature_zero() {
-    if !common::bubblewrap("the_sampling_asked_is_sent_recorded_and_replayed_and_a_header_without_it_is_temperature_zero") {
+    if !common::test_home("the_sampling_asked_is_sent_recorded_and_replayed_and_a_header_without_it_is_temperature_zero") {
         return;
     }
     let p = project("sampling");
@@ -58,7 +58,7 @@ fn the_sampling_asked_is_sent_recorded_and_replayed_and_a_header_without_it_is_t
 
 #[test]
 fn the_sampling_comes_from_a_setting_and_a_value_out_of_range_is_refused_by_name() {
-    if !common::bubblewrap("the_sampling_comes_from_a_setting_and_a_value_out_of_range_is_refused_by_name") {
+    if !common::test_home("the_sampling_comes_from_a_setting_and_a_value_out_of_range_is_refused_by_name") {
         return;
     }
     let p = project("samplingset");
@@ -83,7 +83,7 @@ fn models(owned_by: &str) -> serde_json::Value {
 
 #[test]
 fn the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_replayed() {
-    if !common::bubblewrap("the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_replayed") {
+    if !common::test_home("the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_replayed") {
         return;
     }
     let p = project("effort");
@@ -115,7 +115,7 @@ fn the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_repla
 
 #[test]
 fn the_effort_param_setting_wins_over_the_server_and_server_sends_nothing() {
-    if !common::bubblewrap("the_effort_param_setting_wins_over_the_server_and_server_sends_nothing") {
+    if !common::test_home("the_effort_param_setting_wins_over_the_server_and_server_sends_nothing") {
         return;
     }
     let p = project("effortset");
@@ -142,7 +142,7 @@ fn the_effort_param_setting_wins_over_the_server_and_server_sends_nothing() {
 
 #[test]
 fn compact_at_compacts_at_its_share_of_the_window_is_recorded_and_replayed() {
-    if !common::bubblewrap("compact_at_compacts_at_its_share_of_the_window_is_recorded_and_replayed") {
+    if !common::test_home("compact_at_compacts_at_its_share_of_the_window_is_recorded_and_replayed") {
         return;
     }
     let p = project("compactat");

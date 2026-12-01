@@ -68,7 +68,7 @@ fn verifies(p: &std::path::Path, session: &std::path::Path) {
 
 #[test]
 fn a_session_start_hooks_words_are_in_the_system_message_and_the_header_and_the_session_verifies() {
-    if !common::bubblewrap("a_session_start_hooks_words_are_in_the_system_message_and_the_header_and_the_session_verifies") { return; }
+    if !common::test_home("a_session_start_hooks_words_are_in_the_system_message_and_the_header_and_the_session_verifies") { return; }
     let p = project("start", r#"{"hooks": {"SessionStart": [{"command": "echo 'Branch: main; test with make check'"}]}}"#);
     let url = model(vec![json!({"content": "Done."})]);
     let out = nibux(&p, &["exec", "Do it.", "--base-url", &url, "--model", "scripted"]);
@@ -83,7 +83,7 @@ fn a_session_start_hooks_words_are_in_the_system_message_and_the_header_and_the_
 
 #[test]
 fn a_session_start_hook_that_exits_2_refuses_the_session_by_name() {
-    if !common::bubblewrap("a_session_start_hook_that_exits_2_refuses_the_session_by_name") { return; }
+    if !common::test_home("a_session_start_hook_that_exits_2_refuses_the_session_by_name") { return; }
     let p = project("refused", r#"{"hooks": {"SessionStart": [{"command": "echo 'the repository is frozen'; exit 2"}]}}"#);
     let out = nibux(&p, &["exec", "Do it.", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted"]);
     assert_eq!(out.status.code(), Some(64));
@@ -92,7 +92,7 @@ fn a_session_start_hook_that_exits_2_refuses_the_session_by_name() {
 
 #[test]
 fn a_stop_hook_sends_the_model_back_once_then_lets_it_end_and_the_session_verifies() {
-    if !common::bubblewrap("a_stop_hook_sends_the_model_back_once_then_lets_it_end_and_the_session_verifies") { return; }
+    if !common::test_home("a_stop_hook_sends_the_model_back_once_then_lets_it_end_and_the_session_verifies") { return; }
     let p = project("stop", r#"{"hooks": {"Stop": [{"command": "test -f stopped_once && exit 0; touch stopped_once; echo 'run the tests first'; exit 2"}]}}"#);
     let url = model(vec![json!({"content": "Done."}), json!({"content": "Tests run, all green."})]);
     let out = nibux(&p, &["exec", "Do it.", "--base-url", &url, "--model", "scripted"]);
@@ -109,7 +109,7 @@ fn a_stop_hook_sends_the_model_back_once_then_lets_it_end_and_the_session_verifi
 
 #[test]
 fn a_stop_hook_that_never_lets_go_ends_the_task_by_name_after_three_rounds() {
-    if !common::bubblewrap("a_stop_hook_that_never_lets_go_ends_the_task_by_name_after_three_rounds") { return; }
+    if !common::test_home("a_stop_hook_that_never_lets_go_ends_the_task_by_name_after_three_rounds") { return; }
     let p = project("never", r#"{"hooks": {"Stop": [{"command": "echo 'not yet'; exit 2"}]}}"#);
     let url = model(vec![json!({"content": "Done."}), json!({"content": "Done."}), json!({"content": "Done."}), json!({"content": "Done."})]);
     let out = nibux(&p, &["exec", "Do it.", "--base-url", &url, "--model", "scripted"]);

@@ -33,7 +33,7 @@ fn read_call() -> Value {
 
 #[test]
 fn json_is_one_object_at_the_end_with_the_outcome_the_answer_the_session_the_usage_and_the_exit_code() {
-    if !common::bubblewrap("json_is_one_object_at_the_end_with_the_outcome_the_answer_the_session_the_usage_and_the_exit_code") {
+    if !common::test_home("json_is_one_object_at_the_end_with_the_outcome_the_answer_the_session_the_usage_and_the_exit_code") {
         return;
     }
     let p = project("json");
@@ -58,7 +58,7 @@ fn json_is_one_object_at_the_end_with_the_outcome_the_answer_the_session_the_usa
 
 #[test]
 fn stream_json_is_the_default_text_the_screen_and_view_an_alias() {
-    if !common::bubblewrap("stream_json_is_the_default_text_the_screen_and_view_an_alias") {
+    if !common::test_home("stream_json_is_the_default_text_the_screen_and_view_an_alias") {
         return;
     }
     let p = project("formats");

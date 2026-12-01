@@ -41,7 +41,7 @@ fn said(out: &Output) -> String {
 
 #[test]
 fn the_layers_give_the_options_in_order_and_the_header_says_where_each_came_from() {
-    if !common::bubblewrap("the_layers_give_the_options_in_order_and_the_header_says_where_each_came_from") {
+    if !common::test_home("the_layers_give_the_options_in_order_and_the_header_says_where_each_came_from") {
         return;
     }
     let p = project("layers");
@@ -68,7 +68,7 @@ fn the_layers_give_the_options_in_order_and_the_header_says_where_each_came_from
 
 #[test]
 fn a_project_settings_file_is_asked_about_first_and_says_what_it_can_do() {
-    if !common::bubblewrap("a_project_settings_file_is_asked_about_first_and_says_what_it_can_do") {
+    if !common::test_home("a_project_settings_file_is_asked_about_first_and_says_what_it_can_do") {
         return;
     }
     let p = project("trusted");
@@ -80,7 +80,7 @@ fn a_project_settings_file_is_asked_about_first_and_says_what_it_can_do() {
 
 #[test]
 fn an_unknown_key_or_a_wrong_type_is_refused_by_name_with_its_file() {
-    if !common::bubblewrap("an_unknown_key_or_a_wrong_type_is_refused_by_name_with_its_file") {
+    if !common::test_home("an_unknown_key_or_a_wrong_type_is_refused_by_name_with_its_file") {
         return;
     }
     let p = project("refused");

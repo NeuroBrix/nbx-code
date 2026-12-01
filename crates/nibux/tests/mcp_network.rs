@@ -64,7 +64,7 @@ fn header(out: &Output) -> Value {
 
 /// The remote-looking server, or None (said skipped) without bubblewrap or an address but loopback.
 fn remote(test: &str) -> Option<(IpAddr, u16, support::Seen)> {
-    if !common::bubblewrap(test) { return None; }
+    if !common::test_home(test) { return None; }
     let Some(ip) = support::non_loopback_ip() else {
         common::skipped(test, "lan", "this machine has no address but loopback");
         return None;

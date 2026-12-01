@@ -70,7 +70,7 @@ fn user_texts(requests: &[Value]) -> Vec<String> {
 
 #[test]
 fn keys_edit_the_line_up_recalls_the_history_a_yes_is_not_recorded_and_ctrl_d_quits() {
-    if !common::bubblewrap("keys_edit_the_line_up_recalls_the_history_a_yes_is_not_recorded_and_ctrl_d_quits") { return; }
+    if !common::test_home("keys_edit_the_line_up_recalls_the_history_a_yes_is_not_recorded_and_ctrl_d_quits") { return; }
     let p = project("keys");
     let (url, requests) = common::model(vec![call("c1", "create", json!({"path": "x.txt", "content": "x"})),
                                              common::says("Created."), common::says("Bye.")]);
@@ -102,7 +102,7 @@ fn keys_edit_the_line_up_recalls_the_history_a_yes_is_not_recorded_and_ctrl_d_qu
 
 #[test]
 fn a_chat_whose_input_is_no_terminal_reads_plain_lines_and_keeps_no_history() {
-    if !common::bubblewrap("a_chat_whose_input_is_no_terminal_reads_plain_lines_and_keeps_no_history") { return; }
+    if !common::test_home("a_chat_whose_input_is_no_terminal_reads_plain_lines_and_keeps_no_history") { return; }
     let p = project("piped");
     let (url, _requests) = common::model(vec![common::says("Hi.")]);
     let mut child = common::nibux_in(&p).args(["chat", "--base-url", &url, "--model", "m"])

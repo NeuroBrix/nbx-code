@@ -67,7 +67,7 @@ fn last(out: &Output) -> Value {
 
 #[test]
 fn a_task_runs_against_an_https_model_whose_ca_is_added_with_ca_file() {
-    if !common::bubblewrap("a_task_runs_against_an_https_model_whose_ca_is_added_with_ca_file") { return; }
+    if !common::test_home("a_task_runs_against_an_https_model_whose_ca_is_added_with_ca_file") { return; }
     let (p, pki) = (project("valid"), Pki::new("bin-valid"));
     let url = model(&pki.leaf(&["localhost"]), "Hello over https.");
     let out = exec(&p, &url, &["--ca-file", pki.ca_file.to_str().unwrap()]);
@@ -77,7 +77,7 @@ fn a_task_runs_against_an_https_model_whose_ca_is_added_with_ca_file() {
 
 #[test]
 fn an_https_model_without_its_ca_or_with_an_expired_certificate_is_refused_by_name() {
-    if !common::bubblewrap("an_https_model_without_its_ca_or_with_an_expired_certificate_is_refused_by_name") { return; }
+    if !common::test_home("an_https_model_without_its_ca_or_with_an_expired_certificate_is_refused_by_name") { return; }
     let (p, pki) = (project("refused"), Pki::new("bin-refused"));
     let unknown = model(&pki.leaf(&["localhost"]), "never");
     let expired = model(&pki.expired(&["localhost"]), "never");
@@ -106,7 +106,7 @@ fn header(out: &Output) -> Value {
 
 #[test]
 fn an_mcp_tool_of_a_server_over_https_is_called_in_a_task_with_the_ca_added() {
-    if !common::bubblewrap("an_mcp_tool_of_a_server_over_https_is_called_in_a_task_with_the_ca_added") { return; }
+    if !common::test_home("an_mcp_tool_of_a_server_over_https_is_called_in_a_task_with_the_ca_added") { return; }
     let (p, pki) = (project("mcp"), Pki::new("bin-mcp"));
     let seen = Arc::new(Mutex::new(Vec::new()));
     let mcp_port = serve(&pki.leaf(&["localhost"]), support::mcp_echo(seen.clone()));
@@ -124,7 +124,7 @@ fn an_mcp_tool_of_a_server_over_https_is_called_in_a_task_with_the_ca_added() {
 
 #[test]
 fn an_mcp_server_over_https_with_an_expired_certificate_is_refused_by_name_and_the_session_goes_on() {
-    if !common::bubblewrap("an_mcp_server_over_https_with_an_expired_certificate_is_refused_by_name_and_the_session_goes_on") { return; }
+    if !common::test_home("an_mcp_server_over_https_with_an_expired_certificate_is_refused_by_name_and_the_session_goes_on") { return; }
     let (p, pki) = (project("mcp-expired"), Pki::new("bin-mcp-expired"));
     let mcp_port = serve(&pki.expired(&["localhost"]), support::mcp_echo(Arc::new(Mutex::new(Vec::new()))));
     user_mcp(&p, &format!("https://localhost:{mcp_port}/mcp"));
@@ -137,7 +137,7 @@ fn an_mcp_server_over_https_with_an_expired_certificate_is_refused_by_name_and_t
 
 #[test]
 fn tls_roots_bundled_with_the_ca_added_runs_and_the_header_records_the_anchors_an_unknown_choice_is_refused() {
-    if !common::bubblewrap("tls_roots_bundled_with_the_ca_added_runs_and_the_header_records_the_anchors_an_unknown_choice_is_refused") { return; }
+    if !common::test_home("tls_roots_bundled_with_the_ca_added_runs_and_the_header_records_the_anchors_an_unknown_choice_is_refused") { return; }
     let (p, pki) = (project("roots"), Pki::new("bin-roots"));
     let url = model(&pki.leaf(&["localhost"]), "Hello, bundled.");
     let ca = pki.ca_file.to_str().unwrap();
@@ -151,7 +151,7 @@ fn tls_roots_bundled_with_the_ca_added_runs_and_the_header_records_the_anchors_a
 
 #[test]
 fn ssl_cert_file_adds_the_ca_as_ca_file_does() {
-    if !common::bubblewrap("ssl_cert_file_adds_the_ca_as_ca_file_does") { return; }
+    if !common::test_home("ssl_cert_file_adds_the_ca_as_ca_file_does") { return; }
     let (p, pki) = (project("env"), Pki::new("bin-env"));
     let url = model(&pki.leaf(&["localhost"]), "Hello, variable.");
     let out = exec_with(&p, &url, &[], Some(&pki.ca_file));

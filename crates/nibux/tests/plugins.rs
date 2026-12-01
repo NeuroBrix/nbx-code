@@ -89,7 +89,7 @@ fn sessions(p: &std::path::Path) -> Vec<PathBuf> {
 
 #[test]
 fn a_plugins_command_runs_its_pre_hook_blocks_a_call_its_post_hook_adds_a_line_and_the_session_verifies() {
-    if !common::bubblewrap("a_plugins_command_runs_its_pre_hook_blocks_a_call_its_post_hook_adds_a_line_and_the_session_verifies") { return; }
+    if !common::test_home("a_plugins_command_runs_its_pre_hook_blocks_a_call_its_post_hook_adds_a_line_and_the_session_verifies") { return; }
     let p = project("hooks");
     let url = model(vec![call("c1", "shell", json!({"command": "rm notes.txt"})), call("c2", "shell", json!({"command": "cat notes.txt"})),
                          json!({"content": "Tidied."})]);
@@ -113,7 +113,7 @@ fn a_plugins_command_runs_its_pre_hook_blocks_a_call_its_post_hook_adds_a_line_a
 
 #[test]
 fn a_plugins_mcp_server_brings_its_tools_under_the_plugins_name() {
-    if !common::bubblewrap("a_plugins_mcp_server_brings_its_tools_under_the_plugins_name") { return; }
+    if !common::test_home("a_plugins_mcp_server_brings_its_tools_under_the_plugins_name") { return; }
     let p = project("mcp");
     let url = model(vec![call("c1", "mcp__kit-sh__echo", json!({"text": "hi"})), json!({"content": "Echoed."})]);
     let out = nibux(&p, &["exec", "Echo.", "--base-url", &url, "--model", "scripted", "--approve", "free"]);
@@ -124,7 +124,7 @@ fn a_plugins_mcp_server_brings_its_tools_under_the_plugins_name() {
 
 #[test]
 fn a_prompt_hook_refuses_a_task_by_name_and_nothing_is_asked_of_the_model() {
-    if !common::bubblewrap("a_prompt_hook_refuses_a_task_by_name_and_nothing_is_asked_of_the_model") { return; }
+    if !common::test_home("a_prompt_hook_refuses_a_task_by_name_and_nothing_is_asked_of_the_model") { return; }
     let p = project("prompt");
     fs::write(p.join(".nibux/hooks.json"), r#"{"hooks": {"UserPromptSubmit": [{"command": "echo 'tasks wait for the review'; exit 2"}]}}"#).unwrap();
     let out = nibux(&p, &["exec", "Do it.", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted"]);
@@ -135,7 +135,7 @@ fn a_prompt_hook_refuses_a_task_by_name_and_nothing_is_asked_of_the_model() {
 
 #[test]
 fn a_malformed_hook_file_stops_the_session_by_name() {
-    if !common::bubblewrap("a_malformed_hook_file_stops_the_session_by_name") { return; }
+    if !common::test_home("a_malformed_hook_file_stops_the_session_by_name") { return; }
     let p = project("malformed");
     fs::write(p.join(".nibux/hooks.json"), r#"{"hooks": {"Whenever": []}}"#).unwrap();
     let out = nibux(&p, &["exec", "Do it.", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted"]);
@@ -145,7 +145,7 @@ fn a_malformed_hook_file_stops_the_session_by_name() {
 
 #[test]
 fn a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_never_an_override() {
-    if !common::bubblewrap("a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_never_an_override") { return; }
+    if !common::test_home("a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_never_an_override") { return; }
     let p = project("taken");
     let mcp = json!({"mcpServers": {"kit-sh": {"command": "/bin/sh", "args": [p.join(".nibux/plugins/kit/server.sh")]}}});
     fs::write(p.join(".nibux/mcp.json"), mcp.to_string()).unwrap();

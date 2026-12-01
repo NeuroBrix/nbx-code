@@ -14,7 +14,7 @@ fn call(id: &str, name: &str, arguments: Value) -> Value {
 
 #[test]
 fn under_edits_a_file_is_written_without_a_human_and_a_command_is_refused() {
-    if !common::bubblewrap("under_edits_a_file_is_written_without_a_human_and_a_command_is_refused") {
+    if !common::test_home("under_edits_a_file_is_written_without_a_human_and_a_command_is_refused") {
         return;
     }
     let p = std::env::temp_dir().join(format!("nibux-edits-bin-{}", std::process::id()));

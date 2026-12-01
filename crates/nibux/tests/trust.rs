@@ -77,7 +77,7 @@ fn said(out: &Output) -> String {
 
 #[test]
 fn exec_refuses_an_untrusted_project_by_name_and_runs_nothing_of_it() {
-    if !common::bubblewrap("exec_refuses_an_untrusted_project_by_name_and_runs_nothing_of_it") {
+    if !common::test_home("exec_refuses_an_untrusted_project_by_name_and_runs_nothing_of_it") {
         return;
     }
     let p = project("refused");
@@ -93,7 +93,7 @@ fn exec_refuses_an_untrusted_project_by_name_and_runs_nothing_of_it() {
 
 #[test]
 fn trust_project_runs_it_for_this_run_only_and_says_so_in_the_header() {
-    if !common::bubblewrap("trust_project_runs_it_for_this_run_only_and_says_so_in_the_header") {
+    if !common::test_home("trust_project_runs_it_for_this_run_only_and_says_so_in_the_header") {
         return;
     }
     let p = project("flag");
@@ -116,7 +116,7 @@ fn trust_project_runs_it_for_this_run_only_and_says_so_in_the_header() {
 /// kept.
 #[test]
 fn chat_with_the_flag_runs_an_untrusted_project_for_that_run_and_keeps_nothing() {
-    if !common::bubblewrap("chat_with_the_flag_runs_an_untrusted_project_for_that_run_and_keeps_nothing") {
+    if !common::test_home("chat_with_the_flag_runs_an_untrusted_project_for_that_run_and_keeps_nothing") {
         return;
     }
     let p = project("chatflag");
@@ -132,7 +132,7 @@ fn chat_with_the_flag_runs_an_untrusted_project_for_that_run_and_keeps_nothing()
 
 #[test]
 fn a_project_with_only_its_memory_file_needs_no_trust() {
-    if !common::bubblewrap("a_project_with_only_its_memory_file_needs_no_trust") {
+    if !common::test_home("a_project_with_only_its_memory_file_needs_no_trust") {
         return;
     }
     let p = project("memoryonly");
@@ -145,7 +145,7 @@ fn a_project_with_only_its_memory_file_needs_no_trust() {
 
 #[test]
 fn chat_asks_and_a_no_refuses_the_session() {
-    if !common::bubblewrap("chat_asks_and_a_no_refuses_the_session") {
+    if !common::test_home("chat_asks_and_a_no_refuses_the_session") {
         return;
     }
     let p = project("chatno");
@@ -160,7 +160,7 @@ fn chat_asks_and_a_no_refuses_the_session() {
 
 #[test]
 fn chat_asks_a_yes_is_kept_then_exec_needs_nothing_until_the_nibux_folder_changes() {
-    if !common::bubblewrap("chat_asks_a_yes_is_kept_then_exec_needs_nothing_until_the_nibux_folder_changes") {
+    if !common::test_home("chat_asks_a_yes_is_kept_then_exec_needs_nothing_until_the_nibux_folder_changes") {
         return;
     }
     let p = project("chatyes");
@@ -182,7 +182,7 @@ fn chat_asks_a_yes_is_kept_then_exec_needs_nothing_until_the_nibux_folder_change
 /// (nothing is recorded: the session stops before the store is written).
 #[test]
 fn a_link_that_leaves_the_project_refuses_the_session_even_with_the_flag() {
-    if !common::bubblewrap("a_link_that_leaves_the_project_refuses_the_session_even_with_the_flag") {
+    if !common::test_home("a_link_that_leaves_the_project_refuses_the_session_even_with_the_flag") {
         return;
     }
     let p = project("linkout");

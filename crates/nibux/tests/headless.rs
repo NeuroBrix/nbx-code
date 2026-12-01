@@ -67,7 +67,7 @@ fn lines(out: &Output) -> Vec<Value> {
 
 #[test]
 fn a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verifies() {
-    if !common::bubblewrap("a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verifies") { return; }
+    if !common::test_home("a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verifies") { return; }
     let p = project("task");
     let url = server(vec![call("c1", "shell", json!({"command": "cat notes.txt && echo made > made.txt"})),
                           call("c2", "edit", json!({"action": "replace", "path": "notes.txt", "old": "alpha", "new": "beta"})),
@@ -95,7 +95,7 @@ fn a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verif
 
 #[test]
 fn without_a_human_a_call_that_asks_is_refused_and_the_model_is_told_how_it_would_be_allowed() {
-    if !common::bubblewrap("without_a_human_a_call_that_asks_is_refused_and_the_model_is_told_how_it_would_be_allowed") { return; }
+    if !common::test_home("without_a_human_a_call_that_asks_is_refused_and_the_model_is_told_how_it_would_be_allowed") { return; }
     let p = project("ask");
     let url = server(vec![call("c1", "shell", json!({"command": "echo made > made.txt"})), json!({"content": "I could not run it."})]);
     let out = nibux(&p, &["exec", "Write made.txt.", "--base-url", &url, "--model", "scripted"]);
@@ -107,7 +107,7 @@ fn without_a_human_a_call_that_asks_is_refused_and_the_model_is_told_how_it_woul
 
 #[test]
 fn the_host_mode_is_refused_by_name_and_nothing_runs() {
-    if !common::bubblewrap("the_host_mode_is_refused_by_name_and_nothing_runs") { return; }
+    if !common::test_home("the_host_mode_is_refused_by_name_and_nothing_runs") { return; }
     let p = project("host");
     for level in ["host", "full"] {
         let out = nibux(&p, &["exec", "anything", "--base-url", "http://127.0.0.1:9/v1", "--model", "m", "--level", level]);
@@ -119,7 +119,7 @@ fn the_host_mode_is_refused_by_name_and_nothing_runs() {
 
 #[test]
 fn a_home_that_disagrees_with_the_user_database_is_refused_by_name() {
-    if !common::bubblewrap("a_home_that_disagrees_with_the_user_database_is_refused_by_name") { return; }
+    if !common::test_home("a_home_that_disagrees_with_the_user_database_is_refused_by_name") { return; }
     let p = project("home");
     let out = common::nibux_in(&p).args(["exec", "anything", "--base-url", "http://127.0.0.1:9/v1", "--model", "m"])
         .env("HOME", p.join("forged-home")).output().unwrap();
@@ -130,7 +130,7 @@ fn a_home_that_disagrees_with_the_user_database_is_refused_by_name() {
 
 #[test]
 fn what_is_not_a_command_or_lacks_an_argument_is_refused_with_the_usage() {
-    if !common::bubblewrap("what_is_not_a_command_or_lacks_an_argument_is_refused_with_the_usage") { return; }
+    if !common::test_home("what_is_not_a_command_or_lacks_an_argument_is_refused_with_the_usage") { return; }
     let p = project("usage");
     for args in [vec![], vec!["dance"], vec!["exec", "task", "--model", "m"], vec!["exec", "task", "--base-url", "http://x/v1", "--model", "m", "--approve", "yolo"]] {
         let out = nibux(&p, &args);
@@ -141,7 +141,7 @@ fn what_is_not_a_command_or_lacks_an_argument_is_refused_with_the_usage() {
 
 #[test]
 fn a_server_refusal_ends_the_task_with_the_servers_words_and_its_own_exit_code() {
-    if !common::bubblewrap("a_server_refusal_ends_the_task_with_the_servers_words_and_its_own_exit_code") { return; }
+    if !common::test_home("a_server_refusal_ends_the_task_with_the_servers_words_and_its_own_exit_code") { return; }
     let p = project("refusal");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
@@ -160,7 +160,7 @@ fn a_server_refusal_ends_the_task_with_the_servers_words_and_its_own_exit_code()
 
 #[test]
 fn a_model_that_repeats_one_call_is_stopped_as_stuck_with_its_own_exit_code_and_the_session_verifies() {
-    if !common::bubblewrap("a_model_that_repeats_one_call_is_stopped_as_stuck_with_its_own_exit_code_and_the_session_verifies") { return; }
+    if !common::test_home("a_model_that_repeats_one_call_is_stopped_as_stuck_with_its_own_exit_code_and_the_session_verifies") { return; }
     let p = project("stuck");
     let same = |id: &str| call(id, "shell", json!({"command": "wc -l notes.txt"}));
     let url = server(vec![same("c1"), same("c2"), same("c3"), same("c4")]);
@@ -192,7 +192,7 @@ fn nibux_typing(project: &std::path::Path, args: &[&str], typed: &str) -> Output
 
 #[test]
 fn a_human_watches_a_session_answers_a_call_that_asks_and_continues_it() {
-    if !common::bubblewrap("a_human_watches_a_session_answers_a_call_that_asks_and_continues_it") { return; }
+    if !common::test_home("a_human_watches_a_session_answers_a_call_that_asks_and_continues_it") { return; }
     let p = project("chat");
     let url = server(vec![call("c1", "shell", json!({"command": "echo made > made.txt"})), json!({"content": "Written."}),
                           call("c2", "shell", json!({"command": "echo no > refused.txt"})), json!({"content": "I did not write it."})]);
@@ -214,7 +214,7 @@ fn a_human_watches_a_session_answers_a_call_that_asks_and_continues_it() {
 
 #[test]
 fn exec_shows_one_task_as_text_when_asked() {
-    if !common::bubblewrap("exec_shows_one_task_as_text_when_asked") { return; }
+    if !common::test_home("exec_shows_one_task_as_text_when_asked") { return; }
     let p = project("view");
     let url = server(vec![call("c1", "shell", json!({"command": "cat notes.txt"})), json!({"content": "It says alpha."})]);
     let out = nibux(&p, &["exec", "Read notes.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--view", "text"]);
@@ -228,7 +228,7 @@ fn exec_shows_one_task_as_text_when_asked() {
 
 #[test]
 fn a_server_that_says_nothing_is_left_after_the_wait_the_session_was_given() {
-    if !common::bubblewrap("a_server_that_says_nothing_is_left_after_the_wait_the_session_was_given") { return; }
+    if !common::test_home("a_server_that_says_nothing_is_left_after_the_wait_the_session_was_given") { return; }
     let p = project("wait");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
@@ -246,7 +246,7 @@ fn a_server_that_says_nothing_is_left_after_the_wait_the_session_was_given() {
 
 #[test]
 fn the_full_tool_set_runs_one_tool_per_action_and_verify_takes_the_set_from_the_record() {
-    if !common::bubblewrap("the_full_tool_set_runs_one_tool_per_action_and_verify_takes_the_set_from_the_record") { return; }
+    if !common::test_home("the_full_tool_set_runs_one_tool_per_action_and_verify_takes_the_set_from_the_record") { return; }
     let p = project("full");
     let url = server(vec![call("c1", "read", json!({"path": "notes.txt"})),
                           call("c2", "replace", json!({"path": "notes.txt", "old": "alpha", "new": "beta"})),
@@ -266,7 +266,7 @@ fn the_full_tool_set_runs_one_tool_per_action_and_verify_takes_the_set_from_the_
 
 #[test]
 fn a_project_rule_lets_the_tests_run_without_a_human_and_a_malformed_rules_file_stops_the_session() {
-    if !common::bubblewrap("a_project_rule_lets_the_tests_run_without_a_human_and_a_malformed_rules_file_stops_the_session") { return; }
+    if !common::test_home("a_project_rule_lets_the_tests_run_without_a_human_and_a_malformed_rules_file_stops_the_session") { return; }
     let p = project("rules");
     fs::create_dir_all(p.join(".nibux")).unwrap();
     fs::write(p.join(".nibux/rules.json"), r#"{"rules": [{"tool": "shell", "pattern": "echo made*", "verdict": "allow"}]}"#).unwrap();
@@ -287,7 +287,7 @@ fn a_project_rule_lets_the_tests_run_without_a_human_and_a_malformed_rules_file_
 
 #[test]
 fn ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits() {
-    if !common::bubblewrap("ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits") { return; }
+    if !common::test_home("ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits") { return; }
     let p = project("interrupt");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
@@ -327,7 +327,7 @@ fn ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits() {
 
 #[test]
 fn the_version_is_said_and_nothing_else_is_done() {
-    if !common::bubblewrap("the_version_is_said_and_nothing_else_is_done") { return; }
+    if !common::test_home("the_version_is_said_and_nothing_else_is_done") { return; }
     let p = project("version");
     for flag in ["--version", "-V"] {
         let out = nibux(&p, &[flag]);
@@ -339,7 +339,7 @@ fn the_version_is_said_and_nothing_else_is_done() {
 
 #[test]
 fn with_network_proxy_an_allowed_host_is_reached_and_recorded_and_an_unlisted_one_refused() {
-    if !common::bubblewrap("with_network_proxy_an_allowed_host_is_reached_and_recorded_and_an_unlisted_one_refused") { return; }
+    if !common::test_home("with_network_proxy_an_allowed_host_is_reached_and_recorded_and_an_unlisted_one_refused") { return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let up = listener.local_addr().unwrap().port();
     thread::spawn(move || {
@@ -373,7 +373,7 @@ fn with_network_proxy_an_allowed_host_is_reached_and_recorded_and_an_unlisted_on
 
 #[test]
 fn the_instruction_files_are_recorded_and_a_folders_memory_comes_with_the_first_read_there() {
-    if !common::bubblewrap("the_instruction_files_are_recorded_and_a_folders_memory_comes_with_the_first_read_there") { return; }
+    if !common::test_home("the_instruction_files_are_recorded_and_a_folders_memory_comes_with_the_first_read_there") { return; }
     let p = project("memory");
     fs::write(p.join("nibux.md"), "Build with make.\n").unwrap();
     fs::write(p.join("NEUROBRIX.md"), "old name\n").unwrap();
@@ -407,7 +407,7 @@ fn journal_text(p: &std::path::Path) -> String {
 
 #[test]
 fn a_slash_task_runs_the_commands_filled_body_and_the_journal_records_it() {
-    if !common::bubblewrap("a_slash_task_runs_the_commands_filled_body_and_the_journal_records_it") { return; }
+    if !common::test_home("a_slash_task_runs_the_commands_filled_body_and_the_journal_records_it") { return; }
     let p = project("command");
     fs::create_dir_all(p.join(".nibux/commands")).unwrap();
     fs::write(p.join(".nibux/commands/greet.md"), "---\ndescription: Greets\n---\nSay hello to $1 in one line.\n").unwrap();
@@ -420,7 +420,7 @@ fn a_slash_task_runs_the_commands_filled_body_and_the_journal_records_it() {
 
 #[test]
 fn an_unknown_slash_task_is_refused_by_name_and_nothing_is_asked_of_the_model() {
-    if !common::bubblewrap("an_unknown_slash_task_is_refused_by_name_and_nothing_is_asked_of_the_model") { return; }
+    if !common::test_home("an_unknown_slash_task_is_refused_by_name_and_nothing_is_asked_of_the_model") { return; }
     let p = project("nocommand");
     let out = nibux(&p, &["exec", "/deploy now", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted"]);
     assert_eq!(out.status.code(), Some(4));
@@ -430,7 +430,7 @@ fn an_unknown_slash_task_is_refused_by_name_and_nothing_is_asked_of_the_model() 
 
 #[test]
 fn a_commands_allowed_tools_let_its_call_run_without_a_human_for_that_task_only() {
-    if !common::bubblewrap("a_commands_allowed_tools_let_its_call_run_without_a_human_for_that_task_only") { return; }
+    if !common::test_home("a_commands_allowed_tools_let_its_call_run_without_a_human_for_that_task_only") { return; }
     let p = project("allowed");
     fs::create_dir_all(p.join(".nibux/commands")).unwrap();
     fs::write(p.join(".nibux/commands/show.md"), "---\nallowed-tools: shell\n---\nShow the notes.\n").unwrap();
@@ -453,7 +453,7 @@ fn a_commands_allowed_tools_let_its_call_run_without_a_human_for_that_task_only(
 
 #[test]
 fn the_model_reads_a_skill_through_the_skill_tool() {
-    if !common::bubblewrap("the_model_reads_a_skill_through_the_skill_tool") { return; }
+    if !common::test_home("the_model_reads_a_skill_through_the_skill_tool") { return; }
     let p = project("skilltool");
     fs::create_dir_all(p.join(".nibux/skills/fmt")).unwrap();
     fs::write(p.join(".nibux/skills/fmt/SKILL.md"), "---\nname: fmt\ndescription: Formats code\n---\nRun the formatter, then check the diff.\n").unwrap();
@@ -473,7 +473,7 @@ fn the_model_reads_a_skill_through_the_skill_tool() {
 /// A required turn answered with text ends the task by name, naming the server and the way.
 #[test]
 fn a_required_call_answered_with_text_names_the_server_and_the_way_and_the_session_verifies() {
-    if !common::bubblewrap("a_required_call_answered_with_text_names_the_server_and_the_way_and_the_session_verifies") { return; }
+    if !common::test_home("a_required_call_answered_with_text_names_the_server_and_the_way_and_the_session_verifies") { return; }
     let p = project("notforced");
     let url = server(vec![json!({"content": "I would read notes.txt."})]);
     let out = nibux(&p, &["exec", "Read notes.txt.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--calls", "required"]);
@@ -489,7 +489,7 @@ fn a_required_call_answered_with_text_names_the_server_and_the_way_and_the_sessi
 /// Design page §13 / §32: vLLM passes on the model's own spacing; one call spelled three ways is the same call.
 #[test]
 fn one_call_spelled_three_ways_is_stuck_at_the_third_and_the_header_records_the_rule() {
-    if !common::bubblewrap("one_call_spelled_three_ways_is_stuck_at_the_third_and_the_header_records_the_rule") { return; }
+    if !common::test_home("one_call_spelled_three_ways_is_stuck_at_the_third_and_the_header_records_the_rule") { return; }
     let p = project("spelled");
     let spelled = |id: &str, args: &str| json!({"tool_calls": [{"index": 0, "id": id, "type": "function",
                                                                  "function": {"name": "read", "arguments": args}}]});
@@ -509,7 +509,7 @@ fn one_call_spelled_three_ways_is_stuck_at_the_third_and_the_header_records_the_
 /// with the same result; the rule counted only the same call in a row. A cycle of two calls is stuck at its third lap.
 #[test]
 fn a_model_going_round_two_calls_is_stuck_at_the_sixth_result_and_the_header_records_the_cycle() {
-    if !common::bubblewrap("a_model_going_round_two_calls_is_stuck_at_the_sixth_result_and_the_header_records_the_cycle") { return; }
+    if !common::test_home("a_model_going_round_two_calls_is_stuck_at_the_sixth_result_and_the_header_records_the_cycle") { return; }
     let p = project("cycle");
     let replace = json!({"path": "notes.txt", "old": "gamma", "new": "delta"});
     let answers: Vec<Value> = (1..=7).map(|n| if n % 2 == 1 { call(&format!("c{n}"), "replace", replace.clone()) }
@@ -541,7 +541,7 @@ fn a_model_going_round_two_calls_is_stuck_at_the_sixth_result_and_the_header_rec
 /// (the rule off), larger, huge, not a number — is refused by name, before anything is replayed.
 #[test]
 fn verify_refuses_a_repeat_cycle_no_build_writes_by_name() {
-    if !common::bubblewrap("verify_refuses_a_repeat_cycle_no_build_writes_by_name") {
+    if !common::test_home("verify_refuses_a_repeat_cycle_no_build_writes_by_name") {
         return;
     }
     let p = project("cyclebad");
@@ -574,7 +574,7 @@ fn verify_refuses_a_repeat_cycle_no_build_writes_by_name() {
 /// (the session still runs: a server on the person's own network is a common setup); none for this machine.
 #[test]
 fn a_key_over_plain_http_to_another_machine_is_warned_at_start() {
-    if !common::bubblewrap("a_key_over_plain_http_to_another_machine_is_warned_at_start") {
+    if !common::test_home("a_key_over_plain_http_to_another_machine_is_warned_at_start") {
         return;
     }
     let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();

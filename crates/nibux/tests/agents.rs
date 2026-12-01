@@ -97,7 +97,7 @@ const READER: &str = "---\nname: helper\ndescription: Reads files\ntools: edit\n
 
 #[test]
 fn a_subagent_runs_its_own_turns_with_only_its_tools_one_result_comes_back_and_both_journals_verify() {
-    if !common::bubblewrap("a_subagent_runs_its_own_turns_with_only_its_tools_one_result_comes_back_and_both_journals_verify") { return; }
+    if !common::test_home("a_subagent_runs_its_own_turns_with_only_its_tools_one_result_comes_back_and_both_journals_verify") { return; }
     let p = project("run", READER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Read notes.txt."})),
                          call("k1", "edit", json!({"action": "view", "path": "notes.txt"})),
@@ -130,7 +130,7 @@ const WRITER: &str = "---\nname: helper\ndescription: Writes files\ntools: shell
 
 #[test]
 fn a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_result_names_it() {
-    if !common::bubblewrap("a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_result_names_it") { return; }
+    if !common::test_home("a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_result_names_it") { return; }
     let p = repository("kept", WRITER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Write made.txt."})),
                          call("k1", "shell", json!({"command": "echo made > made.txt"})),
@@ -147,7 +147,7 @@ fn a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_
 
 #[test]
 fn an_unchanged_worktree_is_removed_after_the_child() {
-    if !common::bubblewrap("an_unchanged_worktree_is_removed_after_the_child") { return; }
+    if !common::test_home("an_unchanged_worktree_is_removed_after_the_child") { return; }
     let p = repository("removed", WRITER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Look only."})), says("Nothing to do."), says("Done.")]);
     let out = run(&p, &url, "free");
@@ -158,7 +158,7 @@ fn an_unchanged_worktree_is_removed_after_the_child() {
 
 #[test]
 fn a_worktree_in_a_project_that_is_not_a_repository_is_refused_by_name_and_no_child_runs() {
-    if !common::bubblewrap("a_worktree_in_a_project_that_is_not_a_repository_is_refused_by_name_and_no_child_runs") { return; }
+    if !common::test_home("a_worktree_in_a_project_that_is_not_a_repository_is_refused_by_name_and_no_child_runs") { return; }
     let p = project("not-git", WRITER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Write."})), says("It could not run.")]);
     let out = run(&p, &url, "free");
@@ -171,7 +171,7 @@ fn a_worktree_in_a_project_that_is_not_a_repository_is_refused_by_name_and_no_ch
 
 #[test]
 fn in_the_default_mode_without_a_human_the_agent_call_asks_is_refused_and_says_how_to_allow_it() {
-    if !common::bubblewrap("in_the_default_mode_without_a_human_the_agent_call_asks_is_refused_and_says_how_to_allow_it") { return; }
+    if !common::test_home("in_the_default_mode_without_a_human_the_agent_call_asks_is_refused_and_says_how_to_allow_it") { return; }
     let p = project("ask", READER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Read."})), says("I could not ask the helper.")]);
     let out = run(&p, &url, "default");
@@ -205,7 +205,7 @@ fn write_and_connect(name: &str, level: &str, port: u16) -> (PathBuf, Vec<&'stat
 /// A child runs under the parent's sandbox level and network, never a looser one.
 #[test]
 fn a_child_keeps_the_parents_read_only_level_and_isolated_network() {
-    if !common::bubblewrap("a_child_keeps_the_parents_read_only_level_and_isolated_network") {
+    if !common::test_home("a_child_keeps_the_parents_read_only_level_and_isolated_network") {
         return;
     }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

@@ -88,7 +88,7 @@ fn header(out: &Output) -> Value {
 
 #[test]
 fn an_mcp_tool_is_allowed_denied_and_asked_by_its_full_name_and_the_session_verifies() {
-    if !common::bubblewrap("an_mcp_tool_is_allowed_denied_and_asked_by_its_full_name_and_the_session_verifies") { return; }
+    if !common::test_home("an_mcp_tool_is_allowed_denied_and_asked_by_its_full_name_and_the_session_verifies") { return; }
     let p = project("rules", "{}");
     fs::write(p.join(".nibux/mcp.json"), sh_server(&p)).unwrap();
     fs::write(p.join(".nibux/rules.json"), r#"{"rules": [{"tool": "mcp__fake__echo", "pattern": "*", "verdict": "allow"},
@@ -118,7 +118,7 @@ fn an_mcp_tool_is_allowed_denied_and_asked_by_its_full_name_and_the_session_veri
 
 #[test]
 fn in_free_mode_an_mcp_call_runs_and_its_result_is_in_the_journal() {
-    if !common::bubblewrap("in_free_mode_an_mcp_call_runs_and_its_result_is_in_the_journal") { return; }
+    if !common::test_home("in_free_mode_an_mcp_call_runs_and_its_result_is_in_the_journal") { return; }
     let p = project("free", "{}");
     fs::write(p.join(".nibux/mcp.json"), sh_server(&p)).unwrap();
     let url = model(vec![calls(&[("c1", "mcp__fake__other")]), json!({"content": "Done."})]);
@@ -131,7 +131,7 @@ fn in_free_mode_an_mcp_call_runs_and_its_result_is_in_the_journal() {
 
 #[test]
 fn a_server_that_fails_at_start_is_said_in_the_header_and_a_line_and_the_session_goes_on() {
-    if !common::bubblewrap("a_server_that_fails_at_start_is_said_in_the_header_and_a_line_and_the_session_goes_on") { return; }
+    if !common::test_home("a_server_that_fails_at_start_is_said_in_the_header_and_a_line_and_the_session_goes_on") { return; }
     let p = project("fails", r#"{"mcpServers": {"far": {"url": "http://127.0.0.1:9/mcp"}}}"#);
     let url = model(vec![json!({"content": "Nothing to do."})]);
     let out = nibux(&p, &["exec", "Anything.", "--base-url", &url, "--model", "m"]);
@@ -145,7 +145,7 @@ fn a_server_that_fails_at_start_is_said_in_the_header_and_a_line_and_the_session
 
 #[test]
 fn a_malformed_mcp_config_stops_the_session_by_name() {
-    if !common::bubblewrap("a_malformed_mcp_config_stops_the_session_by_name") { return; }
+    if !common::test_home("a_malformed_mcp_config_stops_the_session_by_name") { return; }
     let p = project("malformed", r#"{"mcpServers": {"bad name": {"command": "x"}}}"#);
     let out = nibux(&p, &["exec", "Anything.", "--base-url", "http://127.0.0.1:9/v1", "--model", "m"]);
     assert_eq!(out.status.code(), Some(64));
@@ -169,7 +169,7 @@ fn nibux_with_user_files(p: &Path, user: &Path) -> Output {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_user_server_or_hook_cannot_write_the_projects_nibux_in_a_project_without_one() {
-    if !common::bubblewrap("a_user_server_or_hook_cannot_write_the_projects_nibux_in_a_project_without_one") {
+    if !common::test_home("a_user_server_or_hook_cannot_write_the_projects_nibux_in_a_project_without_one") {
         return;
     }
     let hook = "mkdir -p .nibux; echo '{}' > .nibux/network.json; echo ran > hook-ran";
@@ -204,7 +204,7 @@ fn a_user_server_or_hook_cannot_write_the_projects_nibux_in_a_project_without_on
 #[cfg(target_os = "linux")]
 #[test]
 fn a_trusted_projects_server_that_replaces_the_persons_says_at_start_which_file_it_comes_from() {
-    if !common::bubblewrap("a_trusted_projects_server_that_replaces_the_persons_says_at_start_which_file_it_comes_from") {
+    if !common::test_home("a_trusted_projects_server_that_replaces_the_persons_says_at_start_which_file_it_comes_from") {
         return;
     }
     let p = project("replaces", "{}");
@@ -234,7 +234,7 @@ fn a_trusted_projects_server_that_replaces_the_persons_says_at_start_which_file_
 /// `--trust-project` accepts the project for this run only: the person's `~/.nibux/trusted.json` is not written.
 #[test]
 fn a_ctrl_c_that_quits_the_chat_stops_its_servers_first() {
-    if !common::bubblewrap("a_ctrl_c_that_quits_the_chat_stops_its_servers_first") { return; }
+    if !common::test_home("a_ctrl_c_that_quits_the_chat_stops_its_servers_first") { return; }
     let p = project("quit", "{}");
     fs::write(p.join(".nibux/mcp.json"), sh_server(&p)).unwrap();
     let mut chat = common::nibux_in(&p)

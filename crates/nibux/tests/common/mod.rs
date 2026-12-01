@@ -1,6 +1,10 @@
 //! What the binary's tests share: a test's own `~/.nibux`. nibux reads the home from the user
-//! database, never from a variable a test could set, so a test folder is bound over the person's `~/.nibux` with
-//! bubblewrap: the person's real files (`trusted.json`, `mcp.json`, `hooks.json`) are never read or written.
+//! database, never from a variable a test could set, so the person's real files (`trusted.json`, `mcp.json`,
+//! `hooks.json`) are kept out of reach another way:
+//! - Linux: a test folder is bound over the person's `~/.nibux` with bubblewrap;
+//! - macOS and Windows: only on a machine a CI job declares disposable (`NIBUX_TEST_HOME=disposable`, never set on a
+//!   person's machine): the profile's own `~/.nibux` is emptied and made a link to the test folder, one test at a time
+//!   (a lock held until the test's thread ends), and emptied again after. Elsewhere the test is skipped by name.
 #![allow(dead_code)]                                                    // each test file uses part of it
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -14,49 +18,170 @@ use std::thread;
 mod skip;
 pub use skip::skipped;
 
-const BWRAP: &str = "/usr/bin/bwrap";
-
-/// Whether a test's `~/.nibux` can be bound here; when not, the test is said skipped by name.
-pub fn bubblewrap(test: &str) -> bool {
-    let present = Path::new(BWRAP).exists();
+/// Whether this test can have a `~/.nibux` of its own here; when not, it is said skipped by name.
+pub fn test_home(test: &str) -> bool {
+    let (present, need, why) = home::available();
     if !present {
-        skipped(test, "bubblewrap", "the test's ~/.nibux is bound by bubblewrap, absent here");
+        skipped(test, need, why);
     }
     present
 }
 
-/// The person's home, as the shell names it.
+/// The person's home, as the system names it.
 pub fn home() -> PathBuf {
-    let out = Command::new("/bin/sh").arg("-c").arg("echo ~").output().unwrap();
-    PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+    home::person()
 }
 
-/// `nibux` started in `project` with `user` (a test folder) bound over the person's `~/.nibux`; arguments follow.
+/// `nibux` started in `project` with `user` (a test folder) as its `~/.nibux`; arguments follow.
 pub fn nibux_at_home(project: &Path, user: &Path) -> Command {
-    let nibux = home().join(".nibux");
-    std::fs::create_dir_all(&nibux).unwrap();                            // the mount point
     std::fs::create_dir_all(user).unwrap();
-    let mut command = Command::new(BWRAP);
-    command.args(["--dev-bind", "/", "/", "--bind"]).arg(user).arg(&nibux)
-        .arg("--chdir").arg(project).arg(env!("CARGO_BIN_EXE_nibux"));
-    command
+    home::nibux(project, user)
 }
 
-/// `nibux` started in `project` with its own test home beside it (`<project>.user-nibux`) bound over `~/.nibux`.
+/// `nibux` started in `project` with its own test home beside it (`<project>.user-nibux`) as `~/.nibux`.
 pub fn nibux_in(project: &Path) -> Command {
     nibux_at_home(project, &project.with_extension("user-nibux"))
 }
 
-/// The nibux process under a bubblewrap started by `nibux_at_home` (bubblewrap forwards no signal: a Ctrl-C is sent
-/// to nibux itself). Waits up to 5 s for it to appear.
-pub fn nibux_pid(bwrap: u32) -> u32 {
+#[cfg(target_os = "linux")]
+mod home {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    const BWRAP: &str = "/usr/bin/bwrap";
+
+    pub(super) fn available() -> (bool, &'static str, &'static str) {
+        (Path::new(BWRAP).exists(), "bubblewrap", "the test's ~/.nibux is bound by bubblewrap, absent here")
+    }
+
+    pub(super) fn person() -> PathBuf {
+        let out = Command::new("/bin/sh").arg("-c").arg("echo ~").output().unwrap();
+        PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
+    }
+
+    /// bubblewrap binds `user` over `~/.nibux` (made first: the mount point) and starts nibux in `project`.
+    pub(super) fn nibux(project: &Path, user: &Path) -> Command {
+        let nibux = person().join(".nibux");
+        std::fs::create_dir_all(&nibux).unwrap();
+        let mut command = Command::new(BWRAP);
+        command.args(["--dev-bind", "/", "/", "--bind"]).arg(user).arg(&nibux)
+            .arg("--chdir").arg(project).arg(env!("CARGO_BIN_EXE_nibux"));
+        command
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod home {
+    use std::cell::RefCell;
+    use std::fs::File;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+    use std::sync::{Mutex, MutexGuard};
+
+    /// The only value that lets the tests use the profile's own `~/.nibux`: a CI job sets it, on a machine thrown
+    /// away after the job.
+    const DISPOSABLE: &str = "disposable";
+
+    pub(super) fn available() -> (bool, &'static str, &'static str) {
+        let declared = std::env::var("NIBUX_TEST_HOME").is_ok_and(|v| v == DISPOSABLE);
+        (declared, "test home", "the test's ~/.nibux replaces the profile's own only on a machine declared disposable")
+    }
+
+    pub(super) fn person() -> PathBuf {
+        #[cfg(windows)]
+        let home = std::env::var_os("USERPROFILE");
+        #[cfg(not(windows))]
+        let home = std::env::var_os("HOME");
+        PathBuf::from(home.expect("the profile's home"))
+    }
+
+    /// One test at a time in this process (each test runs on a thread of its own)...
+    static ONE: Mutex<()> = Mutex::new(());
+
+    /// ...and across processes (a lock file in the profile's home), until the thread ends: then `~/.nibux` is
+    /// emptied again.
+    struct Held {
+        _here: MutexGuard<'static, ()>,
+        _there: File,
+    }
+
+    impl Drop for Held {
+        fn drop(&mut self) {
+            empty(&person().join(".nibux"));
+        }
+    }
+
+    thread_local! {
+        static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
+    }
+
+    /// `~/.nibux` is gone after this, whether it was a link or a folder (on a disposable machine only).
+    fn empty(nibux: &Path) {
+        match std::fs::symlink_metadata(nibux) {
+            Ok(found) if found.is_dir() && !found.file_type().is_symlink() => std::fs::remove_dir_all(nibux).unwrap(),
+            Ok(_) => remove_link(nibux),
+            Err(_) => {}
+        }
+        assert!(std::fs::symlink_metadata(nibux).is_err(), "{} could not be emptied", nibux.display());
+    }
+
+    #[cfg(windows)]
+    fn remove_link(link: &Path) {
+        // a junction is removed as a folder, its target untouched
+        std::fs::remove_dir(link).or_else(|_| std::fs::remove_file(link)).unwrap();
+    }
+
+    #[cfg(not(windows))]
+    fn remove_link(link: &Path) {
+        std::fs::remove_file(link).unwrap();
+    }
+
+    #[cfg(windows)]
+    fn link(target: &Path, link: &Path) {
+        // a junction: no privilege needed, unlike a symbolic link
+        let made = Command::new("cmd").arg("/d").arg("/c").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
+        assert!(made.status.success(), "junction {} -> {}: {}", link.display(), target.display(), String::from_utf8_lossy(&made.stderr));
+    }
+
+    #[cfg(not(windows))]
+    fn link(target: &Path, link: &Path) {
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    /// nibux started in `project` with the profile's `~/.nibux` pointing at `user`, held for this test.
+    pub(super) fn nibux(project: &Path, user: &Path) -> Command {
+        assert!(available().0, "a test asked for a test home on a machine not declared disposable");
+        let nibux = person().join(".nibux");
+        HELD.with(|held| {
+            let mut held = held.borrow_mut();
+            if held.is_none() {
+                let here = ONE.lock().unwrap_or_else(|e| e.into_inner());
+                let there = File::create(person().join(".nibux-test.lock")).unwrap();
+                there.lock().unwrap();
+                *held = Some(Held { _here: here, _there: there });
+            }
+        });
+        empty(&nibux);
+        link(&user.canonicalize().unwrap(), &nibux);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nibux"));
+        command.current_dir(project);
+        command
+    }
+}
+
+/// The nibux process started by `nibux_at_home` (under bubblewrap on Linux, which forwards no signal: a Ctrl-C is
+/// sent to nibux itself). Waits up to 5 s for it to appear.
+pub fn nibux_pid(started: u32) -> u32 {
+    if cfg!(not(target_os = "linux")) {
+        return started;                                                 // nibux itself
+    }
     for _ in 0..100 {
-        if let Some(pid) = descendant_named(bwrap, "nibux") {
+        if let Some(pid) = descendant_named(started, "nibux") {
             return pid;
         }
         thread::sleep(std::time::Duration::from_millis(50));
     }
-    panic!("no nibux process under bubblewrap {bwrap}");
+    panic!("no nibux process under bubblewrap {started}");
 }
 
 fn descendant_named(pid: u32, name: &str) -> Option<u32> {
