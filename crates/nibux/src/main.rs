@@ -30,7 +30,9 @@
 //! - The home is read from the user database, never from `$HOME`; a `$HOME` that disagrees is refused by name.
 //! - `nibux login`, `nibux logout`, `nibux whoami`, `nibux models` (`hub/`): the person's login on the NeuroBrix hub
 //!   (`--hub-url`, setting `hub_url`, the person's only; default `https://neurobrix.org`), kept in `~/.nibux/hub.json`;
-//!   the models the hub lets the coding agent propose. Their exit codes are said in `hub/mod.rs`.
+//!   the models the hub lets the coding agent propose; `nibux models get <org/name>`: one model's file fetched (its
+//!   licence accepted at the terminal first when the hub asks), verified, and handed to `neurobrix import`. Their exit
+//!   codes are said in `hub/mod.rs`.
 //! - `nibux engine setup [-- ARG...]` (`engine.rs`): NeuroBrix's own `neurobrix setup`, the one installed next to nibux
 //!   first, run OUTSIDE the sandbox with what follows `--` passed as typed, the exact command said first; nibux exits
 //!   with its code.
@@ -69,6 +71,7 @@ const USAGE: &str = "usage: nibux exec \"<task>\" --base-url http(s)://host:port
 [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--tools minimal|full] [--output-format stream-json|json|text] [--theme dark|light] [--network none|proxy] [--read FOLDER]... [--max-tokens N] [--max-turns N] [--context-tokens N] [--compact-at P] [--api-key-file F] [--wait-first S] [--wait-between S] [--temperature T] [--top-p P] [--effort off|low|medium|high|server] [--effort-param reasoning_effort|chat_template_kwargs|none] [--tls-roots system|bundled] [--ca-file F]... [--trust-project] [--continue | --resume <journal>]\n       \
 nibux chat --base-url http(s)://host:port/v1 --model <id> [the options of exec]\n       nibux verify <journal> [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--model <id>] [--max-tokens N] [--max-turns N] [--context-tokens N]\n       \
 nibux login | logout | whoami | models [--hub-url http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
+nibux models get <org/name> [--download-folder FOLDER] [the options of models]     (fetches the model's file, then runs neurobrix import)\n       \
 nibux update [--update-index http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
 nibux engine setup [-- ARG...]     (runs NeuroBrix's neurobrix setup ARG..., outside the sandbox)\n       \
 every option but --trust-project, --continue and --resume may also be set in ~/.nibux/settings.json, <project>/.nibux/settings.json, <project>/.nibux/settings.local.json or NIBUX_<KEY>";

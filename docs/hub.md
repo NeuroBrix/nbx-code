@@ -1,9 +1,9 @@
 # Logging in to the NeuroBrix hub
 
 `nibux login` connects NBX Code to your account on the [NeuroBrix hub](https://neurobrix.org). With it, nibux can
-say who you are (`nibux whoami`) and list the models the hub offers for the coding agent (`nibux models`). Logging in
-is optional: every other command works without it, and nothing is sent to the hub unless you run one of the four
-commands on this page.
+say who you are (`nibux whoami`), list the models the hub offers for the coding agent (`nibux models`), and fetch one
+for the engine (`nibux models get`). Logging in is optional: every other command works without it, and nothing is
+sent to the hub unless you run one of the commands on this page.
 
 The examples below were run for real against a test hub on this machine (on `127.0.0.1`); against the real hub only
 the address differs.
@@ -91,6 +91,78 @@ NBX Code reads the hub's answers exactly as the hub publishes them (field names,
 answer of another shape is refused by name ("… the hub gave has no …", "… a field nibux does not know: …"), never
 guessed at: update NBX Code when the hub's answers change.
 
+## Fetching a model: `nibux models get`
+
+```text
+$ nibux models get acme/coder-7b
+The model acme/coder-7b comes under the licence Apache 2.0 (apache-2.0): https://neurobrix.org/licenses/apache-2.0
+Read it, then type yes to accept it (anything else refuses): yes
+the licence Apache 2.0 (apache-2.0) of acme/coder-7b is accepted: recorded on https://neurobrix.org for your account
+fetching coder-7b.nbx for acme/coder-7b into /home/ana/.neurobrix/store
+fetched 36 bytes of 36 bytes
+acme/coder-7b: /home/ana/.neurobrix/store/coder-7b.nbx (36 bytes), sha256 e6e01bfc6ddb941d73f0b32474103c52b1b08839e99f54fff4a0da61d81f1659 (verified against the hub's)
+nibux models get: running /home/ana/nbx/bin/neurobrix import acme/coder-7b --container /home/ana/.neurobrix/store/coder-7b.nbx, outside the sandbox, with your rights: it installs the model into the engine's cache
+…what neurobrix import says…
+nibux models get: neurobrix import exited with code 0
+```
+
+(This run's addresses are rewritten to the real hub's; it ran against a test hub and a test file of 36 bytes. A real
+model is many gigabytes: the `fetched` line counts up as it comes.)
+
+What happens, step by step:
+
+1. nibux asks the hub for the model's file, with your token. The model is named `org/name`, as `nibux models` lists
+   it (letters, digits, `.`, `_`, `-`); anything else is refused before anything is sent.
+2. **A licence to accept.** When the model comes under a licence your account has not accepted yet, the hub says so.
+   nibux then asks the hub which licence it is, and shows you the model, the licence's name and the page to read it
+   on (or says the hub has no licence page for it). Everything the hub names is shown escaped: it cannot redraw your
+   terminal. You accept by typing `yes`, exactly; anything else refuses, nothing is sent to the hub, and nibux ends
+   with exit code 1. Without a terminal (a script, a pipe) nobody can be asked, and nibux refuses by name: it never
+   accepts a licence for you. Once you type `yes`, nibux records your acceptance on the hub for your account (once
+   recorded, the hub does not ask again, on any machine), then asks for the file again, **once**. If the hub still
+   refuses, nibux says so and stops; it never loops.
+3. **The file.** The hub answers with a short-lived link to the file, on another host than the hub's (the storage
+   that serves it). nibux fetches it:
+   - **over https only**, the link and each redirection it leads to; an `http://` link is refused by name;
+   - with your proxy and TLS settings, as every connection of nibux (`--proxy`, `HTTPS_PROXY`, `NO_PROXY`,
+     `--tls-roots`, `--ca-file`, `SSL_CERT_FILE`);
+   - **without your token**: it goes to the hub only, never to the host that serves the file;
+   - under the file name the hub gives, checked first: a plain name ending in `.nbx` (letters, digits, `.`, `_`, `+`,
+     `-`), never a folder, a `..` or a drive. Any other name is refused by name and nothing is fetched. The folder is
+     always yours (below), never the hub's;
+   - written as a new file beside its name, then renamed to it when complete, so an interrupted fetch never leaves a
+     half file under the model's name;
+   - its sha256 computed as it comes and compared with the one the hub states (when it states one). A file that
+     differs is removed, and nibux says both sums (exit code 4).
+   A model the hub marks deprecated is said so, with why and since when; it is fetched all the same.
+4. **The engine installs it.** nibux never unpacks a model itself: it runs `neurobrix import <org/name> --container
+   <file>`, found as [`nibux engine setup`](engine-and-updates.md) finds `neurobrix` (next to `nibux` first, then on
+   your `PATH`), outside the sandbox, with the exact command shown first; nibux ends with its exit code. When your hub
+   is not `https://neurobrix.org`, nibux adds `--registry <your hub>` so the engine checks the file against the same
+   hub. `neurobrix import` keeps its own record of the licences accepted on this machine, and may ask you again
+   there. Without `neurobrix`, nibux says where the file is and the command to run once NeuroBrix is installed (exit
+   code 0: the file is there).
+
+### Where the file goes
+
+By default, into **the engine's store**: the folder where `neurobrix import` keeps the `.nbx` files it downloads
+itself. Why there:
+
+- the engine already looks after it: `neurobrix list` shows the file, `neurobrix clean --store` frees the space;
+- `neurobrix import --container` installs from it without copying it again, so a model of many gigabytes is on your
+  disk once (plus the engine's cache it unpacks into);
+- it is never in your project, where a file of that size does not belong.
+
+nibux finds the store as the engine does: `NEUROBRIX_STORE`, else the `store` folder of `NEUROBRIX_HOME`, else what
+`~/.neurobrix/paths.json` says (`store`, else its `home`'s `store`), else `~/.neurobrix/store` (created when missing).
+A folder set there that does not exist is refused by name and never created: if it is a disk that is not mounted,
+nibux will not fill your home instead.
+
+To put the file elsewhere, name a folder that exists: `--download-folder /data/models` on the command line, or
+`{"download_folder": "/data/models"}` in `~/.nibux/settings.json`, or `NIBUX_DOWNLOAD_FOLDER`. Like `hub_url`, it is
+**yours only**: a project's settings file cannot set it. The file keeps its name there, and `neurobrix import
+--container` installs it from there.
+
 ## Logging out
 
 ```text
@@ -127,7 +199,8 @@ nibux: WARNING: your hub login (its token) goes to hub.example.invalid:8080 over
 
 The connection to the hub follows the same rules as nibux's other connections: `--tls-roots`, `--ca-file` and
 `SSL_CERT_FILE` for its certificate, `--proxy` and `HTTPS_PROXY` / `NO_PROXY` for a proxy
-([`exec` and `chat`](exec-and-chat.md)). These four options, and `--hub-url`, are the only ones the hub's commands take.
+([`exec` and `chat`](exec-and-chat.md)). These four options, and `--hub-url`, are the only ones the hub's commands take
+(`models get` also takes `--download-folder`).
 
 ## What is sent to the hub
 
@@ -140,23 +213,29 @@ Only when you run one of these commands, and only these requests:
 | `nibux whoami` | `GET /api/auth/whoami` | your token |
 | `nibux models` | `GET /api/models?agent=1` | your token |
 | `nibux logout` | `POST /api/auth/device/revoke` | your token |
+| `nibux models get` | `GET /api/models/<org>/<name>/download` (twice at most) | your token |
+| `nibux models get` | `GET /api/models/<org>/<name>/accept-license`, when the hub asks for the licence | your token |
+| `nibux models get` | `POST /api/models/<org>/<name>/accept-license`, only after you typed `yes` | your token and `{"accept": true}` |
 
 Each request also says it comes from `nibux/<version>`. Nothing about your projects, files, sessions or machine is
-sent.
+sent. The model's file itself is fetched from the link the hub gives, with a plain `GET` that carries no token and
+nothing of yours.
 
 ## Licences
 
-Some models come under a licence you must accept before you use them. A later version of nibux will fetch models from
-the hub for you; before it does, it will show the model, its licence and where to read it, and go on only if you type
-`yes` at the terminal. Anything else refuses, and without a terminal (a script) it always refuses: nibux never accepts a
-licence for you. Your acceptance is then recorded on the hub for your account.
+Some models come under a licence you must accept before you use them. `nibux models get` shows the model, its licence
+and where to read it, and goes on only if you type `yes` at the terminal. Anything else refuses, and without a
+terminal (a script) it always refuses: nibux never accepts a licence for you. Your acceptance is then recorded on the
+hub for your account ([fetching a model](#fetching-a-model-nibux-models-get)).
 
 ## Exit codes
 
 | code | meaning |
 |---|---|
-| 0 | done |
-| 1 | not logged in: no login, the hub no longer accepts it, or the code was refused or expired |
-| 4 | failed: the hub could not be reached or gave an answer nibux does not understand (for `logout`: the file was removed, the token not revoked) |
+| 0 | done (for `models get`: the file is fetched, and there was no `neurobrix` to install it) |
+| 1 | not logged in: no login, the hub no longer accepts it, or the code was refused or expired; for `models get`, also: the licence was not accepted |
+| 4 | failed: the hub could not be reached, refused (an unknown model, a model withdrawn, a hub that cannot serve the file now: said with the hub's words), or gave an answer nibux does not understand (for `logout`: the file was removed, the token not revoked); for `models get`, also: the file could not be fetched, its name or its sha256 is not the hub's, or the hub still refused after the licence was accepted |
 | 5 | the login was stopped with Ctrl-C |
-| 64 | refused before anything started: a wrong option, a setting, a hub that is not the login's, the token file's place |
+| 64 | refused before anything started: a wrong option, a setting, a hub that is not the login's, the token file's place, a model that is not `org/name`, a download folder that does not exist |
+
+Once `models get` has the file and runs `neurobrix import`, it ends with `neurobrix import`'s own exit code.

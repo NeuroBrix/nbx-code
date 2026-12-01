@@ -1,10 +1,14 @@
-//! The hub's commands: `nibux login`, `logout`, `whoami`, `models` (the device login of the NeuroBrix hub, RFC 8628;
-//! the client is `nibux-hub`). The login is kept in `~/.nibux/hub.json`; its token is sent only to the hub that gave
-//! it, and never shown (`nbxu_…` and its last 4 at most).
+//! The hub's commands: `nibux login`, `logout`, `whoami`, `models`, `models get <org/name>` (the device login of the
+//! NeuroBrix hub, RFC 8628; the client is `nibux-hub`). The login is kept in `~/.nibux/hub.json`; its token is sent
+//! only to the hub that gave it, and never shown (`nbxu_…` and its last 4 at most).
 //!
-//! Exit codes: 0 done; 1 not logged in (no login, the hub no longer accepts it, or the code was refused or ran out);
-//! 4 failed (the hub could not be reached, or answered outside the contract); 5 the login stopped by Ctrl-C; 64 a
-//! refusal before anything started (usage, a setting, the token file's place).
+//! Exit codes: 0 done; 1 not logged in (no login, the hub no longer accepts it, or the code was refused or ran out),
+//! or a model's licence not accepted; 4 failed (the hub could not be reached, refused, or answered outside the
+//! contract; the model's file could not be fetched, or is not the hub's); 5 the login stopped by Ctrl-C; 64 a refusal
+//! before anything started (usage, a setting, the token file's place, the download folder). `models get`, once the
+//! file is fetched, exits with `neurobrix import`'s own code (0 when there is no `neurobrix` to run: the file is kept).
+mod folder;
+mod get;
 mod login;
 
 use crate::args::{Command, Options};
@@ -25,6 +29,7 @@ pub(crate) fn run(options: &Options) -> Result<u8, String> {
         Command::Login => login::login(options, &home, tls),
         Command::Logout => logout(options, &home, tls),
         Command::Whoami => whoami(options, &home, tls),
+        _ if !options.subject.is_empty() => get::get(options, &home, tls),
         _ => models(options, &home, tls),
     }
 }

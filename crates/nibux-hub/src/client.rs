@@ -145,12 +145,12 @@ impl Hub {
         http::name_of(&self.address)
     }
 
-    fn call(&self, method: &str, path: &str, body: Option<&Value>, bearer: Option<&Token>) -> Result<Answer, HubError> {
+    pub(crate) fn call(&self, method: &str, path: &str, body: Option<&Value>, bearer: Option<&Token>) -> Result<Answer, HubError> {
         http::request(&self.address, &self.tls, method, path, body, bearer)
     }
 
     /// A `401` is the person's login gone (said with the hub's reason); another status but 200 is a refusal.
-    fn accepted(&self, answer: Answer) -> Result<Value, HubError> {
+    pub(crate) fn accepted(&self, answer: Answer) -> Result<Value, HubError> {
         match answer.status {
             200 => object(answer),
             401 => {
@@ -223,20 +223,20 @@ impl Hub {
 }
 
 /// A body that must be a JSON object.
-fn object(answer: Answer) -> Result<Value, HubError> {
+pub(crate) fn object(answer: Answer) -> Result<Value, HubError> {
     let v = answer.json();
     if v.is_object() { Ok(v) } else {
         Err(HubError::Protocol(format!("the hub's answer is not a JSON object: {:.200}", scrub(&crate::plain(&answer.text)))))
     }
 }
 
-fn missing(what: &str, key: &str) -> HubError {
+pub(crate) fn missing(what: &str, key: &str) -> HubError {
     HubError::Protocol(format!("{what} the hub gave has no {key}"))
 }
 
 /// A refusal: the hub's `{error, message}` (nibux acts on `error`; `message` is shown), else the start of its body;
 /// scrubbed.
-fn refused(status: u16, answer: &Answer) -> HubError {
+pub(crate) fn refused(status: u16, answer: &Answer) -> HubError {
     let v = answer.json();
     let said = match (v["error"].as_str(), v["message"].as_str()) {
         (Some(error), Some(message)) => format!("{error}: {message}"),
@@ -247,7 +247,7 @@ fn refused(status: u16, answer: &Answer) -> HubError {
 }
 
 /// A field that must be a text.
-fn text(v: &Value, what: &str, key: &str) -> Result<String, HubError> {
+pub(crate) fn text(v: &Value, what: &str, key: &str) -> Result<String, HubError> {
     v[key].as_str().map(str::to_string).ok_or_else(|| missing(what, key))
 }
 
@@ -262,7 +262,7 @@ fn expiry(v: &Value, what: &str) -> Result<Expiry, HubError> {
 }
 
 /// An object whose every key is one `known`: any other is said by name.
-fn only(v: &Value, what: &str, known: &[&str]) -> Result<(), HubError> {
+pub(crate) fn only(v: &Value, what: &str, known: &[&str]) -> Result<(), HubError> {
     let object = v.as_object().ok_or_else(|| HubError::Protocol(format!("{what} the hub gave is not a JSON object")))?;
     match object.keys().find(|key| !known.contains(&key.as_str())) {
         Some(key) => Err(HubError::Protocol(format!("{what} the hub gave has a field nibux does not know: {}", crate::plain(key)))),

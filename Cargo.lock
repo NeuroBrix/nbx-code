@@ -232,6 +232,8 @@ version = "0.1.0-dev0"
 dependencies = [
  "libc",
  "nibux-tls",
+ "nibux-trust",
+ "ring",
  "serde_json",
 ]
 

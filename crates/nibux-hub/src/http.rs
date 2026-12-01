@@ -1,6 +1,7 @@
 //! One request to the hub (or to the package index, `index.rs`) over HTTP/1.1, plain or over TLS (`nibux-tls`): one
 //! connection, `Connection: close`, a JSON body sent with its Content-Length, the answer read within a bound of time
-//! and of size.
+//! and of size. The head of an answer and a body copied as it comes are also `fetch.rs`'s (a model's file: no bound
+//! of size, every read bounded in time).
 use crate::{HubError, Token};
 use nibux_tls::{Address, Connection, Scheme, Tls};
 use serde_json::Value;
@@ -8,10 +9,10 @@ use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::time::Duration;
 
 /// The longest wait for a connection.
-const CONNECT: Duration = Duration::from_secs(10);
+pub(crate) const CONNECT: Duration = Duration::from_secs(10);
 
 /// The longest wait for each read and each write once connected.
-const WAIT: Duration = Duration::from_secs(30);
+pub(crate) const WAIT: Duration = Duration::from_secs(30);
 
 /// The most bytes of an answer's body read (the model list is the largest).
 const MOST_BODY: usize = 4 << 20;
@@ -65,22 +66,23 @@ pub(crate) fn request(hub: &Address, tls: &Tls, method: &str, path: &str, body: 
     head.push_str("\r\n");
     send(&mut connection, head.as_bytes(), text.as_bytes()).map_err(|e| unreached(said(&e, "while the request was sent")))?;
     let mut reader = BufReader::new(connection);
-    let (status, chunked, length) = read_head(&mut reader).map_err(|e| unreached(said(&e, "before its answer")))?;
-    let bytes = read_body(&mut reader, chunked, length).map_err(|e| match e.kind() {
+    let head = read_head(&mut reader).map_err(|e| unreached(said(&e, "before its answer")))?;
+    let length = head.length.map(|n| usize::try_from(n).unwrap_or(usize::MAX));
+    let bytes = read_body(&mut reader, head.chunked, length).map_err(|e| match e.kind() {
         ErrorKind::FileTooLarge => HubError::Protocol(format!("the hub's answer is larger than {} MiB", MOST_BODY >> 20)),
         _ => unreached(said(&e, "while its answer was read")),
     })?;
-    Ok(Answer { status, text: String::from_utf8_lossy(&bytes).into_owned() })
+    Ok(Answer { status: head.status, text: String::from_utf8_lossy(&bytes).into_owned() })
 }
 
-fn send(connection: &mut Connection, head: &[u8], body: &[u8]) -> std::io::Result<()> {
+pub(crate) fn send(connection: &mut Connection, head: &[u8], body: &[u8]) -> std::io::Result<()> {
     connection.write_all(head)?;
     connection.write_all(body)?;
     connection.flush()
 }
 
 /// An I/O error in words: a wait that ran out says when.
-fn said(error: &std::io::Error, when: &str) -> String {
+pub(crate) fn said(error: &std::io::Error, when: &str) -> String {
     match error.kind() {
         ErrorKind::WouldBlock | ErrorKind::TimedOut => format!("no answer within {} s {when}", WAIT.as_secs()),
         _ => format!("{error} ({when})"),
@@ -97,23 +99,83 @@ fn line(reader: &mut impl BufRead) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// (status, whether the body is chunked, its declared length).
-fn read_head(reader: &mut impl BufRead) -> std::io::Result<(u16, bool, Option<usize>)> {
+/// What the head of an answer says that nibux reads: its status, whether its body is chunked, its declared length,
+/// and where it redirects (`Location`, as written).
+#[derive(Debug, PartialEq)]
+pub(crate) struct Head {
+    pub(crate) status: u16,
+    pub(crate) chunked: bool,
+    pub(crate) length: Option<u64>,
+    pub(crate) location: Option<String>,
+}
+
+pub(crate) fn read_head(reader: &mut impl BufRead) -> std::io::Result<Head> {
     let first = line(reader)?;
     let status = first.split_whitespace().nth(1).and_then(|s| s.parse::<u16>().ok())
         .ok_or_else(|| std::io::Error::new(ErrorKind::InvalidData, format!("not an HTTP status line: {:?}", crate::plain(&first))))?;
-    let (mut chunked, mut length) = (false, None);
+    let mut head = Head { status, chunked: false, length: None, location: None };
     loop {
         let header = line(reader)?;
         if header.trim().is_empty() {
-            return Ok((status, chunked, length));
+            return Ok(head);
         }
-        let lower = header.to_ascii_lowercase();
-        if let Some(value) = lower.strip_prefix("transfer-encoding:") {
-            chunked = value.contains("chunked");
-        } else if let Some(value) = lower.strip_prefix("content-length:") {
-            length = value.trim().parse().ok();
+        let Some((name, value)) = header.split_once(':') else { continue };
+        match name.trim().to_ascii_lowercase().as_str() {
+            "transfer-encoding" => head.chunked = value.to_ascii_lowercase().contains("chunked"),
+            "content-length" => head.length = value.trim().parse().ok(),
+            "location" => head.location = Some(value.trim().to_string()),
+            _ => {}
         }
+    }
+}
+
+/// A body copied to `out` as it comes (chunked, of a declared length, or to the end of the connection), with no bound
+/// of size; `seen` is told the bytes copied so far after each piece. A body shorter than its declared length, or a
+/// chunked one cut before its end, is an error.
+pub(crate) fn copy_body(reader: &mut impl BufRead, head: &Head, out: &mut dyn Write, seen: &mut dyn FnMut(u64)) -> std::io::Result<u64> {
+    let mut copied = 0u64;
+    if !head.chunked {
+        let mut body = reader.take(head.length.unwrap_or(u64::MAX));
+        copied = copy(&mut body, out, copied, seen)?;
+        return match head.length {
+            Some(length) if copied < length => Err(std::io::Error::new(ErrorKind::UnexpectedEof,
+                                                                       format!("the connection ended after {copied} of {length} bytes"))),
+            _ => Ok(copied),
+        };
+    }
+    loop {
+        let size_line = line(reader)?;
+        if size_line.is_empty() {
+            return Err(std::io::Error::new(ErrorKind::UnexpectedEof, format!("the connection ended after {copied} bytes, before the last chunk")));
+        }
+        let size = u64::from_str_radix(size_line.trim().split(';').next().unwrap_or(""), 16)
+            .map_err(|_| std::io::Error::new(ErrorKind::InvalidData, "not a chunk size"))?;
+        if size == 0 {
+            return Ok(copied);
+        }
+        let before = copied;
+        copied = copy(&mut reader.take(size), out, copied, seen)?;
+        if copied - before < size {
+            return Err(std::io::Error::new(ErrorKind::UnexpectedEof, format!("the connection ended inside a chunk, after {copied} bytes")));
+        }
+        let mut end = [0u8; 2];                                       // the chunk's CR LF
+        reader.read_exact(&mut end)?;
+    }
+}
+
+/// `from` copied to `out` to its end, piece by piece; `seen` told the running count, which starts at `copied`.
+fn copy(from: &mut impl Read, out: &mut dyn Write, mut copied: u64, seen: &mut dyn FnMut(u64)) -> std::io::Result<u64> {
+    let mut buffer = vec![0u8; 1 << 16];
+    loop {
+        let n = match from.read(&mut buffer) {
+            Ok(0) => return Ok(copied),
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        out.write_all(&buffer[..n])?;
+        copied += n as u64;
+        seen(copied);
     }
 }
 
@@ -179,6 +241,25 @@ mod tests {
         let long = format!("HTTP/1.1 200 OK\r\nX: {}\r\n\r\n", "a".repeat(MOST_LINE as usize));
         assert!(read_head(&mut BufReader::new(long.as_bytes())).is_err());
         let ok = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\n{}";
-        assert_eq!(read_head(&mut BufReader::new(ok.as_bytes())).unwrap(), (401, false, Some(2)));
+        assert_eq!(read_head(&mut BufReader::new(ok.as_bytes())).unwrap(), Head { status: 401, chunked: false, length: Some(2), location: None });
+        let moved = "HTTP/1.1 302 Found\r\nlocation: https://cdn.example/f?a=1\r\nTransfer-Encoding: chunked\r\n\r\n";
+        assert_eq!(read_head(&mut BufReader::new(moved.as_bytes())).unwrap(),
+                   Head { status: 302, chunked: true, length: None, location: Some("https://cdn.example/f?a=1".to_string()) });
+    }
+
+    /// A body is copied whole as it comes; one cut before its declared length or its last chunk is an error.
+    #[test]
+    fn a_body_is_copied_as_it_comes_and_a_cut_one_is_an_error() {
+        let head = |chunked: bool, length: Option<u64>| Head { status: 200, chunked, length, location: None };
+        let (mut out, mut last) = (Vec::new(), 0);
+        let copied = copy_body(&mut BufReader::new(&b"4\r\nnbx \r\n4\r\ncode\r\n0\r\n\r\n"[..]), &head(true, None), &mut out, &mut |n| last = n).unwrap();
+        assert_eq!((copied, out.as_slice(), last), (8, &b"nbx code"[..], 8));
+        let mut out = Vec::new();
+        assert_eq!(copy_body(&mut BufReader::new(&b"nbx code"[..]), &head(false, Some(8)), &mut out, &mut |_| {}).unwrap(), 8);
+        assert_eq!(copy_body(&mut BufReader::new(&b"nbx code"[..]), &head(false, None), &mut Vec::new(), &mut |_| {}).unwrap(), 8, "to the end");
+        for (body, chunked, length) in [(&b"nbx"[..], false, Some(8)), (&b"4\r\nnbx \r\n"[..], true, None), (&b"8\r\nnbx"[..], true, None)] {
+            let e = copy_body(&mut BufReader::new(body), &head(chunked, length), &mut Vec::new(), &mut |_| {}).unwrap_err();
+            assert_eq!(e.kind(), ErrorKind::UnexpectedEof, "{body:?}");
+        }
     }
 }

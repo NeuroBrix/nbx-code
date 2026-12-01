@@ -7,6 +7,9 @@ publish.workspace = true
 
 [dependencies]
 nibux-tls = { path = "../nibux-tls" }
+nibux-trust = { path = "../nibux-trust" }
+# the version the lock already holds (rustls's provider): the sha256 of a model's file, no new crate
+ring = "0.17"
 serde_json.workspace = true
 
 [target.'cfg(unix)'.dependencies]

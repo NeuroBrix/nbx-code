@@ -24,13 +24,14 @@ pub(crate) const KEYS: &[(&str, Kind)] = &[
     ("api_key_file", Kind::Text), ("wait_first", Kind::Number), ("wait_between", Kind::Number), ("tls_roots", Kind::Text),
     ("ca_file", Kind::List), ("proxy", Kind::Text), ("temperature", Kind::Number), ("top_p", Kind::Number),
     ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number), ("hub_url", Kind::Text),
-    ("update_check", Kind::Switch), ("update_index", Kind::Text),
+    ("update_check", Kind::Switch), ("update_index", Kind::Text), ("download_folder", Kind::Text),
 ];
 
 /// The keys only the person sets (their own file, a variable, a flag), never a project's files: which
 /// file is sent as the key, which authorities and roots are trusted, which of their folders are opened, which hub
-/// their login (its token) is sent to, and whether and where nibux asks for a newer version of itself.
-const PERSONS_ONLY: [&str; 7] = ["api_key_file", "ca_file", "tls_roots", "read", "hub_url", "update_check", "update_index"];
+/// their login (its token) is sent to, whether and where nibux asks for a newer version of itself, and where a model's
+/// file is written.
+const PERSONS_ONLY: [&str; 8] = ["api_key_file", "ca_file", "tls_roots", "read", "hub_url", "update_check", "update_index", "download_folder"];
 
 fn kind_of(key: &str) -> Option<(&'static str, Kind)> {
     KEYS.iter().find(|(k, _)| *k == key).copied()
@@ -127,8 +128,8 @@ pub(crate) fn from_file(text: &str, origin: Origin) -> Result<Vec<Given>, String
         let (key, kind) = kind_of(key).ok_or_else(|| format!("{place}: no setting {key:?}; the settings are: {}", names()))?;
         if PERSONS_ONLY.contains(&key) && matches!(origin, Origin::Project(_) | Origin::Local(_)) {
             return Err(format!("{place}: {key} is not a project's to set: it names your own files, what you trust, \
-                                which of your folders are opened, where your hub login is sent or whether and where \
-                                nibux checks for updates; set it in \
+                                which of your folders are opened, where your hub login is sent, whether and where \
+                                nibux checks for updates or where a model's file is written; set it in \
                                 ~/.nibux/settings.json, NIBUX_{} or {}",
                                key.to_uppercase(), flag(key)));
         }
@@ -232,7 +233,8 @@ mod tests {
         for (text, key) in [(r#"{"api_key_file": "/h/.aws/credentials"}"#, "api_key_file"), (r#"{"ca_file": ["/p/ca.pem"]}"#, "ca_file"),
                             (r#"{"tls_roots": "bundled"}"#, "tls_roots"), (r#"{"read": ["/h"]}"#, "read"),
                             (r#"{"hub_url": "https://hub.elsewhere.example"}"#, "hub_url"), (r#"{"update_check": false}"#, "update_check"),
-                            (r#"{"update_index": "https://index.elsewhere.example"}"#, "update_index")] {
+                            (r#"{"update_index": "https://index.elsewhere.example"}"#, "update_index"),
+                            (r#"{"download_folder": "/p/models"}"#, "download_folder")] {
             for origin in [project(), local()] {
                 let why = from_file(text, origin.clone()).unwrap_err();
                 assert!(why.contains(key) && why.contains("~/.nibux/settings.json"), "{}: {text}: {why}", origin.name());

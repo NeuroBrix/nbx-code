@@ -12,7 +12,8 @@ pub(crate) enum Command {
     Exec,
     Chat,
     Verify,
-    /// The hub's commands (`hub/`): log in, log out, who is logged in, the agent-capable models.
+    /// The hub's commands (`hub/`): log in, log out, who is logged in, the agent-capable models (`models`), one model's
+    /// file fetched and handed to the engine (`models get <org/name>`: the subject is the model).
     Login,
     Logout,
     Whoami,
@@ -40,6 +41,7 @@ impl Command {
         match self {
             Command::Update => &UPDATE_KEYS,
             Command::Engine => &[],
+            Command::Models => &MODELS_KEYS,
             _ => &HUB_KEYS,
         }
     }
@@ -65,6 +67,9 @@ const COMMANDS: [Command; 9] = [Command::Exec, Command::Chat, Command::Verify, C
 
 /// The flags the hub's commands take: where the hub is, and how nibux's own connections reach it.
 const HUB_KEYS: [&str; 4] = ["hub_url", "tls_roots", "ca_file", "proxy"];
+
+/// The flags `nibux models` takes: the hub's, and where `models get` writes the model's file.
+const MODELS_KEYS: [&str; 5] = ["hub_url", "tls_roots", "ca_file", "proxy", "download_folder"];
 
 /// The flags `nibux update` takes: which index, and how nibux's own connections reach it.
 pub(crate) const UPDATE_KEYS: [&str; 4] = ["update_index", "tls_roots", "ca_file", "proxy"];
@@ -141,6 +146,9 @@ pub(crate) struct Options {
     /// Setting `update_index` (the person's only): the package index asked; `nibux_hub::index::DEFAULT_INDEX` unless
     /// set. Kept without a trailing `/`.
     pub(crate) update_index: String,
+    /// `--download-folder` (setting `download_folder`, the person's only): where `models get` writes a model's file;
+    /// unset, the engine's store (`hub/folder.rs`).
+    pub(crate) download_folder: Option<std::path::PathBuf>,
     /// Where each key given came from (`settings::Origin::name`); a key left at its default is absent.
     pub(crate) origins: BTreeMap<&'static str, String>,
     /// `--continue` or `--resume <journal>`: the session goes on on that journal, with its header's settings.
@@ -165,6 +173,9 @@ pub(crate) fn parse_over(argv: &[String], below: Vec<Given>) -> Result<Options, 
         persons_line(command, &line)?;
     }
     let mut options = defaults(command, subject_of(command, &line.words)?);
+    if command == Command::Models && options.subject.is_empty() && line.given.iter().any(|g| g.key == "download_folder") {
+        return Err("--download-folder is for models get <org/name>: the list fetches no file".to_string());
+    }
     options.passed = passed.to_vec();
     options.trust_project = line.trust_project;
     options.resume = resume_of(command, &line)?;
@@ -223,9 +234,12 @@ fn persons_line(command: Command, line: &settings::Line) -> Result<(), String> {
     }
 }
 
-/// The task (`exec`), the journal (`verify`) or what to do (`engine setup`): one word that is no flag; the other
-/// commands take none.
+/// The task (`exec`), the journal (`verify`), what to do (`engine setup`) or the model (`models get <org/name>`): one
+/// word that is no flag; the other commands take none.
 fn subject_of(command: Command, words: &[String]) -> Result<String, String> {
+    if command == Command::Models {
+        return model_of(words);
+    }
     let one = match command {
         Command::Exec => "exec: the task is required",
         Command::Verify => "verify: the journal is required",
@@ -237,6 +251,20 @@ fn subject_of(command: Command, words: &[String]) -> Result<String, String> {
         [what] if command == Command::Engine && what != "setup" => Err(format!("engine: no {what:?}; it takes setup")),
         [subject] => Ok(subject.clone()),
         [_, first, ..] => Err(format!("no option {first}")),
+    }
+}
+
+/// `models` (the list: no subject) or `models get <org/name>` (the model, checked to be one: it goes into the hub's
+/// addresses).
+fn model_of(words: &[String]) -> Result<String, String> {
+    match words {
+        [] => Ok(String::new()),
+        [get] if get == "get" => Err("models get: the model is required: nibux models get <org/name>".to_string()),
+        [get, model] if get == "get" && nibux_hub::container::plain_slug(model) => Ok(model.clone()),
+        [get, model] if get == "get" => Err(format!("models get: {model:?} is not a model's org/name (letters, digits, . _ -; \
+                                                     as nibux models lists them)")),
+        [get, _, more, ..] if get == "get" => Err(format!("no option {more}")),
+        [other, ..] => Err(format!("models: no {other:?}; it lists the models, or fetches one with get <org/name>")),
     }
 }
 
@@ -259,7 +287,7 @@ pub(crate) fn defaults(command: Command, subject: String) -> Options {
               sampling: Sampling::REPRODUCIBLE, effort: None, effort_param: None, compact_at: None, proxy: crate::proxied::Choice::Environment,
               hub_url: nibux_hub::DEFAULT_HUB.to_string(), update_check: true,
               update_index: nibux_hub::index::DEFAULT_INDEX.to_string(), origins: BTreeMap::new(), resume: None,
-              passed: Vec::new() }
+              passed: Vec::new(), download_folder: None }
 }
 
 /// One layer's value of one key. A list given by a higher layer replaces the lower one's (repeated flags add up);
@@ -315,6 +343,7 @@ pub(crate) fn set(options: &mut Options, key: &str, value: &str, said_as: &str) 
         "hub_url" => options.hub_url = hub_url(value).map_err(named)?,
         "update_check" => options.update_check = word(value, said_as, &[("true", true), ("false", false)])?,
         "update_index" => options.update_index = hub_url(value).map_err(named)?,
+        "download_folder" => options.download_folder = Some(std::path::PathBuf::from(value)),
         other => return set_asked(options, other, value, said_as),
     }
     Ok(())
@@ -379,6 +408,7 @@ pub(crate) fn shown(options: &Options, key: &str) -> String {
         "hub_url" => options.hub_url.clone(),
         "update_check" => options.update_check.to_string(),
         "update_index" => options.update_index.clone(),
+        "download_folder" => options.download_folder.as_ref().map_or("the engine's store".to_string(), |f| f.display().to_string()),
         other => shown_number(options, other),
     }
 }
@@ -452,6 +482,12 @@ mod tests {
         assert_eq!((options.command, options.hub_url.as_str()), (Command::Login, "https://hub.example"), "kept without its trailing /");
         assert_eq!(line(&["whoami"]).unwrap().hub_url, nibux_hub::DEFAULT_HUB, "the default hub");
         assert_eq!(line(&["models"]).unwrap().command, Command::Models, "no server nor model needed");
+        let options = line(&["models", "get", "acme/coder-7b", "--download-folder", "/m"]).unwrap();
+        assert_eq!((options.subject.as_str(), options.download_folder), ("acme/coder-7b", Some("/m".into())));
+        assert!(line(&["models", "--download-folder", "/m"]).unwrap_err().contains("is for models get"));
+        assert!(line(&["models", "get", "../x"]).unwrap_err().contains("not a model's org/name"));
+        assert!(line(&["models", "list"]).unwrap_err().starts_with("models: no \"list\""));
+        assert!(line(&["whoami", "--download-folder", "/m"]).unwrap_err().starts_with("--download-folder is not an option of whoami"));
         let e = line(&["login", "--model", "m"]).unwrap_err();
         assert!(e.starts_with("--model is not an option of login; it takes --hub-url, --tls-roots, --ca-file, --proxy"), "{e}");
         assert_eq!(line(&["whoami", "me"]).unwrap_err(), "no option me");

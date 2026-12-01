@@ -1,12 +1,15 @@
 //! The NeuroBrix hub, as nibux is its client: the device login (OAuth 2.0 Device Authorization Grant, RFC 8628), the
-//! person's token kept in `~/.nibux/hub.json`, who is logged in, the agent-capable models, a licence accepted.
+//! person's token kept in `~/.nibux/hub.json`, who is logged in, the agent-capable models, a licence accepted, a
+//! model's file fetched.
 //!
 //! CONTRACT (a brick of NBX Code; it SPEAKS to the hub and keeps the token — what to do with the answers is the
 //! caller's).
 //! - Takes: the hub's address (`https://neurobrix.org` by default, the person's setting `hub_url`), a `Tls` (the
 //!   anchors and proxies of nibux's own connections), the person's home.
 //! - Gives: `Hub::device_code`, `login::wait` (the polling, `slow_down` raising the interval by 5 s), `Hub::whoami`,
-//!   `Hub::revoke`, `Hub::agent_models`; `store::{read, write, remove}` for the token file; `licence::accept`.
+//!   `Hub::revoke`, `Hub::agent_models`; `store::{read, write, remove}` for the token file; `licence::accept`;
+//!   `Hub::download`, `Hub::licence`, `Hub::accept_licence` (`container`) and `fetch::fetch` (the file, over https,
+//!   its sha256 checked, never sent the token).
 //! - Every request is one connection (`Connection: close`), its body sent with a Content-Length, each read bounded in
 //!   time and in size.
 //! - The token is never said: `Token` shows `nbxu_…` and its last 4 characters, and whatever the hub says back is
@@ -18,6 +21,8 @@
 //!   a new file renamed over the old).
 
 mod client;
+pub mod container;
+pub mod fetch;
 mod http;
 pub mod index;
 pub mod kept;

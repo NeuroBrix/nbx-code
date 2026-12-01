@@ -1,0 +1,167 @@
+//! `nibux models get <org/name>`: one model's file fetched from the hub and handed to the engine.
+//! 1. The hub is asked for the file's link with the person's token (`Hub::download`).
+//! 2. A licence the account has not accepted (`403 licence_not_accepted`): the hub's licence is read, shown (the model,
+//!    the licence, its page, each escaped) and asked at the terminal (`licence::accept`: `yes` typed, nothing else;
+//!    without a terminal, refused by name). Accepted, it is recorded on the hub (`{"accept": true}`), and the link is
+//!    asked again ONCE: a second refusal is said, never asked again. Refused: nothing is posted, exit 1.
+//! 3. The file is fetched over https from the host the link names, which is never sent the token (`fetch`), into the
+//!    person's folder or the engine's store (`folder.rs`), under the hub's file name checked to be a plain `.nbx`
+//!    name, its sha256 checked when the hub gives one. A deprecated model is said so.
+//! 4. `neurobrix import <org/name> --container <file>` installs it (`engine::run`: outside the sandbox, the exact
+//!    command said first; nibux never installs a model itself), and nibux exits with its code. Without `neurobrix`,
+//!    where the file is and the command to run are said.
+use super::{logged_in, refused_login, DONE, FAILED};
+use crate::args::Options;
+use nibux_hub::container::{Container, Download};
+use nibux_hub::store::Stored;
+use nibux_hub::Hub;
+use std::io::{IsTerminal, Write};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// The licence was not accepted (not typed `yes`, or no terminal to ask at).
+const NOT_ACCEPTED: u8 = 1;
+
+/// How often the progress line is drawn again, at a terminal.
+const EVERY: Duration = Duration::from_millis(500);
+
+pub(super) fn get(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<u8, String> {
+    let slug = options.subject.as_str();
+    let folder = super::folder::folder(options, home)?;
+    let Some((hub, stored)) = logged_in(options, home, tls.clone())? else { return Ok(super::NOT_LOGGED_IN) };
+    let container = match container(&hub, &stored, slug, home) {
+        Ok(container) => container,
+        Err(code) => return Ok(code),
+    };
+    if let Some(deprecation) = &container.deprecation {
+        let why = deprecation.reason.as_deref().map_or_else(String::new, |reason| format!(": {}", nibux_trust::safe(reason)));
+        eprintln!("nibux: {slug} is deprecated since {}{why}", nibux_hub::store::day(deprecation.since.seconds));
+    }
+    println!("fetching {} for {slug} into {}", container.file_name, folder.display());
+    let mut progress = Progress::new();
+    let fetched = nibux_hub::fetch::fetch(&container.url, &tls, &folder, &container.file_name, container.sha256.as_deref(),
+                                          &mut |done, total| progress.show(done, total));
+    progress.end();
+    let fetched = match fetched {
+        Ok(fetched) => fetched,
+        Err(why) => {
+            eprintln!("nibux: {why}");
+            return Ok(FAILED);
+        }
+    };
+    let checked = if container.sha256.is_some() { "verified against the hub's" } else { "the hub states none to check it against" };
+    println!("{slug}: {} ({}), sha256 {} ({checked})", fetched.path.display(), size(fetched.bytes), fetched.sha256);
+    Ok(imported(&stored.hub, slug, &fetched.path))
+}
+
+/// The link to `slug`'s file, the licence asked and recorded first when the hub asks for it; else the exit code, said.
+fn container(hub: &Hub, stored: &Stored, slug: &str, home: &Path) -> Result<Container, u8> {
+    let token = &stored.token;
+    match hub.download(token, slug) {
+        Ok(Download::Ready(container)) => return Ok(container),
+        Ok(Download::LicenceNotAccepted) => {}
+        Err(e) => return Err(refused_login(home, &e)),
+    }
+    let licence = hub.licence(token, slug).map_err(|e| refused_login(home, &e))?;
+    if !licence.accepted {
+        let named = match (&licence.name, &licence.id) {
+            (Some(name), Some(id)) if name != id => format!("{name} ({id})"),
+            (Some(name), _) => name.clone(),
+            (None, Some(id)) => id.clone(),
+            (None, None) => {
+                eprintln!("nibux: the hub asks for {slug}'s licence to be accepted, and names none: nothing to accept, nothing fetched");
+                return Err(FAILED);
+            }
+        };
+        let terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+        let asked = nibux_hub::licence::accept(slug, &named, licence.url.as_deref(), terminal, &mut std::io::stdin().lock(),
+                                               &mut std::io::stderr());
+        if let Err(why) = asked {
+            eprintln!("nibux: {why}");
+            return Err(NOT_ACCEPTED);
+        }
+        hub.accept_licence(token, slug).map_err(|e| refused_login(home, &e))?;
+        println!("the licence {} of {slug} is accepted: recorded on {} for your account", nibux_trust::safe(&named), stored.hub);
+    }
+    match hub.download(token, slug) {
+        Ok(Download::Ready(container)) => Ok(container),
+        Ok(Download::LicenceNotAccepted) => {
+            eprintln!("nibux: the hub still refuses {slug} for its licence, after recording your acceptance: nibux asks once and \
+                       stops here; run nibux models get {slug} again later, or accept the licence on the model's page on {}", stored.hub);
+            Err(FAILED)
+        }
+        Err(e) => Err(refused_login(home, &e)),
+    }
+}
+
+/// The file handed to the engine: `neurobrix import <org/name> --container <file>` (with `--registry <hub>` when the
+/// hub is not the engine's default, so the engine checks the file against the hub it came from); its exit code. Without
+/// `neurobrix`, the file is kept and the command to run is said: 0, the file is there.
+fn imported(hub: &str, slug: &str, file: &Path) -> u8 {
+    let mut args = vec!["import".to_string(), slug.to_string(), "--container".to_string(), file.display().to_string()];
+    if hub != nibux_hub::DEFAULT_HUB {
+        args.extend(["--registry".to_string(), hub.to_string()]);
+    }
+    let command = crate::command_line::shown(Path::new("neurobrix"), &args);
+    match crate::engine::neurobrix(&format!("run {command} to install it")) {
+        Ok(neurobrix) => crate::engine::run(&neurobrix, &args, "nibux models get", "it installs the model into the engine's cache"),
+        Err(why) => {
+            eprintln!("nibux: {slug} is fetched and verified, not installed: the file is {}\nnibux: {why}", file.display());
+            DONE
+        }
+    }
+}
+
+/// `bytes` as a person reads a size: GB, MB or bytes.
+fn size(bytes: u64) -> String {
+    match bytes {
+        n if n >= 1_000_000_000 => format!("{:.1} GB", n as f64 / 1e9),
+        n if n >= 1_000_000 => format!("{:.1} MB", n as f64 / 1e6),
+        n => format!("{n} bytes"),
+    }
+}
+
+/// The fetch's progress, one line drawn again in place at most every `EVERY` (and once at the end), only when standard
+/// error is a terminal.
+struct Progress {
+    terminal: bool,
+    drawn: Option<Instant>,
+    latest: (u64, Option<u64>),
+}
+
+impl Progress {
+    fn new() -> Progress {
+        Progress { terminal: std::io::stderr().is_terminal(), drawn: None, latest: (0, None) }
+    }
+
+    fn show(&mut self, done: u64, total: Option<u64>) {
+        self.latest = (done, total);
+        if self.terminal && self.drawn.is_none_or(|drawn| drawn.elapsed() >= EVERY) {
+            self.draw();
+        }
+    }
+
+    fn draw(&mut self) {
+        self.drawn = Some(Instant::now());
+        let (done, total) = self.latest;
+        let of = total.map_or_else(String::new, |total| format!(" of {}", size(total)));
+        let _ = write!(std::io::stderr(), "\r\x1b[Kfetched {}{of}", size(done));
+    }
+
+    fn end(&mut self) {
+        if self.drawn.is_some() {
+            self.draw();
+            let _ = writeln!(std::io::stderr());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::size;
+
+    #[test]
+    fn a_size_is_said_in_gb_mb_or_bytes() {
+        assert_eq!((size(15_231_233_024), size(2_500_000), size(36)), ("15.2 GB".to_string(), "2.5 MB".to_string(), "36 bytes".to_string()));
+    }
+}
