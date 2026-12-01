@@ -80,8 +80,21 @@ fn get_at_terminal(at: &Place, answer: &str) -> (String, Option<i32>) {
     wait_for(&term.seen, "type yes", 1);
     term.keys.write_all(format!("{answer}{}", terminal::ANSWER_END).as_bytes()).unwrap();
     let code = term.code();
-    let screen = String::from_utf8_lossy(&term.seen.lock().unwrap()).into_owned();
-    (screen, code)
+    (settled(&term.seen), code)
+}
+
+/// The screen once the terminal's reader has taken all nibux wrote: nothing new for 300 ms (10 s at most).
+fn settled(seen: &Mutex<Vec<u8>>) -> String {
+    let (started, mut last) = (std::time::Instant::now(), (0, std::time::Instant::now()));
+    loop {
+        let length = seen.lock().unwrap().len();
+        if length != last.0 {
+            last = (length, std::time::Instant::now());
+        } else if last.1.elapsed() > std::time::Duration::from_millis(300) || started.elapsed() > std::time::Duration::from_secs(10) {
+            return String::from_utf8_lossy(&seen.lock().unwrap()).into_owned();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 fn said(out: &Output) -> String {
