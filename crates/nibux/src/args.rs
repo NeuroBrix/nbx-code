@@ -1,7 +1,11 @@
 //! The command line, read into options or refused by name.
+use nibux_api::{Effort, EffortParam};
+use nibux_context::Sampling;
 use nibux_loop::Calls;
 use nibux_permissions::{level_for, Mode};
 use nibux_sandbox::Level;
+use crate::settings::{self, Given, Kind, Origin};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Command {
@@ -10,11 +14,20 @@ pub(crate) enum Command {
     Verify,
 }
 
-/// How a task is shown: JSON lines for scripts, text for a person.
+/// How `exec` shows its task (design page §36): JSON lines for scripts (`stream-json`, the default), the screen for a
+/// person (`text`), or one object at the end (`json`).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum View {
-    Json,
+pub(crate) enum Format {
+    StreamJson,
     Text,
+    Json,
+}
+
+/// Which recorded session `exec` or `chat` continues (design page §14): the project's most recent, or one named.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Resume {
+    Last,
+    Journal(std::path::PathBuf),
 }
 
 #[derive(Debug, Clone)]
@@ -31,7 +44,7 @@ pub(crate) struct Options {
     pub(crate) plan: bool,
     /// The full tool set (design page §16), the default since its first live run; `--tools minimal` for the two-tool set.
     pub(crate) full_tools: bool,
-    pub(crate) view: View,
+    pub(crate) format: Format,
     /// The colours of the text view (design page §19): dark (the default) or light.
     pub(crate) theme: String,
     /// `--network proxy`: the network only through the session's proxy and its allow-list (design page §22).
@@ -52,89 +65,214 @@ pub(crate) struct Options {
     pub(crate) ca_files: Vec<std::path::PathBuf>,
     /// `--tls-roots system|bundled`: the system's certificate store (the default) or the Mozilla set in the binary.
     pub(crate) tls_roots: nibux_tls::Roots,
+    /// `--temperature T` (0 to 2, default 0) and `--top-p P` (above 0, at most 1; default unset): the sampling sent with
+    /// every request (design page §36); the default keeps runs reproducible.
+    pub(crate) sampling: Sampling,
+    /// `--effort off|low|medium|high|server` (`None`: server, the default: nothing sent) and `--effort-param` (`None`:
+    /// chosen from the server's `/v1/models`), resolved at the session's start (`effort.rs`, design page §36).
+    pub(crate) effort: Option<Effort>,
+    pub(crate) effort_param: Option<EffortParam>,
+    /// `--compact-at P`: compact when the conversation reaches P% of `--context-tokens` (1 to 100); `None`, the default:
+    /// when it would overflow.
+    pub(crate) compact_at: Option<u8>,
+    /// `--proxy URL|none` (setting `proxy`): the proxy of nibux's own connections, above `HTTPS_PROXY` / `HTTP_PROXY`
+    /// (design page §36); unset, the variables decide.
+    pub(crate) proxy: crate::proxied::Choice,
+    /// Where each key given came from (`settings::Origin::name`); a key left at its default is absent.
+    pub(crate) origins: BTreeMap<&'static str, String>,
+    /// `--continue` or `--resume <journal>`: the session goes on on that journal, with its header's settings.
+    pub(crate) resume: Option<Resume>,
 }
 
+/// The command line alone (the tests' parse: no settings file, no variable).
+#[cfg(test)]
 pub(crate) fn parse(argv: &[String]) -> Result<Options, String> {
-    let command = match argv.first().map(String::as_str) {
-        Some("exec") => Command::Exec,
-        Some("chat") => Command::Chat,
-        Some("verify") => Command::Verify,
-        Some(other) => return Err(format!("no command {other:?}; the commands are: exec, chat, verify")),
-        None => return Err("a command is required: exec, chat, verify".to_string()),
-    };
-    let subject = match (command, argv.get(1).filter(|s| !s.starts_with("--"))) {
-        (Command::Chat, _) => String::new(),
-        (_, Some(subject)) => subject.clone(),
-        (Command::Exec, None) => return Err("exec: the task is required".to_string()),
-        (_, None) => return Err("verify: the journal is required".to_string()),
-    };
-    let options_from = if command == Command::Chat { 1 } else { 2 };
-    let mut options = Options { command, subject, base_url: None, model: None, level: Level::Project, mode: Mode::Default, calls: Calls::Auto, plan: true, full_tools: true, view: if command == Command::Chat { View::Text } else { View::Json }, theme: "dark".to_string(), network_proxy: false, read: Vec::new(),
-                                max_tokens: 1024, max_turns: 30, context_tokens: 8192, api_key_file: None, wait_first: 900, wait_between: 300, trust_project: false, ca_files: Vec::new(),
-                                tls_roots: nibux_tls::Roots::System };
-    let mut rest = argv[options_from..].iter();
-    while let Some(flag) = rest.next() {
-        if flag == "--trust-project" {
-            options.trust_project = true;
-            continue;
-        }
-        let value = rest.next().ok_or_else(|| format!("{flag}: a value is required"))?;
-        set(&mut options, flag, value)?;
+    parse_over(argv, Vec::new())
+}
+
+/// The command line over the layers below it (`settings::below_flags`, lowest first): each value applied in order, so
+/// the last layer that gives a key wins; the origin of each key given is kept.
+pub(crate) fn parse_over(argv: &[String], below: Vec<Given>) -> Result<Options, String> {
+    let command = command_of(argv)?;
+    let line = settings::from_flags(argv.get(1..).unwrap_or(&[]))?;
+    let mut options = defaults(command, subject_of(command, &line.words)?);
+    options.trust_project = line.trust_project;
+    options.resume = resume_of(command, &line)?;
+    for given in below.iter().chain(&line.given) {
+        apply(&mut options, given)?;
     }
-    if command != Command::Verify && (options.base_url.is_none() || options.model.is_none()) {
-        return Err("--base-url and --model are required".to_string());
+    let known = options.resume.is_some() || (options.base_url.is_some() && options.model.is_some());
+    if command != Command::Verify && !known {
+        return Err("--base-url and --model are required (on the command line, in a settings file, or as NIBUX_BASE_URL and NIBUX_MODEL)".to_string());
     }
     Ok(options)
 }
 
-fn set(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
-    let number = |what: &str| value.parse::<u64>().map_err(|_| format!("{what}: {value:?} is not a number"));
-    match flag {
-        "--base-url" => options.base_url = Some(value.to_string()),
-        "--model" => options.model = Some(value.to_string()),
-        "--level" => options.level = level_for(value)?,
-        "--approve" => options.mode = Mode::from_name(value)?,
-        "--calls" => options.calls = match value {
-            "auto" => Calls::Auto,
-            "required" => Calls::Required,
-            other => return Err(format!("no --calls {other:?}; it is auto or required")),
-        },
-        "--plan" => options.plan = match value {
-            "on" => true,
-            "off" => false,
-            other => return Err(format!("no --plan {other:?}; it is on or off")),
-        },
-        "--tools" => options.full_tools = match value {
-            "minimal" => false,
-            "full" => true,
-            other => return Err(format!("no --tools {other:?}; it is minimal or full")),
-        },
-        "--network" => options.network_proxy = match value {
-            "none" => false,
-            "proxy" => true,
-            other => return Err(format!("no --network {other:?}; it is none or proxy")),
-        },
-        "--read" => options.read.push(std::path::PathBuf::from(value)),
-        "--theme" => options.theme = match value {
-            "dark" | "light" => value.to_string(),
-            other => return Err(format!("no --theme {other:?}; it is dark or light")),
-        },
-        "--view" => options.view = match value {
-            "json" => View::Json,
-            "text" => View::Text,
-            other => return Err(format!("no --view {other:?}; it is json or text")),
-        },
-        "--max-tokens" => options.max_tokens = number(flag)? as u32,
-        "--max-turns" => options.max_turns = number(flag)? as u32,
-        "--context-tokens" => options.context_tokens = number(flag)?,
-        "--wait-first" => options.wait_first = number(flag)?,
-        "--wait-between" => options.wait_between = number(flag)?,
-        "--api-key-file" => options.api_key_file = Some(value.to_string()),
-        "--ca-file" => options.ca_files.push(std::path::PathBuf::from(value)),
-        "--tls-roots" => options.tls_roots = nibux_tls::Roots::from_name(value)?,
+fn command_of(argv: &[String]) -> Result<Command, String> {
+    match argv.first().map(String::as_str) {
+        Some("exec") => Ok(Command::Exec),
+        Some("chat") => Ok(Command::Chat),
+        Some("verify") => Ok(Command::Verify),
+        Some(other) => Err(format!("no command {other:?}; the commands are: exec, chat, verify")),
+        None => Err("a command is required: exec, chat, verify".to_string()),
+    }
+}
+
+/// The task (`exec`) or the journal (`verify`): one word that is no flag; `chat` takes none.
+fn subject_of(command: Command, words: &[String]) -> Result<String, String> {
+    match (command, words) {
+        (Command::Chat, []) => Ok(String::new()),
+        (Command::Exec | Command::Verify, [subject]) => Ok(subject.clone()),
+        (Command::Exec, []) => Err("exec: the task is required".to_string()),
+        (Command::Verify, []) => Err("verify: the journal is required".to_string()),
+        (Command::Chat, [first, ..]) | (_, [_, first, ..]) => Err(format!("no option {first}")),
+    }
+}
+
+/// `--continue` or `--resume <journal>`, never both, never for `verify`.
+fn resume_of(command: Command, line: &settings::Line) -> Result<Option<Resume>, String> {
+    match (&line.resume, line.continue_last) {
+        (Some(_), true) => Err("--continue and --resume name two sessions: give one".to_string()),
+        (None, false) => Ok(None),
+        _ if command == Command::Verify => Err("verify replays a journal it is given: --continue and --resume are for exec and chat".to_string()),
+        (Some(journal), false) => Ok(Some(Resume::Journal(std::path::PathBuf::from(journal)))),
+        (None, true) => Ok(Some(Resume::Last)),
+    }
+}
+
+pub(crate) fn defaults(command: Command, subject: String) -> Options {
+    Options { command, subject, base_url: None, model: None, level: Level::Project, mode: Mode::Default, calls: Calls::Auto, plan: true,
+              full_tools: true, format: if command == Command::Chat { Format::Text } else { Format::StreamJson }, theme: "dark".to_string(),
+              network_proxy: false, read: Vec::new(), max_tokens: 1024, max_turns: 30, context_tokens: 8192, api_key_file: None,
+              wait_first: 900, wait_between: 300, trust_project: false, ca_files: Vec::new(), tls_roots: nibux_tls::Roots::System,
+              sampling: Sampling::REPRODUCIBLE, effort: None, effort_param: None, compact_at: None, proxy: crate::proxied::Choice::Environment, origins: BTreeMap::new(),
+              resume: None }
+}
+
+/// One layer's value of one key. A list given by a higher layer replaces the lower one's (repeated flags add up);
+/// a refusal names the file or the variable it came from.
+fn apply(options: &mut Options, given: &Given) -> Result<(), String> {
+    let origin = given.origin.name();
+    let said_as = match &given.origin {
+        Origin::Flag(flag) => flag.clone(),
+        _ => given.key.to_string(),
+    };
+    if settings::kind(given.key) == Kind::List && options.origins.get(given.key) != Some(&origin) {
+        match given.key {
+            "read" => options.read.clear(),
+            _ => options.ca_files.clear(),
+        }
+    }
+    for value in &given.values {
+        set(options, given.key, value, &said_as).map_err(|why| match given.origin.place() {
+            Some(place) => format!("{place}: {why}"),
+            None => why,
+        })?;
+    }
+    options.origins.insert(given.key, origin);
+    Ok(())
+}
+
+/// One value of one key; `said_as`, how a refusal names it (the flag, or the key of a file or a variable).
+pub(crate) fn set(options: &mut Options, key: &str, value: &str, said_as: &str) -> Result<(), String> {
+    let number = || value.parse::<u64>().map_err(|_| format!("{said_as}: {value:?} is not a number"));
+    let named = |why: String| format!("{said_as}: {why}");
+    match key {
+        "base_url" => options.base_url = Some(value.to_string()),
+        "model" => options.model = Some(value.to_string()),
+        "level" => options.level = level_for(value).map_err(named)?,
+        "approve" => options.mode = Mode::from_name(value).map_err(named)?,
+        "calls" => options.calls = word(value, said_as, &[("auto", Calls::Auto), ("required", Calls::Required)])?,
+        "plan" => options.plan = word(value, said_as, &[("on", true), ("off", false)])?,
+        "tools" => options.full_tools = word(value, said_as, &[("minimal", false), ("full", true)])?,
+        "network" => options.network_proxy = word(value, said_as, &[("none", false), ("proxy", true)])?,
+        "read" => options.read.push(std::path::PathBuf::from(value)),
+        "theme" => options.theme = word(value, said_as, &[("dark", "dark"), ("light", "light")])?.to_string(),
+        "output_format" => options.format = word(value, said_as, &[("stream-json", Format::StreamJson), ("json", Format::Json), ("text", Format::Text)])?,
+        "view" => options.format = word(value, said_as, &[("json", Format::StreamJson), ("text", Format::Text)])?,    // the alias kept
+        "max_tokens" => options.max_tokens = number()? as u32,
+        "max_turns" => options.max_turns = number()? as u32,
+        "context_tokens" => options.context_tokens = number()?,
+        "wait_first" => options.wait_first = number()?,
+        "wait_between" => options.wait_between = number()?,
+        "api_key_file" => options.api_key_file = Some(value.to_string()),
+        "ca_file" => options.ca_files.push(std::path::PathBuf::from(value)),
+        "tls_roots" => options.tls_roots = nibux_tls::Roots::from_name(value).map_err(named)?,
+        "proxy" => options.proxy = crate::proxied::choice(value).map_err(named)?,
+        other => return set_asked(options, other, value, said_as),
+    }
+    Ok(())
+}
+
+/// The keys of what each request asks of the server (lot L14, design page §36): sampling, effort, compaction.
+fn set_asked(options: &mut Options, key: &str, value: &str, said_as: &str) -> Result<(), String> {
+    let named = |why: String| format!("{said_as}: {why}");
+    match key {
+        "temperature" => options.sampling.temperature = fraction(value, said_as, |t| (0.0..=2.0).contains(&t), "from 0 to 2")?,
+        "top_p" => options.sampling.top_p = Some(fraction(value, said_as, |p| p > 0.0 && p <= 1.0, "above 0 and at most 1")?),
+        "effort" => options.effort = Effort::from_name(value).map_err(named)?,
+        "effort_param" => options.effort_param = Some(EffortParam::from_name(value).map_err(named)?),
+        "compact_at" => options.compact_at = Some(value.parse::<u8>().ok().filter(|p| (1..=100).contains(p))
+            .ok_or_else(|| format!("{said_as}: {value:?} is not a percentage from 1 to 100"))?),
         other => return Err(format!("no option {other}")),
     }
     Ok(())
+}
+
+/// One of a key's words, or the refusal naming them.
+fn word<T: Copy>(value: &str, said_as: &str, words: &[(&str, T)]) -> Result<T, String> {
+    words.iter().find(|(w, _)| *w == value).map(|(_, t)| *t).ok_or_else(|| {
+        let names: Vec<&str> = words.iter().map(|(w, _)| *w).collect();
+        format!("no {said_as} {value:?}; it is {}", names.join(" or "))
+    })
+}
+
+/// A decimal number within its range, or the refusal naming the key and the range.
+fn fraction(value: &str, said_as: &str, within: impl Fn(f64) -> bool, range: &str) -> Result<f64, String> {
+    value.parse::<f64>().ok().filter(|v| within(*v)).ok_or_else(|| format!("{said_as}: {value:?} is not a number {range}"))
+}
+
+/// The value of one key as `/config` shows it, in the words of its flag.
+pub(crate) fn shown(options: &Options, key: &str) -> String {
+    let some = |value: &Option<String>| value.clone().unwrap_or_else(|| "none".to_string());
+    let list = |paths: &[std::path::PathBuf]| if paths.is_empty() { "none".to_string() } else {
+        paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ") };
+    let on = |yes: bool, a: &str, b: &str| if yes { a.to_string() } else { b.to_string() };
+    match key {
+        "base_url" => some(&options.base_url),
+        "model" => some(&options.model),
+        "level" => on(options.level == Level::ReadOnly, "read-only", "project"),
+        "approve" => options.mode.name().to_string(),
+        "calls" => on(options.calls == Calls::Required, "required", "auto"),
+        "plan" => on(options.plan, "on", "off"),
+        "tools" => on(options.full_tools, "full", "minimal"),
+        "view" | "output_format" => match options.format { Format::StreamJson => "stream-json", Format::Json => "json", Format::Text => "text" }.to_string(),
+        "theme" => options.theme.clone(),
+        "network" => on(options.network_proxy, "proxy", "none"),
+        "read" => list(&options.read),
+        "ca_file" => list(&options.ca_files),
+        "api_key_file" => some(&options.api_key_file),
+        "tls_roots" => options.tls_roots.name().to_string(),
+        "proxy" => crate::proxied::shown(&options.proxy),
+        other => shown_number(options, other),
+    }
+}
+
+/// The numbers, and the keys of what each request asks of the server.
+fn shown_number(options: &Options, key: &str) -> String {
+    match key {
+        "max_tokens" => options.max_tokens.to_string(),
+        "max_turns" => options.max_turns.to_string(),
+        "context_tokens" => options.context_tokens.to_string(),
+        "wait_first" => options.wait_first.to_string(),
+        "wait_between" => options.wait_between.to_string(),
+        "temperature" => options.sampling.temperature.to_string(),
+        "top_p" => options.sampling.top_p.map_or("unset".to_string(), |p| p.to_string()),
+        "effort" => options.effort.map_or("server", Effort::name).to_string(),
+        "effort_param" => options.effort_param.map_or("from the server's /v1/models", EffortParam::name).to_string(),
+        "compact_at" => options.compact_at.map_or("overflow".to_string(), |p| format!("{p}%")),
+        _ => String::new(),
+    }
 }
 
 /// The server's place as the banner says it: the base URL's host and port only (`127.0.0.1:8765`), without its scheme,
@@ -158,5 +296,28 @@ mod server_place_tests {
         assert_eq!(server_place("https://api.example#sk-SECRET"), "api.example");
         assert_eq!(server_place("https://[::1]:8000/v1"), "[::1]:8000");
         assert_eq!(server_place("localhost:11434"), "localhost:11434");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(words: &[&str]) -> Result<Options, String> {
+        parse(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn continue_and_resume_name_the_session_and_the_task_may_come_after_them() {
+        let options = line(&["exec", "--continue", "Go on."]).unwrap();
+        assert_eq!((options.subject.as_str(), options.resume), ("Go on.", Some(Resume::Last)), "the header gives the server and the model");
+        let options = line(&["chat", "--resume", "/p/.nibux/sessions/s1.jsonl"]).unwrap();
+        assert_eq!(options.resume, Some(Resume::Journal("/p/.nibux/sessions/s1.jsonl".into())));
+        assert!(line(&["exec", "x", "--continue", "--resume", "s1"]).unwrap_err().contains("give one"));
+        assert!(line(&["verify", "j.jsonl", "--continue"]).unwrap_err().contains("for exec and chat"));
+        assert_eq!(line(&["exec", "x"]).unwrap_err().split(' ').next(), Some("--base-url"), "a new session needs them");
+        assert_eq!(line(&["exec", "a", "b", "--continue"]).unwrap_err(), "no option b");
+        assert_eq!(line(&["chat", "a"]).unwrap_err(), "no option a");
+        assert_eq!(line(&["exec", "--continue"]).unwrap_err(), "exec: the task is required");
     }
 }

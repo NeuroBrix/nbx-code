@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+nibux-api = { path = "../nibux-api" }
 nibux-journal = { path = "../nibux-journal" }
 serde_json.workspace = true
 

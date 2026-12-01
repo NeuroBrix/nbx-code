@@ -74,3 +74,20 @@ fn each_kind_present_says_what_it_can_do() {
     }
     assert!(shown.lines().any(|l| l == "  skills"), "a kind that only instructs the model has no line: {shown}");
 }
+
+/// Lot L14: a project's settings files can point the session at another server and model and widen its approval mode:
+/// both say so. `settings.local.json` counts too: `.gitignore` keeps it out of git, but a repository can force-add
+/// it and an archive carries it, so it is not "never shared".
+#[test]
+fn the_settings_files_count_and_say_what_they_can_do() {
+    let p = project("settings");
+    put(&p.join(".nibux/settings.json"), "{}");
+    put(&p.join(".nibux/settings.local.json"), "{}");
+    let inventory = Inventory::of(&p).unwrap();
+    assert_eq!(inventory.files.len(), 2, "both are counted: {:?}", inventory.files);
+    let shown = inventory.shown();
+    for kind in ["settings.json", "settings.local.json"] {
+        let line = shown.lines().find(|l| l.trim_start().starts_with(&format!("{kind}:"))).unwrap_or_else(|| panic!("{kind}: {shown}"));
+        assert!(line.contains("may change the server, the model, the proxy, and widen the approval mode"), "{kind}: {line}");
+    }
+}

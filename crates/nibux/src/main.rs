@@ -4,17 +4,27 @@
 //! - `nibux exec "<task>" --base-url <http://host:port/v1 or https://host/v1> --model <id>` runs one task headless in the current
 //!   directory (the project): one JSON object per line on standard output, each carrying the sandbox level; the last
 //!   line is the end, with the outcome and the session's journal. Options: `--level read-only|project` (default
-//!   project), `--approve all|default|free` (default default), `--calls auto|required`, `--plan on|off` (default
-//!   on), `--max-tokens`, `--max-turns`, `--context-tokens`, `--api-key-file`, `--wait-first` and
-//!   `--wait-between` (seconds the server may take before the first part of an answer, default 900, and between two
+//!   project), `--approve all|default|edits|free` (default default; edits: file writes allowed, commands asked),
+//!   `--calls auto|required`, `--plan on|off` (default on), `--max-tokens`, `--max-turns`, `--context-tokens`,
+//!   `--compact-at`, `--temperature`, `--top-p`, `--effort`, `--effort-param` (design page §36), `--api-key-file`,
+//!   `--wait-first` and `--wait-between` (seconds the server may take before the first part of an answer, default 900, and between two
 //!   parts, default 300), `--tls-roots system|bundled` (the anchors of an `https://` server: the system's store, the
 //!   default, or the Mozilla set in the binary) and `--ca-file F` (repeatable: PEM certificates ADDED to them, with
 //!   `SSL_CERT_FILE`; design page §34).
 //! - `nibux chat` (same options) is one session a human watches and continues: each line typed is a task run on the
-//!   same journal, shown as text (brick 9); a call that asks is asked on the terminal; `/quit` ends. `exec --view
-//!   text` shows one task the same way.
+//!   same journal, shown as text (brick 9); a call that asks is asked on the terminal; a built-in command (`/help`,
+//!   `/model`, `/effort`, `/clear`, `/compact`, `/config`, `/status`, `/init`, `/memory`, `/resume`, `/tokens`, `/quit`:
+//!   `builtins.rs`) is answered by nibux, never by a project's command of its name; `/quit` ends. `exec
+//!   --output-format text` shows one task the same way; `json`, one object at the end; `stream-json` (the default)
+//!   the JSON lines; `--view text|json` is kept as an alias of text and stream-json.
+//! - `--continue` (the project's most recent session) or `--resume <journal>`, for `exec` and `chat`: the session goes
+//!   on on that journal with its header's settings (one given again as a flag is refused by name); a `--model` or
+//!   `--effort` given then is a switch recorded per task (design page §14).
 //! - `nibux verify <journal>` replays a recorded session under the same options and runs nothing; a subagent's
 //!   journal replays alone, with the prompt and tools its header records (design page §30).
+//! - Every option but `--trust-project` may come from the settings (design page §36): `~/.nibux/settings.json` <
+//!   `<project>/.nibux/settings.json` < `<project>/.nibux/settings.local.json` < `NIBUX_<KEY>` < the command line;
+//!   a file not of the shape is refused by name; the header records where each value came from.
 //! - A session with subagents gives the model the `agent` tool (brick 12): each call a child run on its own journal.
 //! - Without a human, a call that asks is answered no, and the model is told which option would allow it.
 //! - The home is read from the user database, never from `$HOME`; a `$HOME` that disagrees is refused by name.
@@ -22,18 +32,28 @@
 //!   4 failed, 5 cancelled, 6 stuck (the same call, or the same cycle of 2 or 3 calls, with the same results three times in a row), 64 a refusal before anything started (usage, the level, the home).
 
 mod args;
+mod builtins;
 mod chat;
+mod effort;
+mod headless;
 mod home;
+mod in_clear;
 mod interrupt;
+mod proxied;
+mod recorded;
+mod resume;
 mod session;
+mod settings;
 mod subagents;
 mod tls;
+mod usage;
 
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: nibux exec \"<task>\" --base-url http(s)://host:port/v1 --model <id> [--level read-only|project] \
-[--approve all|default|free] [--calls auto|required] [--plan on|off] [--tools minimal|full] [--view json|text] [--theme dark|light] [--network none|proxy] [--read FOLDER]... [--max-tokens N] [--max-turns N] [--context-tokens N] [--api-key-file F] [--wait-first S] [--wait-between S] [--tls-roots system|bundled] [--ca-file F]... [--trust-project]\n       \
-nibux chat --base-url http(s)://host:port/v1 --model <id> [the options of exec]\n       nibux verify <journal> [--approve all|default|free] [--calls auto|required] [--plan on|off] [--model <id>] [--max-tokens N] [--max-turns N] [--context-tokens N]";
+[--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--tools minimal|full] [--output-format stream-json|json|text] [--theme dark|light] [--network none|proxy] [--read FOLDER]... [--max-tokens N] [--max-turns N] [--context-tokens N] [--compact-at P] [--api-key-file F] [--wait-first S] [--wait-between S] [--temperature T] [--top-p P] [--effort off|low|medium|high|server] [--effort-param reasoning_effort|chat_template_kwargs|none] [--tls-roots system|bundled] [--ca-file F]... [--trust-project] [--continue | --resume <journal>]\n       \
+nibux chat --base-url http(s)://host:port/v1 --model <id> [the options of exec]\n       nibux verify <journal> [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--model <id>] [--max-tokens N] [--max-turns N] [--context-tokens N]\n       \
+every option but --trust-project, --continue and --resume may also be set in ~/.nibux/settings.json, <project>/.nibux/settings.json, <project>/.nibux/settings.local.json or NIBUX_<KEY>";
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -48,22 +68,37 @@ fn main() -> ExitCode {
         println!("nibux {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    let options = match args::parse(&argv) {
+    let below = match layers() {
+        Ok(below) => below,
+        Err(refusal) => return not_started(&refusal),
+    };
+    let options = match args::parse_over(&argv, below) {
         Ok(options) => options,
         Err(refusal) => return refused(&refusal),
     };
     let done = match options.command {
-        args::Command::Exec => session::exec(&options),
-        args::Command::Chat => chat::chat(&options),
+        args::Command::Exec => resume::resumed(&options).and_then(|options| headless::exec(&options)),
+        args::Command::Chat => resume::resumed(&options).and_then(|options| chat::chat(&options)),
         args::Command::Verify => session::verify(&options),
     };
     match done {
         Ok(code) => ExitCode::from(code),
-        Err(refusal) => {                   // the session refused to start (trust, sandbox, a file): not a usage error
-            eprintln!("nibux: {refusal}");
-            ExitCode::from(64)
-        }
+        Err(refusal) => not_started(&refusal),
     }
+}
+
+/// The settings under the command line (design page §36): the person's file, the project's two, the variables.
+fn layers() -> Result<Vec<settings::Given>, String> {
+    let home = home::from_user_database()?;
+    let project = std::env::current_dir().and_then(|d| d.canonicalize()).map_err(|e| format!("the project directory: {e}"))?;
+    let env: Vec<(String, String)> = std::env::vars().collect();
+    settings::below_flags(&home, &project, &env)
+}
+
+/// The session refused to start (the home, a settings file, trust, sandbox): said by name, not a usage error.
+fn not_started(why: &str) -> ExitCode {
+    eprintln!("nibux: {why}");
+    ExitCode::from(64)
 }
 
 /// A command line that is not one: said on standard error, with the usage.

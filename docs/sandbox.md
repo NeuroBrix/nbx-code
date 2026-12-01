@@ -13,11 +13,13 @@ so by name and runs nothing.
 
 At both levels:
 - **Your secrets are unreadable:** `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.config/gh`, `~/.config/gcloud`,
-  `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, the keychains, and the project's secret files (`.env*`, `*.pem`,
-  `id_*`).
+  `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, the keychains, NBX Code's own `~/.nibux/settings.json`,
+  `mcp.json`, `hooks.json` and `trusted.json` (they may hold a key, a proxy's credentials or a token), and the
+  project's secret files (`.env*`, `*.pem`, `id_*`).
 - **Your personal folders** (Documents, Downloads, Desktop, Pictures and the like) are not readable unless you open
   one with `--read FOLDER`. A project that lives inside one stays readable.
-- **Environment variables** whose names say they hold a secret are removed from every command's environment.
+- **Environment variables** whose names say they hold a secret are removed from every command's environment, and so
+  are NBX Code's own settings variables (`NIBUX_PROXY`, `NIBUX_MODEL`…); their values are kept out of the journal.
 - **The network is closed** unless you open it (below).
 
 A secret file, at the project level:
@@ -91,6 +93,22 @@ With `pypi.org` listed, the same command:
 Every connection is shown with its result and kept in the journal. Any other host is refused, with the file that
 would allow it. (A project's `network.json` widens what may be reached, so it is asked about first: see
 [trust.md](trust.md).)
+
+## Two proxies
+
+Two different proxies can be at work in a session, and they do not meet:
+- **The commands' proxy** (`--network proxy`, above): one NBX Code runs for the session, the only way out of the
+  sandbox for the commands the model runs, the hooks and the stdio MCP servers, with your allow-list. Inside the
+  sandbox, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (and lower case) name it and `NO_PROXY` is emptied, whatever your
+  own variables say. It connects to the allowed hosts directly: it does not go through your own proxy. Your own
+  proxy variables never reach a command, at any level (they may carry credentials).
+- **The proxy of NBX Code's own connections** (your `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`, or the setting
+  `proxy`): the way NBX Code itself reaches the model's server and the HTTP MCP servers
+  ([exec-and-chat.md](exec-and-chat.md#behind-a-proxy)). No command goes through it. An HTTP MCP server's host still
+  obeys the network level and its allow-list when it is reached through it.
+
+So behind a company proxy, the model's server and HTTP MCP servers are reached through it; the commands reach only
+the hosts the session's own proxy can reach directly.
 
 ## On each system
 

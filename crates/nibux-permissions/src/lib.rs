@@ -4,7 +4,8 @@
 //! - `decide(effect, mode)` -> `Decision`: allow / ask / deny, with the rule that said so in words. The asking itself
 //!   — and what a session without a human does with "ask" — is the front door's (brick 8).
 //! - Modes: validate all (every call asks), default (a call that only reads is allowed; one that writes or runs a
-//!   process asks), free (every call is allowed — within the sandbox level, which no mode widens).
+//!   process asks), edits (lot L14: reading and the file tools' writes are allowed; a call that runs a process asks —
+//!   acceptEdits / auto_edit elsewhere), free (every call is allowed — within the sandbox level, which no mode widens).
 //! - `level_for(name)` -> the sandbox level a session may run at, or the refusal by name. This build grants the two
 //!   confined levels. The design's third level (allowed to act on the machine, design page sections 9 and 10) is
 //!   refused by name: the code that would grant it is not in this build.
@@ -36,16 +37,19 @@ pub enum Effect {
 pub enum Mode {
     ValidateAll,
     Default,
+    /// A file write is allowed; whatever runs a process asks.
+    Edits,
     Free,
 }
 
-const MODE_NAMES: &str = "all, default, free";
+const MODE_NAMES: &str = "all, default, edits, free";
 
 impl Mode {
     pub fn name(self) -> &'static str {
         match self {
             Mode::ValidateAll => "all",
             Mode::Default => "default",
+            Mode::Edits => "edits",
             Mode::Free => "free",
         }
     }
@@ -54,6 +58,7 @@ impl Mode {
         match name {
             "all" => Ok(Mode::ValidateAll),
             "default" => Ok(Mode::Default),
+            "edits" => Ok(Mode::Edits),
             "free" => Ok(Mode::Free),
             other => Err(format!("no approval mode {other:?}; the modes are: {MODE_NAMES}")),
         }
@@ -81,6 +86,9 @@ pub fn decide(effect: Effect, mode: Mode) -> Decision {
         (Mode::Default, Effect::ReadsOnly) => (Verdict::Allow, "a call that only reads is allowed"),
         (Mode::Default, Effect::Writes) => (Verdict::Ask, "a call that writes asks"),
         (Mode::Default, Effect::RunsProcess) => (Verdict::Ask, "a call that runs a process asks"),
+        (Mode::Edits, Effect::ReadsOnly) => (Verdict::Allow, "a call that only reads is allowed"),
+        (Mode::Edits, Effect::Writes) => (Verdict::Allow, "a call that writes a file is allowed"),
+        (Mode::Edits, Effect::RunsProcess) => (Verdict::Ask, "a call that runs a process asks"),
         (Mode::Free, _) => (Verdict::Allow, "every call is allowed, within the sandbox level"),
     };
     Decision { verdict, rule: format!("mode {}: {why}", mode.name()) }

@@ -1,0 +1,76 @@
+//! A switch of model or effort within a session (lot L14, design page §36): `/model`, `/effort`, or a flag given
+//! when a session is continued. The header is never rewritten: each task's `user` event records what it ran with
+//! (`invoked`, as a command's `model:` already is), so `verify` replays each task with its own model and effort.
+use nibux_api::Thinking;
+use serde_json::{json, Value};
+
+/// The model and the thinking a task runs with.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Current {
+    pub(crate) model: String,
+    pub(crate) thinking: Option<Thinking>,
+}
+
+impl Current {
+    /// The effort as a header or an event names it (`server`: nothing asked).
+    pub(crate) fn effort_name(&self) -> &'static str {
+        self.thinking.map_or("server", |t| t.effort.name())
+    }
+}
+
+/// A task's `invoked` with the switch in force: unchanged when nothing is switched; else the model the task runs with
+/// and, when the effort differs from the header's, the effort and its way (`effort_param`).
+pub(crate) fn invoked(invoked: Value, recorded: &Current, current: &Current) -> Value {
+    if recorded == current {
+        return invoked;
+    }
+    let mut invoked = if invoked.is_null() { json!({"rules": [], "model": current.model}) } else { invoked };
+    if recorded.thinking != current.thinking {
+        record_effort(&mut invoked, current);
+    }
+    invoked
+}
+
+/// The effort of `current` written as a header writes it.
+fn record_effort(into: &mut Value, current: &Current) {
+    into["effort"] = json!(current.effort_name());
+    match current.thinking {
+        Some(thinking) => into["effort_param"] = json!(thinking.param.name()),
+        None => if let Some(object) = into.as_object_mut() {
+            object.remove("effort_param");
+        },
+    }
+}
+
+/// The header with the model and effort in force: what a subagent's child records (design page §30), so its own
+/// journal replays alone with what it ran with, and what the journal `/clear` starts records.
+pub(crate) fn in_force(header: &Value, recorded: &Current, current: &Current) -> Value {
+    let mut header = header.clone();
+    if recorded != current {
+        header["model"] = json!(current.model);
+        record_effort(&mut header, current);
+    }
+    header
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nibux_api::{Effort, EffortParam};
+
+    fn current(model: &str, thinking: Option<Thinking>) -> Current {
+        Current { model: model.to_string(), thinking }
+    }
+
+    #[test]
+    fn a_switch_is_recorded_in_the_tasks_event_and_nothing_when_nothing_is_switched() {
+        let header = current("m", None);
+        assert_eq!(invoked(Value::Null, &header, &header), Value::Null, "an old session's task is recorded as before");
+        assert_eq!(invoked(Value::Null, &header, &current("big", None)), json!({"rules": [], "model": "big"}));
+        let low = Some(Thinking { effort: Effort::Low, param: EffortParam::ReasoningEffort });
+        assert_eq!(invoked(Value::Null, &header, &current("m", low)),
+                   json!({"rules": [], "model": "m", "effort": "low", "effort_param": "reasoning_effort"}));
+        let command = json!({"name": "review", "rules": [], "model": "c"});
+        assert_eq!(invoked(command, &current("m", low), &header)["effort"], "server", "back to the server's own: said");
+    }
+}

@@ -441,3 +441,17 @@ fn a_long_lived_program_cannot_write_git_or_nibux_missing_at_its_start() {
     assert!(kept.project.join(".git/HEAD").exists(), "a .git there before is untouched");
     assert!(empty.project.join(".git").is_dir(), "an empty .git there before is not nibux's: never removed");
 }
+
+/// The person's own proxy settings (credentials included) never reach a command: with the network isolated there is
+/// nothing to reach, and with `--network proxy` only nibux's local proxy is given (found in L14: they were passed on).
+#[test]
+fn the_persons_proxy_variables_never_reach_a_command() {
+    let w = world("proxyvars");
+    let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string()),
+                   ("HTTPS_PROXY".to_string(), "http://alice:s3cret@proxy.example:3128".to_string()),
+                   ("http_proxy".to_string(), "http://alice:s3cret@proxy.example:3128".to_string()),
+                   ("NO_PROXY".to_string(), "internal.example".to_string())];
+    let out = run("env", &policy(&w, Level::ReadOnly, Network::Isolated), &env, Duration::from_secs(20)).unwrap();
+    assert!(!out.output.contains("s3cret") && !out.output.contains("proxy.example") && !out.output.contains("internal.example"),
+            "{}", out.output);
+}

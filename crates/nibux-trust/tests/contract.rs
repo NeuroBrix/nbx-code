@@ -117,6 +117,7 @@ fn only_the_persons_own_names_are_left_out() {
     put(&p.join(".nibux/nibux.local.md"), "mine");
     put(&p.join(".nibux/sessions/s1.jsonl"), "{}");
     put(&p.join(".nibux/.gitignore"), "sessions/\n");
+    put(&p.join(".nibux/history"), "a line the person typed\n");
     let inv = Inventory::of(&p).unwrap();
     let paths: Vec<&str> = inv.files.iter().map(|(_, path)| path.as_str()).collect();
     assert_eq!(paths, ["agents/x.local.md", "commands/x.local.md", "rules/nibux.local.md", "rules/x.local.md"]);

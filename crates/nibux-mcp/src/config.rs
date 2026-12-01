@@ -75,6 +75,22 @@ impl Config {
         self.then(entries)
     }
 
+    /// A project's servers (its `.nibux/mcp.json`, design page §26). Trusted (§29), as `then`: a server of a name
+    /// already here (the person's) replaces it, and the replacement is kept to be said at start. Not trusted, none is
+    /// used: each is named as ignored, the person's own of the same name kept.
+    pub fn then_project(mut self, entries: Vec<Entry>, trusted: bool) -> Config {
+        if trusted {
+            return self.then(entries);
+        }
+        for entry in entries {
+            let kept = self.servers.iter().find(|e| e.name == entry.name)
+                .map_or(String::new(), |e| format!("; yours of {} is kept", e.source));
+            let why = format!("mcp server {} of {} ignored: this project is not trusted{kept}", entry.name, entry.source);
+            self.refused.push((entry.name, why));
+        }
+        self
+    }
+
     /// These servers, then a plugin's (design page §28), each named `<plugin>-<server>`. A composed name already
     /// taken (by a server of an `mcp.json` or of another plugin: `a` + `b-c` and `a-b` + `c` are both `a-b-c`) is
     /// refused by name, the earlier kept: never an override, or the person's rules on `mcp__a-b-c__*` would apply to

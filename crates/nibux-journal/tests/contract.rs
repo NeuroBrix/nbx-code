@@ -35,7 +35,8 @@ fn what_is_appended_is_read_back_in_order_with_its_sequence() {
 fn the_directory_is_ignored_by_git_from_its_creation() {
     let dir = project("gitignore");
     three(&dir);
-    assert_eq!(fs::read_to_string(dir.join(".nibux/.gitignore")).unwrap(), "sessions/\n*.local.*\n", "the sessions and the local files: a team shares the rest (design page §25)");
+    assert_eq!(fs::read_to_string(dir.join(".nibux/.gitignore")).unwrap(), "sessions/\n*.local.*\nhistory\n",
+               "the sessions, the local files and the chat's history: a team shares the rest (design pages §25, §19)");
 }
 
 #[test]
@@ -75,6 +76,20 @@ fn a_torn_last_line_is_refused_by_name_and_repaired_by_name() {
     assert_eq!(events[3].kind, Kind::Repair);
     assert_eq!(events[3].data["truncated_after_seq"], 2);
     assert_eq!(&fs::read(&path).unwrap()[..whole.len()], &whole[..], "the whole events are untouched");
+}
+
+/// The message names what really works: no `nibux resume --repair` exists (review finding: a command that is not there).
+#[test]
+fn a_torn_journal_says_how_to_continue_with_what_exists() {
+    let dir = project("tornsaid");
+    let path = three(&dir);
+    let whole = fs::read(&path).unwrap().len();
+    fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(b"{\"seq\":3,\"t_").unwrap();
+    let said = Journal::read(&path).unwrap_err().to_string();
+    assert!(!said.contains("--repair") && !said.contains("nibux resume"), "no command that does not exist: {said}");
+    assert!(said.contains("last line is torn") && said.contains("last whole event is 2"), "{said}");
+    assert!(said.contains(&format!("head -c {whole} ")), "the copy without the torn line, by its bytes: {said}");
+    assert!(said.contains("--resume") && said.contains("new session"), "the two ways on: {said}");
 }
 
 #[test]

@@ -103,3 +103,33 @@ fn a_projects_server_never_takes_the_name_of_a_persons_plugin_server() {
             && refused[0].1.contains("yours"), "the project's server refused, naming both: {refused:?}");
     assert!(refused[1].0 == "gh-api" && refused[1].1.contains(".nibux/plugins/gh"), "{refused:?}");
 }
+
+/// Ruling on the L14 hand-in: a project's server of the name of one of the person's replaces it (as most tools do) only
+/// once the project is trusted, and the start says which file it comes from. Not trusted, the person's is kept and every
+/// server of the project is named as ignored.
+#[test]
+fn a_projects_server_replaces_the_persons_of_the_same_name_only_once_the_project_is_trusted() {
+    let entry = |name: &str, command: &str, source: &str|
+        Config::parse(&format!(r#"{{"mcpServers": {{"{name}": {{"command": "{command}"}}}}}}"#), source).unwrap();
+    let persons = || Config::none().then_persons(entry("gh", "persons-gh", "~/.nibux/mcp.json"));
+    let project = || [entry("gh", "project-gh", ".nibux/mcp.json"), entry("lint", "lint", ".nibux/mcp.json")].concat();
+
+    let trusted = persons().then_project(project(), true);
+    let names: Vec<(&str, &str)> = trusted.servers.iter().map(|e| (e.name.as_str(), e.source.as_str())).collect();
+    assert_eq!(names, [("gh", ".nibux/mcp.json"), ("lint", ".nibux/mcp.json")]);
+    assert_eq!(trusted.overridden, [Override { name: "gh".to_string(), by: ".nibux/mcp.json".to_string(),
+                                               over: "~/.nibux/mcp.json".to_string() }]);
+    assert!(trusted.refused.is_empty(), "{:?}", trusted.refused);
+
+    let untrusted = persons().then_project(project(), false);
+    let names: Vec<(&str, &str)> = untrusted.servers.iter().map(|e| (e.name.as_str(), e.source.as_str())).collect();
+    assert_eq!(names, [("gh", "~/.nibux/mcp.json")], "the person's server kept, none of the project's");
+    assert!(matches!(&untrusted.servers[0].spec, Spec::Stdio { command, .. } if command == "persons-gh"));
+    assert!(untrusted.overridden.is_empty(), "{:?}", untrusted.overridden);
+    let ignored: Vec<&str> = untrusted.refused.iter().map(|(server, _)| server.as_str()).collect();
+    assert_eq!(ignored, ["gh", "lint"]);
+    let (gh, lint) = (&untrusted.refused[0].1, &untrusted.refused[1].1);
+    assert!(gh.contains("ignored") && gh.contains("not trusted") && gh.contains(".nibux/mcp.json") && gh.contains("~/.nibux/mcp.json"),
+            "names the project's file and the person's kept: {gh}");
+    assert!(lint.contains("ignored") && lint.contains("not trusted"), "{lint}");
+}

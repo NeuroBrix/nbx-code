@@ -96,7 +96,8 @@ What the options mean:
 - `--calls required`: every turn must be a tool call. `neurobrix serve` enforces this with a grammar, so each call
   is well formed: that is the `grammar ✓` at the end of each turn. The model ends the task with a call too (turn 4
   here), and its last words are printed after it.
-- `--view text`: the readable view. Without it, `exec` writes one JSON object per line, for scripts.
+- `--view text` (or `--output-format text`): the readable view. Without it, `exec` writes one JSON object per line,
+  for scripts; `--output-format json` writes one object at the end.
 
 Without `--calls required`, this particular model sometimes writes its tool call as plain text instead of making it.
 NBX Code then shows the text, and nothing runs. If you see a JSON block where you expected a call, add

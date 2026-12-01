@@ -1,6 +1,6 @@
 //! What the next request contains, decided from the journal's events alone.
 use nibux_context::{events, next_request, plan_tool, read_plan, standing_repeat, ContextError, Next, PlanShown, RepeatBy, RepeatRule, Repeat, RequestParts,
-                    Setup};
+                    Sampling, Setup};
 use nibux_journal::{Event, Kind};
 use serde_json::{json, Value};
 
@@ -10,7 +10,7 @@ fn ev(seq: u64, kind: Kind, data: Value) -> Event {
 
 fn setup() -> Setup {
     Setup { instructions: "You are a coding agent.".to_string(), memory: None, tools: vec![json!({"type": "function", "function": {"name": "shell"}})],
-            budget_tokens: 4096, reply_tokens: 256, keeps_plan: true, plan_shown: PlanShown::InSystem, repeat: RepeatRule::NEW }
+            budget_tokens: 4096, reply_tokens: 256, keeps_plan: true, plan_shown: PlanShown::InSystem, repeat: RepeatRule::NEW, sampling: Sampling::REPRODUCIBLE, compact_at: None }
 }
 
 /// The task's next request (the test fails when the context asks for a compaction instead).
@@ -360,6 +360,47 @@ fn a_rule_of_cycles_of_one_does_not_catch_a_cycle_of_two() {
     assert!(standings(&calls, old).iter().all(|s| *s == Repeat::No));
     assert!(!asked(&round(&calls), &Setup { repeat: old, ..setup() }).messages.iter().any(|m| m.to_string().contains("[These last calls")));
     assert_eq!(standings(&[READ, READ], old)[1], Repeat::Told, "the same call in a row is caught as before");
+}
+
+/// Lot L14: `compact_at` (a share of the window) compacts before the overflow; the summary's room is still the whole
+/// window's; a compacted start already above the share is not compacted again in vain: the overflow rule then holds.
+#[test]
+fn compact_at_a_share_of_the_window_compacts_earlier_and_never_again_in_vain() {
+    let mut s = setup();
+    s.budget_tokens = 1000;                      // the last answer counted 150 + 4; one answer: 256; 410 in all
+    s.compact_at = Some(50);
+    assert!(matches!(next_request(&session(), &s).unwrap(), Next::Ask(_)), "410 is within 50% of 1000");
+    s.compact_at = Some(40);
+    match next_request(&session(), &s).unwrap() {
+        Next::Compact { summary_tokens, .. } => assert_eq!(summary_tokens, 1000 - 120 - 256, "the summary's room is the window's"),
+        other => panic!("410 is over 40% of 1000: {other:?}"),
+    }
+    let mut events = compacted();
+    events.push(ev(9, Kind::Response, events::response("", &[("call_2", "shell", "{}")], Some((90, 8)))));
+    events.push(ev(10, Kind::ToolResult, events::tool_result("call_2", &"y".repeat(500), false)));
+    s.compact_at = Some(30);                     // the compacted start (90) and one answer (256) are above 300 already
+    assert!(matches!(next_request(&events, &s).unwrap(), Next::Ask(_)), "compacting again would not bring it under 30%");
+    s.budget_tokens = 800;                       // ... until the window itself overflows: today's rule
+    assert!(matches!(next_request(&events, &s).unwrap(), Next::Compact { .. }));
+}
+
+#[test]
+fn a_compaction_asked_now_is_the_same_request_saying_it_was_asked_and_nothing_to_compact_is_refused() {
+    match nibux_context::compaction_now(&session(), &setup()).unwrap() {
+        Next::Compact { request, covers, summary_tokens } => {
+            let last = request.messages.last().unwrap()["content"].as_str().unwrap().to_string();
+            assert!(last.starts_with("The person asked to compact the conversation now. Write the summary"), "{last}");
+            assert_eq!((covers, summary_tokens, request.tools.len()), (6, 4096 - 120 - 256, 0));
+        }
+        other => panic!("{other:?}"),
+    }
+    let fresh = &session()[..2];
+    assert_eq!(nibux_context::compaction_now(fresh, &setup()), Err(ContextError::NothingToCompact));
+    assert!(ContextError::NothingToCompact.to_string().starts_with("nothing to compact"));
+    let mut again = compacted();
+    let last = again.last().unwrap().seq;
+    again.push(ev(last + 1, Kind::User, events::user("Next.")));
+    assert_eq!(nibux_context::compaction_now(&again, &setup()), Err(ContextError::NothingToCompact), "nothing answered since the last");
 }
 
 /// Review finding C1: the rule's longest cycle comes from a journal's header on replay; however large it is, the rule looks

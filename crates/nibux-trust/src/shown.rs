@@ -43,6 +43,7 @@ fn power(kind: &str) -> Option<&'static str> {
         "mcp.json" => Some("MCP servers run programs (in the sandbox)"),
         "rules.json" => Some("widens what is allowed without asking"),
         "network.json" => Some("widens which hosts may be reached"),
+        "settings.json" | "settings.local.json" => Some("may change the server, the model, the proxy, and widen the approval mode"),
         "plugins" => Some("may bring commands, hooks and MCP servers, which can do the same"),
         _ => None,
     }

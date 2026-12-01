@@ -5,9 +5,10 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 /// `--tls-roots` (the system's store unless `bundled`); `--ca-file` (each one given), then `SSL_CERT_FILE` when it
-/// is set: both ADD anchors, neither removes one.
-pub(crate) fn tls_for(options: &Options) -> Tls {
-    Tls::new(from_env(options))
+/// is set: both ADD anchors, neither removes one. The proxies of nibux's own connections ride with it
+/// (`proxied.rs`); a proxy variable that is not one is refused by name.
+pub(crate) fn tls_for(options: &Options) -> Result<Tls, String> {
+    Ok(Tls::new(from_env(options)).with_proxies(crate::proxied::proxies(options)?))
 }
 
 /// What the session's header keeps: the roots and the files added.

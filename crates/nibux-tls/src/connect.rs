@@ -1,5 +1,6 @@
-//! One connection: TCP within the wait, then for `https://` the TLS handshake, finished before it is given.
-use crate::{refused, Address, Scheme, Tls, TlsError};
+//! One connection: TCP within the wait (to the server, or to its proxy and a tunnel through it), then for `https://`
+//! the TLS handshake, finished before it is given.
+use crate::{refused, tunnel, Address, Scheme, Tls, TlsError};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConnection, StreamOwned};
 use std::io::{Read, Write};
@@ -60,10 +61,18 @@ impl Write for Connection {
     }
 }
 
-/// Reach `address` within `wait` (the TCP connection, then the handshake, each bounded by it). The socket's read
-/// and write timeouts are left at `wait`: the caller sets its own.
+/// Reach `address` within `wait` (the TCP connection, then the handshake, each bounded by it): directly, or through
+/// the proxy `tls` names for it (a CONNECT tunnel, then TLS inside it for `https://`). The socket's read and write
+/// timeouts are left at `wait`: the caller sets its own.
 pub fn connect(address: &Address, wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
-    connect_any(address, &resolve(address)?, wait, tls)
+    match tls.proxy_for(address) {
+        Some(proxy) => {
+            let mut socket = tcp_any(&proxy.address(), &resolve(&proxy.address())?, wait)?;
+            tunnel::open(&mut socket, proxy, address)?;
+            over(socket, address, tls)
+        }
+        None => connect_any(address, &resolve(address)?, wait, tls),
+    }
 }
 
 /// Every address `address`'s host resolves to, in the system's order: what a caller judges before `connect_any`.
@@ -76,32 +85,44 @@ pub fn resolve(address: &Address) -> Result<Vec<SocketAddr>, TlsError> {
     Ok(all)
 }
 
-/// `connect` to addresses already resolved (and judged), tried in order as curl does: a name's first address may refuse
-/// (`localhost` is `::1` first on many systems while a server listens on `127.0.0.1`). The first that accepts the TCP
-/// connection is the one reached; its handshake is final (a certificate refused is about the host, not the address).
-/// Every address refused: the last refusal, by the host's name.
+/// `connect` DIRECTLY (never through a proxy) to addresses already resolved (and judged), tried in order as curl does:
+/// a name's first address may refuse (`localhost` is `::1` first on many systems while a server listens on
+/// `127.0.0.1`). The first that accepts the TCP connection is the one reached; its handshake is final (a certificate
+/// refused is about the host, not the address).
 pub fn connect_any(address: &Address, ats: &[SocketAddr], wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
+    over(tcp_any(address, ats, wait)?, address, tls)
+}
+
+/// `connect` directly to the one address `at`: the one judged is the one reached. The certificate is still checked
+/// against `address`'s host.
+pub fn connect_at(address: &Address, at: SocketAddr, wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
+    connect_any(address, &[at], wait, tls)
+}
+
+/// The TCP connection to the first of `ats` that accepts (`address` names them in a refusal); every one refused:
+/// the last refusal.
+fn tcp_any(address: &Address, ats: &[SocketAddr], wait: Duration) -> Result<TcpStream, TlsError> {
     let mut last = TlsError::Connect(format!("{} resolves to no address", address.host));
     for at in ats {
-        match TcpStream::connect_timeout(at, wait) {
-            Ok(socket) => return over(socket, address, wait, tls),
-            Err(e) => last = TlsError::Connect(format!("{}: {e}", address.authority())),
+        match tcp(address, *at, wait) {
+            Ok(socket) => return Ok(socket),
+            Err(e) => last = e,
         }
     }
     Err(last)
 }
 
-/// `connect` to the one address `at`: the one judged is the one reached. The certificate is still checked against
-/// `address`'s host.
-pub fn connect_at(address: &Address, at: SocketAddr, wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
-    connect_any(address, &[at], wait, tls)
-}
-
-/// The connection over a TCP socket just opened: plain, or after the handshake.
-fn over(socket: TcpStream, address: &Address, wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
+/// The TCP connection to `at` (`address` names it in a refusal), its timeouts at `wait`.
+fn tcp(address: &Address, at: SocketAddr, wait: Duration) -> Result<TcpStream, TlsError> {
+    let socket = TcpStream::connect_timeout(&at, wait).map_err(|e| TlsError::Connect(format!("{}: {e}", address.authority())))?;
     let _ = socket.set_nodelay(true);
     let _ = socket.set_read_timeout(Some(wait));
     let _ = socket.set_write_timeout(Some(wait));
+    Ok(socket)
+}
+
+/// The connection over a TCP socket just opened (directly, or a tunnel through a proxy): plain, or after the handshake.
+fn over(socket: TcpStream, address: &Address, tls: &Tls) -> Result<Connection, TlsError> {
     let handle = socket.try_clone().map_err(|e| TlsError::Connect(format!("{}: {e}", address.authority())))?;
     let inner = match address.scheme {
         Scheme::Http => Inner::Plain(socket),

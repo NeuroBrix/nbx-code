@@ -3,7 +3,7 @@
 //! CONTRACT (brick 18 of NBX Code; it READS the project's `.nibux/` and the person's decisions, and WRITES a decision
 //! the person took — it decides nothing else; std, serde_json).
 //! - `Inventory::of(project)`: every file under `<project>/.nibux/` but nibux's own and the person's own (`sessions/`,
-//!   `.gitignore`, `nibux.local.md`, at its top: `PERSONS_OWN`, nothing else), as (kind, relative path); its
+//!   `.gitignore`, `nibux.local.md`, the chat's `history`, at its top: `PERSONS_OWN`, nothing else), as (kind, relative path); its
 //!   `fingerprint`: SHA-256 over each path and content in sorted order, `sha256:<hex>`. A link is followed as the
 //!   loaders follow it: its target path and what it reaches are fingerprinted (`walk.rs`); one leaving the project
 //!   refuses the inventory by name. `read_inside(project, file)`: the loaders' read of a `.nibux/` file, the same rule.
@@ -14,7 +14,8 @@
 //! - Refuses by name: a `trusted.json` of another shape (nothing is trusted from it), a `.nibux/` it cannot read.
 //! - `shown()` and every refusal print names made safe (`safe`: control characters escaped, one file one line), each
 //!   kind with one plain line of what it can do (commands pre-approve tools, hooks and MCP servers run programs,
-//!   `rules.json` / `network.json` widen what is allowed) (review finding M13-1).
+//!   `rules.json` / `network.json` widen what is allowed, `settings.json` / `settings.local.json` may change the server,
+//!   the model, the proxy and the approval mode) (review finding M13-1; lot L14).
 //! - `sha256(bytes)`: our own (rule 4), checked against the standard's vectors.
 
 mod bounded;
@@ -70,8 +71,9 @@ impl Inventory {
 }
 
 /// The names at the top of `.nibux/` that are nibux's own or the person's own: the journal's sessions, its
-/// `.gitignore`, the person's memory file. Nothing else: a loader takes any other name (review finding B13-1).
-pub const PERSONS_OWN: [&str; 3] = ["sessions", ".gitignore", "nibux.local.md"];
+/// `.gitignore`, the person's memory file, the chat's history (the lines the person typed). Nothing else: a loader
+/// takes any other name (review finding B13-1).
+pub const PERSONS_OWN: [&str; 4] = ["sessions", ".gitignore", "nibux.local.md", "history"];
 
 /// Whether a path relative to `.nibux/` is one of `PERSONS_OWN` or lies under one (never part of what is trusted).
 pub fn persons_own(relative: &str) -> bool {
