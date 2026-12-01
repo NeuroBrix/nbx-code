@@ -1681,3 +1681,57 @@ edges, the history walk and its draft, Enter, Ctrl-D on an empty and a full line
 read back, bounded, a longer file); the drawing. Through the binary on a pseudo-terminal the test holds: typed keys
 (←, Home, Ctrl-E, ↑, Ctrl-W) give the lines the model receives, a `y` answering a question is not in the history,
 Ctrl-D quits with exit 0; a piped chat reads an escape sequence as text and keeps no history.
+
+## 37. The engine's setup, the update check, six systems' packages (2026-12-01)
+
+**Two packages, one version.** `nbx-code` (maturin, the binary alone) now depends on `neurobrix>=0.7.6`, and `nibux`
+(`packaging/meta`) is the command's own name on PyPI: no code, `nbx-code==<version>` exactly. The version stays
+Cargo's alone: `0.1.0-dev0`, which maturin spells `0.1.0.dev0` (PEP 440 reads a `-` before `dev` as its separator);
+`nibux --version` and the User-Agent say it as the wheel does (`nibux_hub::index::version`), and `nibux`'s version
+is read from the nbx-code wheel of the same build (`build_meta.sh` fills `pyproject.toml.in`), never typed. Its
+backend is setuptools alone, pinned by hash: one pure wheel with no dependency (flit_core refuses a package without a
+module; hatchling brings four more packages to pin).
+
+**Six systems.** `release.yml` runs `packaging/ci_build.sh` on Linux x86_64 and aarch64 (inside the manylinux_2_28
+image, started with `docker run` so that no action runs in the container), macOS arm64 and x86_64, Windows x86_64 and
+arm64 (Git Bash; maturin makes a `win_*` wheel of `nibux.exe`); then the pure `nibux` wheel. Each wheel is installed
+in a fresh venv, offline and without the engine (`--no-deps`), and its `nibux --version` compared with the build's.
+The files stay artifacts of the run; PyPI only by hand (`publish=yes`), the GitHub release only on a tag.
+`build-requirements.txt` now lists every artifact of maturin 1.16.0 (the Windows wheels were missing).
+
+**`nibux engine setup`** (`engine.rs`) runs NeuroBrix's own `neurobrix setup` and never does it in its place: the
+engine knows which torch each driver needs. The program is the one next to `nibux` (`current_exe`'s folder: pip
+puts both in the environment's scripts folder), else the first on PATH (absolute entries only); none is refused by
+name with the pip line. It runs OUTSIDE the sandbox (it installs into the person's environment), said in its first
+line; output passed through, exit code passed on.
+
+**The update check** (`update.rs`, `nibux_hub::index`). Chosen: before a command, the record of an earlier check
+(`~/.nibux/update.json`) is read and a newer version said in one line on standard error (not under `exec`'s JSON
+outputs); when the record is a day old, nibux writes the attempt first, then starts ITSELF as `nibux __update-check`,
+detached (standard streams to nothing, never waited on but by a reaping thread). Not a thread of the same process:
+a command that ends in 50 ms (`whoami`) would end the check with it, and waiting for it would slow the command. Not
+a network call before the command: that is the slowness the person must never see. The child takes the person's
+layers and the command line's index, TLS and proxy flags; it resolves `~/.nibux` before asking, so its answer lands
+where it was asked from. One `GET <index>/pypi/nbx-code/json` through `nibux-hub`'s HTTP client (the hub's
+bounds, `nibux-tls`, the person's proxies), `User-Agent: nibux/<version>` and nothing else. Versions compared as PEP
+440 orders them (`Version`: epoch, release, pre, post, dev). Two commands started in the same second may both ask:
+accepted (two requests that day, never more per command).
+The record is written as the hub's login is: the file handling moved from `store.rs` to `nibux_hub::kept` (no link
+followed, a regular file only, a new file renamed over the old), the token file's messages kept.
+
+**Settings.** `update_check` (a new kind, a switch: JSON `true`/`false`, `NIBUX_UPDATE_CHECK=true|false`) and
+`update_index` (default `https://pypi.org`), both in `PERSONS_ONLY`: a project neither turns the person's checks off
+nor sends them to its own server. `nibux update` and `nibux engine setup` read the person's layers only, as the
+hub's commands do.
+
+**Tests** (seen red first: neither command existed, the settings were unknown, `--version` said Cargo's spelling).
+Through the binary with the test's own `~/.nibux`: engine setup with a fake `neurobrix` (sh on Unix, `.cmd` on
+Windows) next to a copy of the binary vs on PATH vs none (refused by name with the pip line), its exit code passed
+on; the check with a fake index on 127.0.0.1: an index that answers after 30 s leaves `whoami` ending at once while
+the request is still made; one request a day, its headers only Host, Accept, Connection and the User-Agent; the
+notice on the next run, on standard error, once; nothing under `json` and `stream-json`, the line under `text`;
+`update_check` false (file) and `NIBUX_UPDATE_CHECK=false` make no request and hide the notice; a project's
+`update_check` or `update_index` refused by name; `nibux update` says both versions and the two pip lines, runs no
+`pip`/`python` (stand-ins on PATH stay unrun) and says an unreachable index (exit 4). The binary's other tests turn
+the check off with the person's own variable (`common::nibux_at_home`), so no test reaches a real host. Unit: PEP
+440 spellings and order, Cargo's spelling mapped, the record's day, `kept`'s whole writes and refused links.

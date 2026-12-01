@@ -22,13 +22,18 @@ Copy `target/release/nibux` somewhere on your `PATH`.
 Or build the pip wheel locally and install it in a virtual environment (this needs
 [maturin](https://www.maturin.rs) 1.16 in a build environment):
 
-    packaging/build_local.sh path/to/maturin      # writes dist/: the binary, the wheel, SHA256SUMS
+    packaging/build_local.sh path/to/maturin      # writes dist/: the binary, the two wheels, SHA256SUMS
     python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-*.whl
     ~/nbx/bin/nibux --version
+    ~/nbx/bin/nibux engine setup                  # NeuroBrix's own setup: the torch build for your driver
 
-The wheel only carries the `nibux` binary; there is no Python code in it.
+The wheel only carries the `nibux` binary; there is no Python code in it. It depends on the engine,
+`neurobrix>=0.7.6`. `nibux engine setup` runs NeuroBrix's `neurobrix setup` outside the sandbox and reports it
+([the engine's setup and updates](docs/engine-and-updates.md)).
 
-*Planned for the first release, not available today:* `pip install nbx-code` (alias `nibux`).
+*Planned for the first release, not available today:* `pip install nbx-code` (alias `nibux`), built for Linux,
+macOS and Windows. Once a day at most nibux checks PyPI for a newer `nbx-code` in the background (one request with
+nothing of you in it; `"update_check": false` turns it off) and `nibux update` checks now.
 
 ## First run
 
@@ -493,7 +498,7 @@ NBX Code never runs a command without a sandbox.
 
 ## Status and known limits
 
-NBX Code is pre-release (version 0.1.0). It is not on PyPI and has no published binaries yet; build it from source.
+NBX Code is pre-release (version 0.1.0.dev0). It is not on PyPI and has no published binaries yet; build it from source.
 
 In progress, on the branch `l14-configs` (not on `main`): general settings files, built-in chat commands, resuming
 and continuing a session, effort and sampling options, more output formats, an edits mode, line editing and history
