@@ -41,7 +41,8 @@ fn code() -> (u16, Value) {
 }
 
 fn granted() -> (u16, Value) {
-    (200, json!({"access_token": TOKEN, "token_type": "Bearer", "expires_in": 2_592_000, "scope": "models:read agent",
+    (200, json!({"access_token": TOKEN, "token_type": "Bearer", "expires_in": 2_592_000, "expires_at": "2026-12-31T15:06:46.357Z",
+                 "scope": "models:read agent",
                  "account": {"id": "acc-7", "display_name": "Ana"}}))
 }
 
@@ -95,8 +96,11 @@ fn a_login_shows_the_code_keeps_the_token_for_the_person_alone_and_never_shows_i
 fn whoami_models_and_logout_use_the_token_and_a_session_never_records_it() {
     if !common::test_home("whoami_models_and_logout_use_the_token_and_a_session_never_records_it") { return; }
     let p = project("using");
-    let who = json!({"account": {"id": "acc-7", "display_name": "Ana"}, "expires_at": "2026-12-31T10:00:00Z", "scope": "models:read agent"});
-    let models = json!([{"slug": "qwen/qwen3-coder-7b", "family": "qwen3", "declared_context": 32768, "tool_dialect": "hermes"}]);
+    let who = json!({"account": {"id": "acc-7", "display_name": "Ana"}, "expires_at": "2026-12-31T10:00:00.000Z", "scope": "models:read agent"});
+    let models = json!({"models": [{"slug": "qwen/qwen3-coder-7b", "family": "llm", "parameters": 7_615_616_512u64,
+                                    "containerBytes": "15231233024", "contextTokens": 32768, "toolDialect": "json", "vision": false,
+                                    "license": "apache-2.0", "nbxVersion": "0.2", "revision": "c03e6d358207e414f1eca0bb1891e29f1db0e242"}],
+                        "total": 1});
     let (url, seen) = hub_with(vec![("/api/auth/whoami", vec![(200, who)]), ("/api/models?agent=1", vec![(200, models)]),
                                     ("/api/auth/device/revoke", vec![(200, json!({"revoked": true}))])]);
     logged_in(&p, &url);
@@ -105,7 +109,8 @@ fn whoami_models_and_logout_use_the_token_and_a_session_never_records_it() {
     assert_eq!(String::from_utf8_lossy(&whoami.stdout).trim(), format!("logged in as Ana on {url}, expires on 2026-12-31"));
     let listed = nibux(&p).arg("models").output().unwrap();
     assert_eq!(listed.status.code(), Some(0), "{}", said(&listed));
-    assert_eq!(String::from_utf8_lossy(&listed.stdout).trim(), "qwen/qwen3-coder-7b  family qwen3, context 32768, tools hermes");
+    assert_eq!(String::from_utf8_lossy(&listed.stdout).trim(),
+               "qwen/qwen3-coder-7b  family llm, parameters 7.6B, size 15.2 GB, context 32768, tools json, vision no, licence apache-2.0");
     let (model, _) = common::model(vec![common::says("Done.")]);
     let session = nibux(&p).args(["exec", "Say done.", "--base-url", &model, "--model", "m"]).output().unwrap();
     assert_eq!(session.status.code(), Some(0), "{}", said(&session));
@@ -178,7 +183,8 @@ fn a_revoke_answered_200_or_204_is_a_logout() {
     if !common::test_home("a_revoke_answered_200_or_204_is_a_logout") { return; }
     for status in [200u16, 204] {
         let p = project(&format!("revoke-{status}"));
-        let (url, _) = hub_with(vec![("/api/auth/device/revoke", vec![(status, json!({}))])]);
+        let body = if status == 200 { json!({"revoked": true}) } else { json!(null) };
+        let (url, _) = hub_with(vec![("/api/auth/device/revoke", vec![(status, body)])]);
         logged_in(&p, &url);
         let out = nibux(&p).arg("logout").output().unwrap();
         assert_eq!(out.status.code(), Some(0), "{status}: {}", said(&out));

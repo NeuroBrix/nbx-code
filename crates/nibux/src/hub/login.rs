@@ -24,7 +24,7 @@ pub(super) fn login(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Resu
         Ok(grant) => grant,
         Err(e) => return Ok(super::failed(&e)),
     };
-    let stored = Stored::of(&options.hub_url, grant, store::now());
+    let stored = Stored::of(&options.hub_url, grant);
     store::write(home, &stored)?;
     println!("logged in as {} on {}, expires on {}", plain(&stored.account.display_name), stored.hub, store::day(stored.expires_at));
     Ok(super::DONE)

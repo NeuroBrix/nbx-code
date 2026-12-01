@@ -74,10 +74,11 @@ pub fn code(interval: u64) -> Value {
 }
 
 pub fn granted() -> Value {
-    serde_json::json!({"access_token": TOKEN, "token_type": "Bearer", "expires_in": 2_592_000, "scope": "models:read agent",
+    serde_json::json!({"access_token": TOKEN, "token_type": "Bearer", "expires_in": 2_592_000, "expires_at": "2026-12-31T15:06:46.357Z",
+                       "scope": "models:read agent",
                        "account": {"id": "acc-7", "display_name": "Ana"}})
 }
 
 pub fn error(name: &str) -> (u16, Value) {
-    (400, serde_json::json!({"error": name}))
+    (400, serde_json::json!({"error": name, "message": "As the hub says it."}))
 }

@@ -74,7 +74,7 @@ $ nibux whoami
 logged in as Ana on https://neurobrix.org, expires on 2026-12-31
 
 $ nibux models
-qwen/qwen2.5-coder-7b-instruct  family qwen2.5, parameters 7.6B, size 15.2 GB, context 32768, tools hermes, vision no, licence apache-2.0, version 1.0.0
+Qwen/Qwen2.5-Coder-7B-Instruct  family llm, parameters 7.6B, size 15.2 GB, context 32768, tools json, vision no, licence apache-2.0
 ```
 
 `nibux whoami` asks the hub who the token belongs to and until when. Not logged in, it says so and ends with exit code
@@ -82,8 +82,12 @@ qwen/qwen2.5-coder-7b-instruct  family qwen2.5, parameters 7.6B, size 15.2 GB, c
 
 `nibux models` lists the models the hub lets the coding agent use: models whose container declares tool calls, text
 output and a large enough context. Each line shows what the hub says about the model: its family, size in parameters
-and on disk, declared context, tool-call dialect, whether it reads images, its licence, and its container's version. A
-field the hub does not give is left out.
+and on disk, the context the engine serves, the tool-call dialect, whether it reads images, and its licence. A field
+the hub leaves empty (parameters, licence) is left out.
+
+NBX Code reads the hub's answers exactly as the hub publishes them (field names, types, times in RFC 3339 UTC). An
+answer of another shape is refused by name ("… the hub gave has no …", "… a field nibux does not know: …"), never
+guessed at: update NBX Code when the hub's answers change.
 
 ## Logging out
 

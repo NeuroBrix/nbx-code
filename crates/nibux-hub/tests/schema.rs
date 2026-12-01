@@ -132,8 +132,8 @@ fn the_agent_models_are_the_schemas_records_under_models_with_their_total() {
     assert!(!first.fixture && listed.models[1].fixture);
     assert_eq!(models::line(first), "Qwen/Qwen3-30B-A3B-Thinking-2507  family llm, parameters 30.5B, size 61.3 GB, context 262144, \
                                      tools json, vision no, licence apache-2.0");
-    protocol(hub.agent_models(&token).unwrap_err(), "models");
-    protocol(hub.agent_models(&token).unwrap_err(), "contextTokens");
+    protocol(hub.agent_models(&token).unwrap_err(), "not a JSON object");
+    protocol(hub.agent_models(&token).unwrap_err(), "declared_context");
     protocol(hub.agent_models(&token).unwrap_err(), "somethingNew");
     protocol(hub.agent_models(&token).unwrap_err(), "containerBytes");
     protocol(hub.agent_models(&token).unwrap_err(), "total");
@@ -149,5 +149,6 @@ fn an_error_is_said_with_its_code_and_message_and_a_poll_refused_as_invalid_gran
     assert!(said.contains("invalid_client") && said.contains("The client_id is not a known client."), "{said}");
     let mut pauses = 0;
     let stopped = login::wait(&hub, &hub.device_code().unwrap(), &mut |_| { pauses += 1; true }).unwrap_err().to_string();
-    assert!(stopped.contains("invalid_grant") && pauses == 0, "{stopped} after {pauses} pauses");
+    // one wait before the first poll, none after the refusal: the login stopped there
+    assert!(stopped.contains("invalid_grant") && pauses == 1, "{stopped} after {pauses} pauses");
 }

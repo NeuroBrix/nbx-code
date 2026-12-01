@@ -85,7 +85,7 @@ fn whoami(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<u8, Str
     match hub.whoami(&stored.token) {
         Ok(me) => {
             println!("logged in as {} on {}, expires on {}", plain(&me.account.display_name), stored.hub,
-                     store::expiry_day(&me.expires_at, stored.expires_at));
+                     store::day(me.expires_at.seconds));
             Ok(DONE)
         }
         Err(e @ HubError::Unreached { .. }) => {
@@ -101,8 +101,8 @@ fn whoami(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<u8, Str
 fn models(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<u8, String> {
     let Some((hub, stored)) = logged_in(options, home, tls)? else { return Ok(NOT_LOGGED_IN) };
     match hub.agent_models(&stored.token) {
-        Ok(list) if list.is_empty() => println!("{} lists no model for the coding agent", stored.hub),
-        Ok(list) => list.iter().for_each(|record| println!("{}", nibux_hub::models::line(record))),
+        Ok(list) if list.models.is_empty() => println!("{} lists no model for the coding agent", stored.hub),
+        Ok(list) => list.models.iter().for_each(|model| println!("{}", nibux_hub::models::line(model))),
         Err(e) => return Ok(refused_login(home, &e)),
     }
     Ok(DONE)

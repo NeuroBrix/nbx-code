@@ -98,12 +98,12 @@ fn a_code_never_confirmed_runs_out_by_its_own_lifetime_and_a_stop_polls_no_more(
 #[test]
 fn whoami_and_revoke_send_the_token_as_a_bearer() {
     let token = Token::parse(TOKEN).unwrap();
-    let who = json!({"account": {"id": "acc-7", "display_name": "Ana"}, "expires_at": "2026-12-31T10:00:00Z", "scope": "models:read agent"});
+    let who = json!({"account": {"id": "acc-7", "display_name": "Ana"}, "expires_at": "2026-12-31T10:00:00.000Z", "scope": "models:read agent"});
     let (url, seen) = hub(vec![("/api/auth/whoami", vec![(200, who)]), ("/api/auth/device/revoke", vec![(200, json!({"revoked": true}))])]);
     let hub = client(&url);
     let me = hub.whoami(&token).unwrap();
-    assert_eq!((me.account.display_name.as_str(), me.expires_at.as_str(), me.scope.as_str()),
-               ("Ana", Some("2026-12-31T10:00:00Z"), "models:read agent"));
+    assert_eq!((me.account.display_name.as_str(), me.expires_at.text.as_str(), me.scope.as_str()),
+               ("Ana", "2026-12-31T10:00:00.000Z", "models:read agent"));
     hub.revoke(&token).unwrap();
     let asked: Vec<_> = seen.try_iter().collect();
     assert_eq!(asked.iter().map(|s| (s.method.as_str(), s.path.as_str())).collect::<Vec<_>>(),
@@ -128,27 +128,22 @@ fn a_login_the_hub_no_longer_accepts_says_to_log_in_again_by_name() {
 }
 
 #[test]
-fn the_agent_models_are_listed_as_the_hub_gives_them_and_each_said_on_one_line() {
+fn the_agent_models_are_asked_for_with_the_token() {
     let token = Token::parse(TOKEN).unwrap();
-    let qwen = json!({"slug": "qwen/qwen3-coder-7b", "family": "qwen3", "parameter_count": 7_600_000_000u64, "container_size": 15_200_000_000u64,
-                      "declared_context": 32768, "tool_dialect": "hermes", "vision": false, "licence": "apache-2.0",
-                      "container_version": "1.2.0", "something_new": {"kept": true}});
-    let bare = json!({"slug": "org/bare"});
-    let (url, seen) = hub(vec![("/api/models?agent=1", vec![(200, json!([qwen.clone(), bare.clone()])), (200, json!({"models": [bare.clone()]}))])]);
-    let hub = client(&url);
-    assert_eq!(hub.agent_models(&token).unwrap(), [qwen.clone(), bare.clone()], "every field kept, an unknown one too");
-    assert_eq!(hub.agent_models(&token).unwrap(), std::slice::from_ref(&bare), "a list under `models`");
+    let record = json!({"slug": "org/coder", "family": "llm", "parameters": null, "containerBytes": "1000", "contextTokens": 16384,
+                        "toolDialect": "xml", "vision": true, "license": null, "nbxVersion": "0.2",
+                        "revision": "0123456789abcdef0123456789abcdef01234567"});
+    let (url, seen) = hub(vec![("/api/models?agent=1", vec![(200, json!({"models": [record], "total": 1}))])]);
+    let listed = client(&url).agent_models(&token).unwrap();
     let asked = seen.recv().unwrap();
     assert_eq!((asked.method.as_str(), asked.authorization), ("GET", Some(format!("Bearer {TOKEN}"))));
-    assert_eq!(models::line(&qwen), "qwen/qwen3-coder-7b  family qwen3, parameters 7.6B, size 15.2 GB, context 32768, tools hermes, \
-                                     vision no, licence apache-2.0, version 1.2.0");
-    assert_eq!(models::line(&bare), "org/bare");
+    assert_eq!(models::line(&listed.models[0]), "org/coder  family llm, size 0.0 GB, context 16384, tools xml, vision yes");
 }
 
 #[test]
 fn what_the_hub_says_back_is_shown_without_the_token() {
     let token = Token::parse(TOKEN).unwrap();
-    let echo = json!({"error": "server_error", "error_description": format!("bad header Bearer {TOKEN}\u{1b}[2J")});
+    let echo = json!({"error": "server_error", "message": format!("bad header Bearer {TOKEN}\u{1b}[2J")});
     let (url, _) = hub(vec![("/api/auth/whoami", vec![(500, echo)])]);
     let said = client(&url).whoami(&token).unwrap_err().to_string();
     assert!(said.contains("500") && said.contains("server_error") && said.contains("nbxu_…cdef"), "{said}");
