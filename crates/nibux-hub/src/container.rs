@@ -23,8 +23,8 @@ pub struct Container {
     pub url: String,
     /// A plain `.nbx` file name (`plain_file_name`): what nibux names the file, never a path.
     pub file_name: String,
-    /// The file's sha256 in lowercase hexadecimal, when the hub has it.
-    pub sha256: Option<String>,
+    /// The file's sha256 in lowercase hexadecimal, as the hub states it: required, a file is only fetched to be verified.
+    pub sha256: String,
     pub deprecation: Option<Deprecation>,
 }
 
@@ -122,7 +122,8 @@ fn hidden(answer: &Answer) -> HubError {
     error
 }
 
-/// The download's answer: `url`, `fileName`, and `sha256` and `deprecation` when the hub gives them; no other field.
+/// The download's answer: `url`, `fileName`, `sha256` (required: nibux fetches only a file it can verify), and
+/// `deprecation` when the hub gives it; no other field.
 fn container(v: &Value) -> Result<Container, HubError> {
     const WHAT: &str = "the download";
     only(v, WHAT, &["url", "fileName", "sha256", "deprecation"])?;
@@ -132,9 +133,9 @@ fn container(v: &Value) -> Result<Container, HubError> {
                                                ending with .nbx, no folder): nothing is fetched", nibux_trust::safe(&file_name))));
     }
     let sha256 = match v.get("sha256") {
-        None => None,
-        Some(Value::String(hex)) if hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) => Some(hex.to_ascii_lowercase()),
-        Some(_) => return Err(missing(WHAT, "sha256 (64 hexadecimal digits)")),
+        Some(Value::String(hex)) if hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) => hex.to_ascii_lowercase(),
+        _ => return Err(HubError::Protocol("the download the hub gave has no sha256 (64 hexadecimal digits) for the file: nibux \
+                                            fetches only a file it can verify, and nothing is fetched".to_string())),
     };
     let deprecation = match v.get("deprecation") {
         None => None,
@@ -212,7 +213,7 @@ mod tests {
         let full = json!({"url": "https://cdn.example/f?sig=1", "fileName": "coder.nbx", "sha256": sha,
                           "deprecation": {"reason": null, "since": "2026-11-01T00:00:00.000Z"}});
         let c = container(&full).unwrap();
-        assert_eq!((c.sha256.as_deref(), c.deprecation.as_ref().map(|d| d.reason.clone())), (Some(sha.to_ascii_lowercase().as_str()), Some(None)));
+        assert_eq!((c.sha256.as_str(), c.deprecation.as_ref().map(|d| d.reason.clone())), (sha.to_ascii_lowercase().as_str(), Some(None)));
         for (bad, said) in [(json!({"url": "u", "fileName": "coder.nbx", "size": 1}), "a field nibux does not know: size"),
                             (json!({"url": "u", "fileName": "coder.nbx", "sha256": null}), "sha256"),
                             (json!({"url": "u", "fileName": "coder.nbx", "sha256": "abc"}), "sha256"),

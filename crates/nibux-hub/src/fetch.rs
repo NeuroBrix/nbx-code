@@ -1,8 +1,8 @@
 //! A model's file fetched from the link the hub signed, into a folder the caller chose: over https only (each
 //! redirection too), through the person's proxy and TLS settings (`nibux-tls`), with NO token — the link is on another
 //! host than the hub's, and this module is never given one. The file is written as a new file beside its name, its
-//! sha256 computed as it comes (`ring`, rustls's own provider) and checked against the hub's when it gives one, then
-//! renamed to its name; on any failure the new file is removed, and a file already at the name is left as it was.
+//! sha256 computed as it comes (`ring`, rustls's own provider) and always checked against the hub's, then renamed to its
+//! name; on any failure the new file is removed, and a file already at the name is left as it was.
 use crate::http::{self, CONNECT, WAIT};
 use nibux_tls::{Address, Scheme, Tls};
 use ring::digest::{Context, SHA256};
@@ -21,9 +21,9 @@ pub struct Fetched {
     pub sha256: String,
 }
 
-/// `url` fetched into `folder/file_name` (the caller checked `file_name` is a plain name); `sha256` the hub's, checked
-/// when given. `seen` is told the bytes so far and the total when the host declares it.
-pub fn fetch(url: &str, tls: &Tls, folder: &Path, file_name: &str, sha256: Option<&str>, seen: &mut dyn FnMut(u64, Option<u64>))
+/// `url` fetched into `folder/file_name` (the caller checked `file_name` is a plain name); `sha256` the hub's, always
+/// checked. `seen` is told the bytes so far and the total when the host declares it.
+pub fn fetch(url: &str, tls: &Tls, folder: &Path, file_name: &str, sha256: &str, seen: &mut dyn FnMut(u64, Option<u64>))
              -> Result<Fetched, String> {
     let address = https(url, "the hub's link")?;
     let part = folder.join(format!(".{file_name}.{}.part", std::process::id()));
@@ -35,9 +35,9 @@ pub fn fetch(url: &str, tls: &Tls, folder: &Path, file_name: &str, sha256: Optio
         let got = hex(hashed.digest.finish().as_ref());
         file.sync_all().map_err(|e| format!("{} could not be written: {e}", part.display()))?;
         drop(file);
-        if let Some(stated) = sha256.filter(|stated| !stated.eq_ignore_ascii_case(&got)) {
+        if !sha256.eq_ignore_ascii_case(&got) {
             return Err(format!("the file fetched for {file_name} has the sha256 {got}, and the hub states {}: it is not the hub's \
-                                file, and was removed", stated.to_ascii_lowercase()));
+                                file, and was removed", sha256.to_ascii_lowercase()));
         }
         let path = folder.join(file_name);
         std::fs::rename(&part, &path).map_err(|e| format!("{} could not be renamed to {}: {e}", part.display(), path.display()))?;

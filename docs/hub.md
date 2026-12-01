@@ -133,8 +133,9 @@ What happens, step by step:
      always yours (below), never the hub's;
    - written as a new file beside its name, then renamed to it when complete, so an interrupted fetch never leaves a
      half file under the model's name;
-   - its sha256 computed as it comes and compared with the one the hub states (when it states one). A file that
-     differs is removed, and nibux says both sums (exit code 4).
+   - its sha256 computed as it comes and compared with the one the hub states. The hub must state one: an answer
+     without it is refused by name and nothing is fetched. A file that differs is removed, and nibux says both sums
+     (exit code 4).
    A model the hub marks deprecated is said so, with why and since when; it is fetched all the same.
 4. **The engine installs it.** nibux never unpacks a model itself: it runs `neurobrix import <org/name> --container
    <file>`, found as [`nibux engine setup`](engine-and-updates.md) finds `neurobrix` (next to `nibux` first, then on

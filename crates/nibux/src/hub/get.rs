@@ -6,7 +6,7 @@
 //!    asked again ONCE: a second refusal is said, never asked again. Refused: nothing is posted, exit 1.
 //! 3. The file is fetched over https from the host the link names, which is never sent the token (`fetch`), into the
 //!    person's folder or the engine's store (`folder.rs`), under the hub's file name checked to be a plain `.nbx`
-//!    name, its sha256 checked when the hub gives one. A deprecated model is said so.
+//!    name, its sha256 always checked against the hub's (an answer without one is refused, nothing fetched). A deprecated model is said so.
 //! 4. `neurobrix import <org/name> --container <file>` installs it (`engine::run`: outside the sandbox, the exact
 //!    command said first; nibux never installs a model itself), and nibux exits with its code. Without `neurobrix`,
 //!    where the file is and the command to run are said.
@@ -39,7 +39,7 @@ pub(super) fn get(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result
     }
     println!("fetching {} for {slug} into {}", container.file_name, folder.display());
     let mut progress = Progress::new();
-    let fetched = nibux_hub::fetch::fetch(&container.url, &tls, &folder, &container.file_name, container.sha256.as_deref(),
+    let fetched = nibux_hub::fetch::fetch(&container.url, &tls, &folder, &container.file_name, &container.sha256,
                                           &mut |done, total| progress.show(done, total));
     progress.end();
     let fetched = match fetched {
@@ -49,8 +49,7 @@ pub(super) fn get(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result
             return Ok(FAILED);
         }
     };
-    let checked = if container.sha256.is_some() { "verified against the hub's" } else { "the hub states none to check it against" };
-    println!("{slug}: {} ({}), sha256 {} ({checked})", fetched.path.display(), size(fetched.bytes), fetched.sha256);
+    println!("{slug}: {} ({}), sha256 {} (verified against the hub's)", fetched.path.display(), size(fetched.bytes), fetched.sha256);
     Ok(imported(&stored.hub, slug, &fetched.path, accepted_now))
 }
 
