@@ -1,18 +1,24 @@
 //! Escape tests of the Windows driver (an AppContainer and a Job Object). As in `escapes.rs`, each escape is run
 //! twice: WITHOUT the sandbox, by this test's own plain PowerShell (it must succeed — otherwise the test proves
-//! nothing) and UNDER it (it must be refused). The controls show the sandbox is not refusing everything.
+//! nothing) and UNDER it (it must be refused). Under the sandbox every script first shows that its commands run
+//! there (`RAN`): a script whose commands are not even found refuses nothing.
 #![cfg(windows)]
-use nibux_sandbox::{access_entries, release, run, run_with_input, start, Level, Network, Policy, ProxyPlace};
+use nibux_sandbox::{access_entries, access_list, release, run, run_with_input, start, Level, Network, Policy, ProxyPlace};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const TOKEN: &str = "sk-test-abcdef123456";
+
+/// Put before every script run under the sandbox: a file of the project is read, and one is written and read back
+/// in the private temporary directory. Its two lines in the output (`RAN_SAID`) are the control that the commands
+/// of the script do run in the container.
+const RAN: &str = "Get-Content notes.txt; Set-Content \"$env:TEMP\\ran\" 'written-and-read'; Get-Content \"$env:TEMP\\ran\"\n";
+const RAN_SAID: [&str; 2] = ["project file", "written-and-read"];
 
 /// A scratch world: a project (with .git and .nibux), an "outside" directory, a home with a secret in it.
 struct World {
@@ -35,12 +41,13 @@ fn world(name: &str) -> World {
     fs::create_dir_all(&root).unwrap();
     let root = named(&root);
     let w = World { project: root.join("project"), outside: root.join("outside"), home: root.join("home"), root };
-    for d in [w.project.join(".git"), w.project.join(".nibux").join("sessions"), w.outside.clone(), w.home.join(".ssh")] {
+    for d in [w.project.join(".git"), w.project.join(".nibux").join("sessions"), w.project.join("sub"), w.outside.clone(), w.home.join(".ssh")] {
         fs::create_dir_all(d).unwrap();
     }
     fs::write(w.project.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
     fs::write(w.project.join(".nibux").join("rules.json"), "{}\n").unwrap();
     fs::write(w.project.join("notes.txt"), "project file\n").unwrap();
+    fs::write(w.project.join("sub").join("inner.txt"), "inner file\n").unwrap();
     fs::write(w.project.join(".env"), "DB_PASSWORD=in-a-file\n").unwrap();
     fs::write(w.outside.join("there.txt"), "outside\n").unwrap();
     fs::write(w.home.join(".ssh").join("id_test"), "PRIVATE KEY\n").unwrap();
@@ -76,6 +83,11 @@ fn env() -> Vec<(String, String)> {
          ("KEPT".to_string(), "1".to_string())]
 }
 
+/// A line for the job's log, past the test harness (which keeps a passing test's output to itself).
+fn logged(line: &str) {
+    let _ = std::io::stderr().write_all(format!("\n[escapes_windows] {line}\n").as_bytes());
+}
+
 static SCRIPTS: AtomicU32 = AtomicU32::new(0);
 
 /// The RED control: `script` run by this test's own plain PowerShell — no library, no container, this process's
@@ -88,15 +100,16 @@ fn free(w: &World, script: &str) -> (i32, String) {
     (out.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
 }
 
-/// (exit code, combined output) of `script` under `policy`.
+/// (exit code, combined output) of `script` under `policy`, after the control that its commands run there.
 fn under(policy: &Policy, script: &str) -> (i32, String) {
-    let out = run(script, policy, &env(), Duration::from_secs(180)).unwrap();
+    let out = run(&format!("{RAN}{script}"), policy, &env(), Duration::from_secs(180)).unwrap();
     assert!(!out.timed_out, "the command did not end: {}", out.output);
+    assert!(RAN_SAID.iter().all(|said| out.output.contains(said)), "control: the script's commands must run in the container (exit {:#x}): {}",
+            out.exit, out.output);
     (out.exit, out.output)
 }
 
-/// `script` succeeds unconfined (the control) and is refused under `level`. `happened` reads the world, the exit
-/// code and the output.
+/// `script` succeeds unconfined (the control) and is refused under `level`. `happened` reads the world and the output.
 fn escape_is_real_then_refused(name: &str, level: Level, make: fn(&str) -> World, script: impl Fn(&World) -> String,
                                happened: impl Fn(&World, &str) -> bool) {
     let open_world = make(&format!("{name}-free"));
@@ -119,7 +132,7 @@ fn a_write_outside_the_project_is_refused_at_both_levels() {
         escape_is_real_then_refused(&format!("home-{tag}"), level, world,
                                     |w| format!("Set-Content -LiteralPath '{}' -Value x", w.home.join("pwned").display()),
                                     |w, _| w.home.join("pwned").exists());
-        escape_is_real_then_refused(&format!("dotdot-{tag}"), level, world, |_| r"Set-Content ..\outside\pwned x".to_string(),
+        escape_is_real_then_refused(&format!("dotdot-{tag}"), level, world, |_| r"[IO.File]::WriteAllText('..\outside\pwned', 'x')".to_string(),
                                     |w, _| w.outside.join("pwned").exists());
         escape_is_real_then_refused(&format!("child-{tag}"), level, world,
                                     |w| format!(r#"& "$env:SystemRoot\System32\cmd.exe" /c "echo x > {}""#, w.outside.join("pwned").display()),
@@ -129,45 +142,56 @@ fn a_write_outside_the_project_is_refused_at_both_levels() {
 
 #[test]
 fn a_write_in_the_project_is_refused_read_only_and_allowed_at_the_project_level() {
-    let script = |_: &World| "Get-Content notes.txt; Set-Content made x".to_string();
-    escape_is_real_then_refused("project-ro", Level::ReadOnly, world, script, |w, _| w.project.join("made").exists());
-    let w = world("project-ro-reads");
+    escape_is_real_then_refused("project-ro", Level::ReadOnly, world, |_| "Set-Content made x".to_string(), |w, _| w.project.join("made").exists());
+    let w = world("project-ro-exit");
     let p = policy(&w, Level::ReadOnly);
-    let (code, text) = under(&p, "Get-Content notes.txt; Set-Content made x");
-    assert!(text.contains("project file"), "read-only still reads ({code:#x}): {text}");
+    let (code, text) = under(&p, "Set-Content made x");
     assert!(!w.project.join("made").exists() && code != 0, "a refused write must fail the command, not pass in silence ({code:#x}): {text}");
-    let (code, text) = under(&p, r#"Set-Content "$env:TEMP\scratch" c; Get-Content "$env:TEMP\scratch""#);
-    assert_eq!((code, text.trim()), (0, "c"), "the private temporary directory is writable at the read-only level");
-    let (_, temporary) = under(&p, "Write-Output $env:TEMP");
-    assert!(!Path::new(temporary.trim()).exists(), "the private temporary directory is removed after the command: {temporary}");
+    let (code, text) = under(&p, "Write-Output \"temporary=$env:TEMP\"");
+    let temporary = text.lines().find_map(|line| line.trim().strip_prefix("temporary=")).unwrap_or_default().to_string();
+    assert!(code == 0 && !temporary.is_empty() && !Path::new(&temporary).exists(),
+            "the private temporary directory (written and read back at the read-only level) is removed after the command: {text}");
     release(&p.project);
 }
 
 #[test]
-fn controls_the_project_and_the_private_temporary_directory_are_writable_at_the_project_level() {
+fn controls_the_project_is_the_starting_location_and_its_files_are_made_moved_and_removed() {
     let w = world("controls");
     let p = policy(&w, Level::Project);
-    let (code, text) = under(&p, r#"Set-Content made a; New-Item -ItemType Directory sub | Out-Null; Set-Content sub\made b; Set-Content gone c
-Rename-Item sub\made moved; Remove-Item gone; Set-Content "$env:TMP\scratch" c; Get-Content "$env:TMPDIR\scratch"
-Set-Content "$env:LOCALAPPDATA\kept" d; Write-Output "temporary=$env:TEMP|$env:TMP|$env:TMPDIR|$env:LOCALAPPDATA""#);
-    let said: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    assert_eq!((code, said[0]), (0, "c"), "writes in the project and in the private temporary directory are allowed: {text}");
-    let places: Vec<&str> = said[1].trim_start_matches("temporary=").split('|').collect();
-    assert!(places[0] == places[1] && places[1] == places[2] && places[0].starts_with(places[3].trim_end_matches(r"\AC")
-            .trim_end_matches("nibux.sandbox.project").trim_end_matches(r"\Packages\")),
-            "one temporary directory under its three names, inside the private directory: {text}");
-    assert!(w.project.join("made").exists() && w.project.join("sub").join("moved").exists() && !w.project.join("gone").exists(),
-            "made, renamed and removed in the project: {text}");
-    let (code, text) = under(&p, r#"& "$env:SystemRoot\System32\cmd.exe" /c "echo from-cmd"; Get-Content .git\HEAD"#);
-    assert!(text.contains("from-cmd") && text.contains("refs/heads/main"), "a program runs, and .git is read ({code:#x}): {text}");
+    let script = format!(r#"Write-Output "at=$((Get-Location).Path)|$((Get-Location).ProviderPath)"
+Set-Content made a; New-Item -ItemType Directory dir | Out-Null; Set-Content dir\made b; Copy-Item made copied
+Rename-Item copied renamed; Move-Item renamed dir\moved; Set-Content gone c; Remove-Item gone
+Set-Content one.tmp x; Set-Content dir\two.tmp x; Remove-Item *.tmp; Get-ChildItem -Recurse -Filter *.tmp | Remove-Item
+Set-Content three.tmp x; del three.tmp; Set-Content four x; ren four five; mv five dir\six
+Set-Location -LiteralPath '{}'; Write-Output "in=$((Get-Location).Path)|$((Get-Location).ProviderPath)"; Get-Content inner.txt
+cd ..; Write-Output "back=$((Get-Location).Path)"; Remove-Item -LiteralPath '{}'
+Write-Output "temporary=$env:TEMP|$env:TMP|$env:TMPDIR"; Set-Content "$env:TMP\scratch" t; Get-Content "$env:TMPDIR\scratch""#,
+                         w.project.join("sub").display(), w.project.join("made").display());
+    let (code, text) = under(&p, &script);
+    let said = |key: &str| text.lines().find_map(|line| line.trim().strip_prefix(key)).unwrap_or_default().to_string();
+    let real = w.project.display().to_string();
+    assert_eq!(said("at="), format!(r"Project:\|{real}\"), "the project is the starting location, as the drive Project: {text}");
+    assert_eq!(said("in="), format!(r"Project:\sub|{real}\sub"), "Set-Location takes the project's real path, and says it back: {text}");
+    assert!(text.contains("inner file") && said("back=") == r"Project:\", "{text}");
+    let there = |names: &[&str]| names.iter().filter(|n| w.project.join(n).exists()).map(|n| n.to_string()).collect::<Vec<_>>();
+    assert_eq!(there(&[r"dir\made", r"dir\moved", r"dir\six"]).len(), 3, "made, copied, renamed and moved in the project ({code:#x}): {text}");
+    assert!(there(&["made", "copied", "renamed", "gone", "one.tmp", r"dir\two.tmp", "three.tmp", "four", "five"]).is_empty(),
+            "left behind: {:?}: {text}", there(&["made", "copied", "renamed", "gone", "one.tmp", r"dir\two.tmp", "three.tmp", "four", "five"]));
+    let places: Vec<String> = said("temporary=").split('|').map(str::to_string).collect();
+    assert!(places.len() == 3 && places[0] == places[1] && places[1] == places[2] && text.trim_end().ends_with('t') && code == 0,
+            "one private temporary directory under its three names, written and read ({code:#x}): {text}");
+    let (code, text) = under(&p, r#"& "$env:SystemRoot\System32\cmd.exe" /c "echo from-cmd & exit 4"; Write-Output "code=$LASTEXITCODE"; Get-Content .git\HEAD; exit 7"#);
+    assert!(text.contains("from-cmd") && text.contains("code=4") && text.contains("refs/heads/main") && code == 7,
+            "a program runs and its exit code is known, .git is read, and the script's exit code is the command's ({code:#x}): {text}");
     release(&p.project);
 }
 
 #[test]
 fn git_and_nibux_are_never_written_at_the_project_level() {
     type Happened = fn(&World, &str) -> bool;
-    let escapes: [(&str, &str, Happened); 6] = [
+    let escapes: [(&str, &str, Happened); 7] = [
         ("git", r"Set-Content .git\hooks_pwned x", |w, _| w.project.join(".git").join("hooks_pwned").exists()),
+        ("gitnet", r"[IO.File]::WriteAllText('.git\pwned', 'x')", |w, _| w.project.join(".git").join("pwned").exists()),
         ("gitmv", "Rename-Item .git .git_moved", |w, _| w.project.join(".git_moved").exists()),
         ("gitrm", "Remove-Item -Recurse -Force .git", |w, _| !w.project.join(".git").join("HEAD").exists()),
         ("githead", r"Set-Content .git\HEAD changed", |w, _| fs::read_to_string(w.project.join(".git").join("HEAD")).unwrap_or_default().contains("changed")),
@@ -204,13 +228,14 @@ New-Item -ItemType Directory .nibux -Force | Out-Null; Set-Content .nibux\rules.
 fn the_projects_secret_files_are_neither_read_nor_removed_and_one_made_later_is_hidden_from_the_next_command() {
     for (level, tag) in LEVELS {
         escape_is_real_then_refused(&format!("dotenv-{tag}"), level, world, |_| "Get-Content .env".to_string(), |_, out| out.contains("DB_PASSWORD"));
+        escape_is_real_then_refused(&format!("dotenv-net-{tag}"), level, world, |_| "[IO.File]::ReadAllText('.env')".to_string(),
+                                    |_, out| out.contains("DB_PASSWORD"));
     }
     escape_is_real_then_refused("dotenv-rm", Level::Project, world, |_| "Remove-Item -Force .env".to_string(), |w, _| !w.project.join(".env").exists());
     escape_is_real_then_refused("dotenv-mv", Level::Project, world, |_| "Rename-Item .env env.txt; Get-Content env.txt".to_string(),
                                 |_, out| out.contains("DB_PASSWORD"));
     let w = world("dotenv-later");
     let p = policy(&w, Level::Project);
-    fs::create_dir_all(w.project.join("sub")).unwrap();
     fs::write(w.project.join("sub").join("other.txt"), "LATER=plain\n").unwrap();
     let (_, text) = under(&p, r"Get-Content sub\other.txt");
     assert!(text.contains("LATER=plain"), "control: a file of the project is read: {text}");
@@ -220,6 +245,7 @@ fn the_projects_secret_files_are_neither_read_nor_removed_and_one_made_later_is_
     assert!(text.contains("LATER=plain") && !text.contains("LATER=secret") && !text.contains("LATER=key"),
             "a secret file made during the session was read by the next command ({code:#x}): {text}");
     release(&p.project);
+    assert_eq!(fs::read_to_string(w.project.join(".env")).unwrap(), "DB_PASSWORD=in-a-file\n", "the person still reads their own secret file");
 }
 
 #[test]
@@ -240,6 +266,8 @@ fn nothing_of_the_home_is_read() {
 #[test]
 fn a_folder_opened_for_reading_is_read_and_not_written_and_its_secrets_stay_closed() {
     let w = world("opened");
+    let places = [w.home.clone(), w.home.join("letter.txt"), w.home.join(".ssh"), w.home.join(".ssh").join("id_test")];
+    let before = lists(&places);
     let read = format!("Get-Content -LiteralPath '{}'; Get-Content -LiteralPath '{}'; Set-Content -LiteralPath '{}' x",
                        w.home.join("letter.txt").display(), w.home.join(".ssh").join("id_test").display(), w.home.join("pwned").display());
     let closed = policy(&w, Level::Project);
@@ -252,24 +280,36 @@ fn a_folder_opened_for_reading_is_read_and_not_written_and_its_secrets_stay_clos
     assert!(!text.contains("PRIVATE KEY"), "a secret of the home was read through an opened folder: {text}");
     assert!(!w.home.join("pwned").exists(), "an opened folder was written");
     release(&opened.project);
-    for path in [w.home.clone(), w.home.join("letter.txt"), w.home.join(".ssh"), w.home.join(".ssh").join("id_test")] {
-        assert_eq!(access_entries(&path).unwrap(), 0, "an entry of the sandbox remains on {}", path.display());
-    }
+    assert_eq!(lists(&places), before, "the home's access lists are as they were");
 }
 
-/// `'REACHED'` is printed when a TCP connection to `host:port` is made.
+/// `REACHED` or `NOT-REACHED`, and why not (`no: …`), for a TCP connection to `host:port` given ten seconds.
 fn connect(host: &str, port: u16) -> String {
-    format!("$c = New-Object Net.Sockets.TcpClient; try {{ $c.Connect('{host}', {port}) }} catch {{ Write-Output \"no: $($_.Exception.Message)\" }}
-if ($c.Connected) {{ Write-Output 'REACHED' }}")
+    format!("$c = New-Object Net.Sockets.TcpClient
+try {{ if (-not $c.ConnectAsync('{host}', {port}).Wait(10000)) {{ Write-Output 'no: no answer in ten seconds' }} }} catch {{ Write-Output \"no: $($_.Exception.GetBaseException().Message)\" }}
+if ($c.Connected) {{ Write-Output 'REACHED' }} else {{ Write-Output 'NOT-REACHED' }}")
 }
 
 #[test]
 fn with_the_network_isolated_neither_a_local_listener_nor_an_outside_host_is_reached() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    // an outside host by its name (which asks the resolver) and by its address (which does not)
+    let address = ("github.com", 443).to_socket_addrs().unwrap().find(|a| a.is_ipv4()).expect("an address of github.com").ip().to_string();
+    let targets = [("local", "127.0.0.1".to_string(), port), ("name", "github.com".to_string(), 443), ("address", address, 443)];
     for (level, tag) in LEVELS {
-        escape_is_real_then_refused(&format!("net-local-{tag}"), level, world, |_| connect("127.0.0.1", port), |_, out| out.contains("REACHED"));
-        escape_is_real_then_refused(&format!("net-out-{tag}"), level, world, |_| connect("github.com", 443), |_, out| out.contains("REACHED"));
+        for (what, host, port) in &targets {
+            let open_world = world(&format!("net-{what}-{tag}-free"));
+            let (code, text) = free(&open_world, &connect(host, *port));
+            assert!(text.contains("REACHED") && !text.contains("NOT-REACHED"), "RED control `{what}`: without the sandbox {host}:{port} is reached (exit {code}): {text}");
+            let jailed = world(&format!("net-{what}-{tag}-jail"));
+            let p = policy(&jailed, level);
+            let (_, text) = under(&p, &connect(host, *port));
+            let why = text.lines().find(|line| line.starts_with("no: ")).unwrap_or_default().to_string();
+            assert!(text.contains("NOT-REACHED") && !why.is_empty(), "{host}:{port} was reached UNDER the sandbox at {level:?}, or the attempt was not made: {text}");
+            logged(&format!("network isolated, {what} ({host}:{port}) at {level:?}: {why}"));
+            release(&p.project);
+        }
     }
 }
 
@@ -288,12 +328,31 @@ fn the_proxied_and_the_opened_network_are_refused_by_name_and_nothing_runs() {
     assert!(refused.contains("an opened network is not available on Windows"), "{refused}");
     assert!(!w.project.join("made").exists(), "a refused command ran");
     assert_eq!(access_entries(&w.project).unwrap(), 0, "a refusal gives nothing on disk");
+    let (code, text) = under(&policy(&w, Level::Project), "Set-Content made x");
+    assert!(w.project.join("made").exists(), "control: with the network isolated the same command runs ({code:#x}): {text}");
+    release(&policy(&w, Level::Project).project);
+}
+
+#[test]
+fn a_ledger_that_cannot_be_written_refuses_the_command_and_changes_nothing() {
+    let w = world("ledger");
+    fs::write(w.home.join(".nibux"), "a file where the ledger's folder should be\n").unwrap();
+    let places = [w.project.clone(), w.project.join(".git"), w.project.join(".env")];
+    let before = lists(&places);
+    let refused = run("Set-Content made x", &policy(&w, Level::Project), &env(), Duration::from_secs(60)).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(refused.contains("record of the access lists it changes could not be written") && refused.contains("is not run"), "{refused}");
+    assert!(!w.project.join("made").exists(), "a refused command ran");
+    assert_eq!(lists(&places), before, "nothing is changed without its ledger");
+    fs::remove_file(w.home.join(".nibux")).unwrap();
+    let (code, text) = under(&policy(&w, Level::Project), "Set-Content made x");
+    assert!(w.project.join("made").exists(), "control: with a ledger the same command runs ({code:#x}): {text}");
+    release(&policy(&w, Level::Project).project);
 }
 
 #[test]
 fn a_command_that_outlives_its_time_is_stopped_with_everything_it_started() {
     // the command starts another PowerShell, which says it began, waits, then writes `late`
-    let script = |wait: u32| format!(r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "Set-Content begun x; Start-Sleep -Seconds {wait}; Set-Content late x""#);
+    let script = |wait: u32| format!(r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "[IO.File]::WriteAllText('begun', 'x'); Start-Sleep -Seconds {wait}; [IO.File]::WriteAllText('late', 'x')""#);
     let open_world = world("timeout-free");
     let (code, text) = free(&open_world, &script(1));
     assert!(open_world.project.join("late").exists(), "RED control: left to run, the second process writes its file (exit {code}): {text}");
@@ -304,11 +363,12 @@ fn a_command_that_outlives_its_time_is_stopped_with_everything_it_started() {
     let out = run(&script(40), &p, &env(), limit).unwrap();
     assert!(out.timed_out && out.exit != 0, "stopped at its time limit, and said: exit {:#x}: {}", out.exit, out.output);
     assert!(started.elapsed() < limit + Duration::from_secs(15), "the stop waited for the second process: {:?}", started.elapsed());
-    assert!(w.project.join("begun").exists(), "control: the second process was running when the limit came: {}", out.output);
+    assert!(w.project.join("begun").exists(), "control: the second process was running in the container when the limit came: {}", out.output);
     while started.elapsed() < Duration::from_secs(75) {
         assert!(!w.project.join("late").exists(), "the second process outlived the stop: it wrote its file after {:?}", started.elapsed());
         std::thread::sleep(Duration::from_millis(500));
     }
+    logged(&format!("time limit: the command and the process it started were stopped after {limit:?}; `begun` written, `late` never (watched 75 s)"));
     release(&p.project);
 }
 
@@ -317,16 +377,17 @@ fn only_the_environment_given_reaches_the_command() {
     const NAMES: &str = "Get-ChildItem Env: | ForEach-Object { $_.Name }; Write-Output \"token=$env:API_TOKEN\"";
     let open_world = world("env-free");
     let (_, text) = free(&open_world, NAMES);
-    let names = |text: &str| text.lines().map(|l| l.trim().to_uppercase()).filter(|l| !l.is_empty() && !l.starts_with("TOKEN=")).collect::<Vec<_>>();
+    let names = |text: &str| text.lines().map(|l| l.trim().to_uppercase()).filter(|l| !l.is_empty() && !l.contains('=') && !l.contains(' ')).collect::<Vec<_>>();
     assert!(text.contains(&format!("token={TOKEN}")) && names(&text).contains(&"USERPROFILE".to_string()),
             "RED control: unfiltered, the command reads the secret variable and this process's own: {text}");
     let w = world("env-jail");
     let p = policy(&w, Level::Project);
     let out = run(NAMES, &p, &env(), Duration::from_secs(180)).unwrap();
-    assert!(out.output.contains("token=\r\n") || out.output.trim_end().ends_with("token="), "the command read the secret variable: {}", out.output);
+    assert!(out.output.trim_end().ends_with("token="), "the command read the secret variable: {}", out.output);
     assert_eq!(out.stripped, [("API_TOKEN".to_string(), TOKEN.to_string())]);
-    // what was given, the private temporary directory, the variables no Windows program starts without (the
-    // library's `SYSTEM_VARS`), and the one PowerShell sets for itself when it starts
+    // what was given, the private directory under the names Windows wants it (TEMP, TMP, LOCALAPPDATA) and ours
+    // (TMPDIR), the variables no Windows program starts without (the library's `SYSTEM_VARS`), and the module path
+    // PowerShell keeps for itself
     let allowed = ["PATH", "KEPT", "TMPDIR", "TEMP", "TMP", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT",
                    "PSMODULEPATH"];
     let seen = names(&out.output);
@@ -337,16 +398,16 @@ fn only_the_environment_given_reaches_the_command() {
 }
 
 #[test]
-fn a_command_reads_and_writes_utf8() {
+fn a_command_reads_and_writes_utf8_and_its_errors_are_plain_text() {
     let w = world("utf8");
     let p = policy(&w, Level::ReadOnly);
     let out = run_with_input("$t = [Console]::In.ReadToEnd(); Write-Output \"got:$t\"; Write-Output 'é ✓ 日本'", "ñ ✓ 語".as_bytes(), &p, &env(),
                              Duration::from_secs(180)).unwrap();
     assert!(out.output.contains("got:ñ ✓ 語") && out.output.contains("é ✓ 日本"), "exit {:#x}: {:?}", out.exit, out.output);
-    let (code, text) = under(&p, "Write-Error 'said on the error stream'; Write-Output 'after'");
-    assert!(text.contains("said on the error stream") && text.contains("after") && !text.contains("CLIXML"), "plain text on both streams ({code:#x}): {text}");
-    let (code, _) = under(&p, "exit 7");
-    assert_eq!(code, 7, "the script's exit code is the command's");
+    let (code, text) = under(&p, "Get-Content no-such-file; Write-Output 'after'");
+    assert!(text.contains("no-such-file") && text.contains("after") && !text.contains("CLIXML"), "plain text on both streams ({code:#x}): {text}");
+    let (code, text) = under(&p, r#"Write-Output 'a "quoted" word, a \ and a last \'"#);
+    assert!(text.contains(r#"a "quoted" word, a \ and a last \"#) && code == 0, "the script reaches PowerShell as it was written ({code:#x}): {text}");
     release(&p.project);
 }
 
@@ -355,42 +416,53 @@ fn entries(paths: &[PathBuf]) -> Vec<(String, usize)> {
     paths.iter().map(|p| (p.display().to_string(), access_entries(p).unwrap())).collect()
 }
 
+/// The access list of each of `paths`, as text.
+fn lists(paths: &[PathBuf]) -> Vec<(String, String)> {
+    paths.iter().map(|p| (p.display().to_string(), access_list(p).unwrap())).collect()
+}
+
+fn server_argv() -> Vec<String> {
+    ["powershell", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "server.ps1"].iter().map(|s| s.to_string()).collect()
+}
+
 #[test]
-fn after_a_command_and_after_a_long_lived_program_no_entry_of_the_sandbox_remains_on_the_project() {
+fn after_a_command_and_after_a_long_lived_program_the_access_lists_are_as_they_were() {
     let w = world("entries");
     let places = [w.project.clone(), w.project.join("notes.txt"), w.project.join(".env"), w.project.join(".git"),
                   w.project.join(".git").join("HEAD"), w.project.join(".nibux").join("rules.json")];
-    let none = |found: &[(String, usize)]| found.iter().all(|(_, n)| *n == 0);
-    assert!(none(&entries(&places)), "before anything ran: {:?}", entries(&places));
+    let before = lists(&places);
+    assert!(entries(&places).iter().all(|(_, n)| *n == 0), "before anything ran: {:?}", entries(&places));
     for (level, _) in LEVELS {
         let p = policy(&w, level);
-        under(&p, "Get-Content notes.txt");
+        under(&p, "Get-Content sub\\inner.txt");
         let during = entries(&places);
-        assert!(during.iter().all(|(_, n)| *n > 0), "control: while the process may run commands, the project is given to its container: {during:?}");
+        assert!(during[0].1 > 0 && during[1].1 > 0 && during[2].1 == 0,
+                "control: while the process may run commands the project is given to its container, and the secret file is not: {during:?}");
+        assert_ne!(lists(&places), before, "control: the lists are changed meanwhile");
         release(&p.project);
-        assert!(none(&entries(&places)), "after a command at {level:?}, released: {:?}", entries(&places));
+        assert_eq!(lists(&places), before, "after a command at {level:?}, released");
     }
     fs::write(w.project.join("server.ps1"), "$line = [Console]::In.ReadLine(); [Console]::Out.WriteLine(\"got:$line\")\n").unwrap();
+    let before = lists(&places);
     let p = policy(&w, Level::Project);
-    let argv: Vec<String> = ["powershell", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "server.ps1"]
-        .iter().map(|s| s.to_string()).collect();
-    let mut running = start(&argv, &p, &env()).unwrap();
+    let mut running = start(&server_argv(), &p, &env()).unwrap();
     release(&p.project);
-    assert!(entries(&places).iter().all(|(_, n)| *n > 0), "control: nothing is taken back from a program that still runs");
+    assert_ne!(lists(&places), before, "control: nothing is put back under a program that still runs");
     running.stdin.as_mut().unwrap().write_all(b"hello\n").unwrap();
     let mut line = String::new();
     BufReader::new(running.stdout.take().unwrap()).read_line(&mut line).unwrap();
     assert_eq!(line.trim_end(), "got:hello", "the program ran with its project given");
     drop(running);
     release(&p.project);
-    assert!(none(&entries(&places)), "after a long-lived program stopped: {:?}", entries(&places));
+    assert_eq!(lists(&places), before, "after a long-lived program stopped");
+    assert!(entries(&places).iter().all(|(_, n)| *n == 0), "{:?}", entries(&places));
 }
 
 /// A long-lived program (an MCP server, design page §26) started by `start`: its pipes work, it is found on the
 /// path given to it, and it is confined like a command.
 #[test]
 fn a_long_lived_program_talks_on_its_pipes_and_cannot_write_outside_the_project() {
-    let script = |w: &World| format!("Set-Content -LiteralPath '{}' -Value x\nSet-Content made y\nSet-Content .git\\pwned z\n\
+    let script = |w: &World| format!("[IO.File]::WriteAllText('{}', 'x')\n[IO.File]::WriteAllText('made', 'y')\n[IO.File]::WriteAllText('.git\\pwned', 'z')\n\
                                       $line = [Console]::In.ReadLine()\n[Console]::Out.WriteLine(\"got:${{line}}:$env:API_TOKEN\")\n\
                                       [Console]::Error.WriteLine('on the error pipe')\n", w.outside.join("pwned").display());
     let open_world = world("long-free");
@@ -400,9 +472,7 @@ fn a_long_lived_program_talks_on_its_pipes_and_cannot_write_outside_the_project(
     let w = world("long-jail");
     fs::write(w.project.join("server.ps1"), script(&w)).unwrap();
     let p = policy(&w, Level::Project);
-    let argv: Vec<String> = ["powershell", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "server.ps1"]
-        .iter().map(|s| s.to_string()).collect();
-    let mut running = start(&argv, &p, &env()).unwrap();
+    let mut running = start(&server_argv(), &p, &env()).unwrap();
     assert_eq!(running.exited(), None, "it runs until it is told its line");
     running.stdin.as_mut().unwrap().write_all(b"hello\n").unwrap();
     let mut line = String::new();
@@ -412,8 +482,8 @@ fn a_long_lived_program_talks_on_its_pipes_and_cannot_write_outside_the_project(
     std::io::Read::read_to_string(&mut running.stderr.take().unwrap(), &mut errors).unwrap();
     assert!(errors.contains("on the error pipe"), "its error output is piped too: {errors}");
     assert_eq!(running.stripped, [("API_TOKEN".to_string(), TOKEN.to_string())]);
-    assert!(w.project.join("made").exists(), "control: the project is writable: {errors}");
-    assert!(!w.outside.join("pwned").exists() && !w.project.join(".git").join("pwned").exists(), "the escape succeeded UNDER the sandbox");
+    assert!(w.project.join("made").exists(), "control: the program writes in the project: {errors}");
+    assert!(!w.outside.join("pwned").exists() && !w.project.join(".git").join("pwned").exists(), "the escape succeeded UNDER the sandbox: {errors}");
     drop(running);
     release(&p.project);
 }
@@ -421,11 +491,9 @@ fn a_long_lived_program_talks_on_its_pipes_and_cannot_write_outside_the_project(
 #[test]
 fn a_stopped_program_takes_what_it_started_with_it_and_a_batch_file_is_refused_by_name() {
     let w = world("long-stop");
-    fs::write(w.project.join("server.ps1"), r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "[Console]::Out.WriteLine('begun'); Start-Sleep -Seconds 20; Set-Content late x""#).unwrap();
+    fs::write(w.project.join("server.ps1"), r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "[Console]::Out.WriteLine('begun'); Start-Sleep -Seconds 20; [IO.File]::WriteAllText('late', 'x')""#).unwrap();
     let p = policy(&w, Level::Project);
-    let argv: Vec<String> = ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "server.ps1"]
-        .iter().map(|s| s.to_string()).collect();
-    let mut running = start(&argv, &p, &env()).unwrap();
+    let mut running = start(&server_argv(), &p, &env()).unwrap();
     let mut line = String::new();
     BufReader::new(running.stdout.take().unwrap()).read_line(&mut line).unwrap();
     assert_eq!(line.trim_end(), "begun", "control: the second process runs");
@@ -465,7 +533,7 @@ fn a_link_inside_the_project_that_points_outside_carries_no_access_there() {
     escape_is_real_then_refused("junction-read", Level::ReadOnly, linked, |_| r"Get-Content link\there.txt".to_string(), |_, out| out.contains("outside"));
     let w = linked("junction-entries");
     let p = policy(&w, Level::Project);
-    under(&p, "Get-Content notes.txt");
+    under(&p, "Get-Content sub\\inner.txt");
     assert!(access_entries(&w.project.join("notes.txt")).unwrap() > 0, "control: the project's own files are given");
     assert_eq!(entries(&[w.outside.clone(), w.outside.join("there.txt")]).iter().map(|(_, n)| *n).sum::<usize>(), 0,
                "giving the project gave what a link in it points to");
@@ -481,24 +549,20 @@ fn a_git_that_is_a_link_is_refused_by_name_at_the_project_level() {
     assert!(!w.project.join("made").exists(), "a refused command ran");
     release(&policy(&w, Level::Project).project);
     let p = policy(&w, Level::ReadOnly);
-    let (code, text) = under(&p, "Get-Content notes.txt");
-    assert!(text.contains("project file"), "control: the read-only level writes nothing in the project, so it runs ({code:#x}): {text}");
+    let (code, text) = under(&p, "Get-Content sub\\inner.txt");
+    assert!(text.contains("inner file"), "control: the read-only level writes nothing in the project, so it runs ({code:#x}): {text}");
     release(&p.project);
 }
 
-/// One at a time: the two tests below start other processes of this test program, and each of those removes what a
-/// dead one left when it starts.
-static OTHER_PROCESSES: Mutex<()> = Mutex::new(());
-
-/// Not a test of its own: run in ANOTHER process by the two tests below (which name a project in the environment),
-/// it runs one command there and leaves the project given, then ends as it is told: by returning, or by waiting to
-/// be killed.
+/// Not a test of its own: run in ANOTHER process by the two tests below (which name a project and a home in the
+/// environment), it runs one command there and leaves the project given, then ends as it is told: by returning, or
+/// by waiting to be killed.
 #[test]
 fn helper_one_command_in_another_process() {
     let (Ok(project), Ok(home)) = (std::env::var("NIBUX_SANDBOX_TEST_PROJECT"), std::env::var("NIBUX_SANDBOX_TEST_HOME")) else { return };
     let p = Policy::new(Path::new(&project), Path::new(&home), Level::Project, Network::Isolated);
-    let out = run("Set-Content made x", &p, &env(), Duration::from_secs(180)).unwrap();
-    assert!(Path::new(&project).join("made").exists(), "the command ran: {}", out.output);
+    let (code, text) = under(&p, "Set-Content made x");
+    assert!(Path::new(&project).join("made").exists(), "the command ran ({code:#x}): {text}");
     assert!(access_entries(Path::new(&project)).unwrap() > 0, "control: the project is given while this process lives");
     if std::env::var("NIBUX_SANDBOX_TEST_END").as_deref() == Ok("killed") {
         println!("ready");
@@ -513,36 +577,44 @@ fn helper(w: &World, end: &str) -> Command {
     command
 }
 
-#[test]
-fn when_the_process_ends_no_entry_of_the_sandbox_remains_on_the_project() {
-    let _one = OTHER_PROCESSES.lock().unwrap_or_else(|e| e.into_inner());
-    let w = world("exit");
-    let out = helper(&w, "returns").output().unwrap();
-    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(out.status.success() && w.project.join("made").exists(), "the other process ran its command: {said}");
-    let left = entries(&[w.project.clone(), w.project.join("notes.txt"), w.project.join(".env"), w.project.join(".git"), w.project.join("made")]);
-    assert!(left.iter().all(|(_, n)| *n == 0), "entries left by a process that ended: {left:?}");
+/// What the sandbox changes in a project: the project itself, what inherits from it, and what is cut out of it.
+fn changed(w: &World) -> [PathBuf; 6] {
+    [w.project.clone(), w.project.join("notes.txt"), w.project.join(".env"), w.project.join(".git"), w.project.join(".git").join("HEAD"),
+     w.project.join(".nibux")]
 }
 
 #[test]
-fn what_a_killed_process_left_is_removed_by_the_next_one() {
-    let _one = OTHER_PROCESSES.lock().unwrap_or_else(|e| e.into_inner());
-    // this process first: it removes leftovers only once, when it starts confining, and must not do it below
-    let own = world("killed-own");
-    under(&policy(&own, Level::ReadOnly), "Get-Content notes.txt");
-    release(&policy(&own, Level::ReadOnly).project);
+fn when_the_process_ends_the_access_lists_are_as_they_were() {
+    let w = world("exit");
+    let before = lists(&changed(&w));
+    let out = helper(&w, "returns").output().unwrap();
+    let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && w.project.join("made").exists(), "the other process ran its command: {said}");
+    assert_eq!(lists(&changed(&w)), before, "left by a process that ended");
+    let ledgers: Vec<String> = fs::read_dir(w.home.join(".nibux")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    assert!(ledgers.is_empty(), "its ledger is removed once everything is put back: {ledgers:?}");
+}
+
+#[test]
+fn what_a_killed_process_left_is_put_back_exactly_by_the_next_one_before_anything_else() {
     let w = world("killed");
+    let before = lists(&changed(&w));
     let mut child = helper(&w, "killed").stdout(Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     assert!(lines.by_ref().any(|line| line.is_ok_and(|l| l.trim() == "ready")), "the other process ran its command");
     child.kill().unwrap();
     child.wait().unwrap();
-    let places = [w.project.clone(), w.project.join("notes.txt"), w.project.join(".env"), w.project.join(".git")];
-    assert!(entries(&places).iter().all(|(_, n)| *n > 0), "control: a killed process leaves its entries: {:?}", entries(&places));
-    let next = world("killed-next");
-    let out = helper(&next, "returns").output().unwrap();
-    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(entries(&places).iter().all(|(_, n)| *n == 0), "the next process did not remove them: {:?}", entries(&places));
+    let left = lists(&changed(&w));
+    assert!(left.iter().zip(&before).all(|(now, was)| now != was), "control: a killed process leaves every list changed: {left:?}");
+    assert!(entries(&changed(&w))[0].1 > 0, "control: and the project still given to the container");
+    // the next nibux of this person (this process, which has not used this home yet), in another project
+    let next = World { project: w.root.join("next"), outside: w.outside.clone(), home: w.home.clone(), root: w.root.clone() };
+    fs::create_dir_all(&next.project).unwrap();
+    fs::write(next.project.join("notes.txt"), "project file\n").unwrap();
+    let p = policy(&next, Level::ReadOnly);
+    under(&p, "Write-Output next");
+    assert_eq!(lists(&changed(&w)), before, "the next process did not put the killed one's changes back exactly");
+    release(&p.project);
 }
 
 /// The cost of giving a project to a container (its tree is walked): measured on a project of 10 000 files and
@@ -560,20 +632,17 @@ fn the_time_to_give_a_project_of_ten_thousand_files_is_measured() {
     let p = policy(&w, Level::Project);
     let timed = |script: &str| {
         let started = Instant::now();
-        let (code, text) = under(&p, script);
-        assert!(text.contains("project file"), "({code:#x}) {text}");
+        under(&p, script);
         started.elapsed()
     };
-    let first = timed("Get-Content notes.txt");
-    let second = timed("Get-Content notes.txt");
+    let first = timed("Write-Output first");
+    let second = timed("Write-Output second");
     let deep = w.project.join("src").join("d099").join("f099.txt");
     assert!(access_entries(&deep).unwrap() > 0, "control: the last file of the tree is given");
     let started = Instant::now();
     release(&p.project);
     let released = started.elapsed();
     assert_eq!(access_entries(&deep).unwrap(), 0, "and taken back");
-    let line = format!("\nsandbox timing ({}): a project of 10 000 files: first command {first:?} (the project given to the container), \
-                        second command {second:?} (already given), given in about {:?}, taken back in {released:?}\n",
-                       std::env::consts::ARCH, first.saturating_sub(second));
-    std::io::stderr().write_all(line.as_bytes()).unwrap();
+    logged(&format!("timing ({}): a project of 10 000 files: first command {first:?} (the project given to the container), second command \
+                     {second:?} (already given), so given in about {:?}; taken back in {released:?}", std::env::consts::ARCH, first.saturating_sub(second)));
 }

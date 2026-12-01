@@ -3,8 +3,9 @@
 //! CONTRACT (brick 3 of NBX Code; it EXECUTES a policy, it decides none).
 //! - Takes: a shell command, a `Policy` (data: level, network, the project, the home, the secret patterns, what is
 //!   never read), the parent's environment as pairs, a time limit. The command's language is the system's (`SHELL`):
-//!   a `/bin/sh` line on Unix, a Windows PowerShell 5.1 script on Windows (run by its full path, after a prologue
-//!   that makes its input and output UTF-8).
+//!   a `/bin/sh` line on Unix, a Windows PowerShell 5.1 script on Windows (run by its full path as `-Command`, after
+//!   a prologue that makes its input and output UTF-8; its exit code is the script's `exit`, else 1 when its last
+//!   statement failed).
 //! - Gives: `Outcome` — the exit code, the combined output, whether the time limit stopped it, and the variables
 //!   stripped from the child's environment (name and value: the journal keeps those values out of its lines).
 //! - The child runs in the project directory with a private temporary directory, removed afterwards.
@@ -18,9 +19,12 @@
 //! - On Windows the container reads only what an access list gives it: the system's folders, the project, the
 //!   folders opened (`Policy::with_opened`), its private temporary directory — nothing else of the home, whatever
 //!   the network. The network is isolated or refused by name: the proxied and the opened network are not in this
-//!   version. What the project's access lists were given is kept for the life of the process and removed at its end,
-//!   or by `release`; what a killed nibux left is removed by the next one. A `.git` or `.nibux` that is a link is
-//!   refused by name at the project level.
+//!   version. Inside the project, `.git`, `.nibux` and the secret files are cut out of what the project gives (their
+//!   access lists stop inheriting while nibux runs; the person's own rights are copied, unchanged). Every change to
+//!   an access list is first written in a ledger under the home's `.nibux`, kept for the life of the process and
+//!   put back at its end, or by `release`; what a killed nibux left is put back by the next one, before anything
+//!   else. A `.git` or `.nibux` that is a link is refused by name at the project level. In a command the project is
+//!   also the PowerShell drive `Project:`, its starting location (`windows/prologue.ps1`).
 //! - `start(argv, policy, env)`: the same, for a LONG-LIVED program (an MCP server): started under the same driver
 //!   and the same environment stripping, its stdin, stdout and stderr piped to the caller (on Windows the program is
 //!   found on the path given to it and run directly, no shell between; a batch file is refused by name); gives `Running`, whose
@@ -29,7 +33,8 @@
 //!   are made once: under bubblewrap at the project level, a read-only directory missing at its start is made empty
 //!   to be laid read-only, and removed when it stops if still empty (`placeholder`, review finding B9-1).
 //! - Refuses by name: an operating system with no driver for the level asked, a driver not installed, on Windows
-//!   a network other than isolated and an access list that cannot be set — never a silent unconfined run.
+//!   a network other than isolated, an access list that cannot be set and a ledger that cannot be written — never
+//!   a silent unconfined run.
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod bwrap;
@@ -104,6 +109,8 @@ pub enum SandboxError {
     LinkedReadOnly(std::path::PathBuf),
     /// Windows: the access list of this path could not be read or set for the sandbox's container.
     Access { path: std::path::PathBuf, why: std::io::Error },
+    /// Windows: the ledger of the access lists the sandbox changes could not be written under the home's `.nibux`.
+    Ledger { path: std::path::PathBuf, why: std::io::Error },
     /// The command could not be started.
     Spawn(String),
 }
@@ -134,6 +141,9 @@ impl fmt::Display for SandboxError {
             SandboxError::Access { path, why } => write!(
                 f, "the access of {} could not be set for the sandbox ({why}): the command would not be confined as \
                     asked, so it is not run", path.display()),
+            SandboxError::Ledger { path, why } => write!(
+                f, "the sandbox's record of the access lists it changes could not be written ({}: {why}): without it \
+                    they could not be put back, so nothing is changed and the command is not run", path.display()),
             SandboxError::Spawn(why) => write!(f, "the command could not be started: {why}"),
         }
     }
@@ -188,6 +198,13 @@ pub fn release(project: &std::path::Path) {
 #[cfg(windows)]
 pub fn access_entries(path: &std::path::Path) -> std::io::Result<usize> {
     windows::entries(path)
+}
+
+/// Windows: the access list of `path` as text (SDDL), as it is now: after `release`, or after the next nibux put
+/// back what a killed one left, it reads as it did before the sandbox touched it.
+#[cfg(windows)]
+pub fn access_list(path: &std::path::Path) -> std::io::Result<String> {
+    windows::list(path)
 }
 
 /// What is asked to run: a line in the system's shell language, or a program and its arguments.
@@ -318,6 +335,8 @@ mod refusal_words {
         assert!(link.contains(".git is a link") && link.contains("--level read-only") && link.contains("is not run"), "{link}");
         let access = SandboxError::Access { path: std::path::PathBuf::from("p"), why: std::io::Error::other("denied") }.to_string();
         assert!(access.contains("the access of p could not be set") && access.contains("denied") && access.contains("not run"), "{access}");
+        let ledger = SandboxError::Ledger { path: std::path::PathBuf::from("h/.nibux"), why: std::io::Error::other("read-only") }.to_string();
+        assert!(ledger.contains("record of the access lists it changes could not be written (h/.nibux: read-only)") && ledger.contains("is not run"), "{ledger}");
     }
 
     #[test]

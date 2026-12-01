@@ -3,40 +3,25 @@
 //! tested on any system.
 use std::path::{Path, PathBuf};
 
-/// Run before every one-shot command, so that every caller reads and writes UTF-8 whatever the machine's code page:
-/// what the command prints, what it reads on its standard input, what it pipes to a program. Progress records are
-/// off: with its outputs piped, PowerShell would write them as XML on standard error.
-pub(crate) const PROLOGUE: &str = "$ProgressPreference = 'SilentlyContinue'; \
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::InputEncoding = [Console]::OutputEncoding; \
-$OutputEncoding = [Console]::OutputEncoding\n";
+/// Run before every one-shot command: a PowerShell file the driver writes in the command's private directory, which
+/// the command line dot-sources first (so the command's own lines count from 2, and its text stays short). What it
+/// does, and why, is said in the file.
+pub(crate) const PROLOGUE: &str = include_str!("prologue.ps1");
 
 /// The most characters `CreateProcessW` takes as one command line (32 767 with its end).
 pub(crate) const LONGEST_LINE: usize = 32_766;
 
-/// Windows PowerShell 5.1 by its full path under `system_root` (no PATH lookup), running `script` after the prologue.
-/// The script travels as base64 of its UTF-16LE text: no quoting rule of the command line touches it.
-pub(crate) fn powershell(system_root: &str, script: &str) -> Vec<String> {
+/// Windows PowerShell 5.1 by its full path under `system_root` (no PATH lookup), running the prologue at `prologue`
+/// then `script`. The script is ONE argument of `-Command`, quoted as any argument is. Not `-EncodedCommand`: given
+/// an encoded command and piped outputs, PowerShell 5.1 writes its error stream as XML (`#< CLIXML`), whatever
+/// `-OutputFormat` says (seen on both Windows runners).
+///
+/// The command's exit code is the script's `exit`, or 1 when its last statement failed, or 0: a program's own exit
+/// code reaches the caller only if the script ends with `exit $LASTEXITCODE`.
+pub(crate) fn powershell(system_root: &str, prologue: &str, script: &str) -> Vec<String> {
     let exe = format!(r"{}\System32\WindowsPowerShell\v1.0\powershell.exe", system_root.trim_end_matches('\\'));
-    let text: Vec<u8> = format!("{PROLOGUE}{script}").encode_utf16().flat_map(u16::to_le_bytes).collect();
-    [exe.as_str(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &base64(&text)]
-        .iter().map(|s| s.to_string()).collect()
-}
-
-/// Standard base64, padded.
-pub(crate) fn base64(bytes: &[u8]) -> String {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for group in bytes.chunks(3) {
-        let n = group.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - group.len()));
-        for i in 0..4 {
-            if i <= group.len() {
-                out.push(LETTERS[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
+    let text = format!(". '{}'\n{script}", prologue.replace('\'', "''"));
+    [exe.as_str(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &text].iter().map(|s| s.to_string()).collect()
 }
 
 /// One argument as the C runtime of the program will split it back: quoted when it holds a space or a quote, a
@@ -170,21 +155,24 @@ mod tests {
     }
 
     #[test]
-    fn base64_is_the_standard_one_with_its_padding() {
-        for (plain, coded) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")] {
-            assert_eq!(base64(plain.as_bytes()), coded);
-        }
-        assert_eq!(base64(&[0xfb, 0xff, 0xfe]), "+//+");
+    fn a_command_is_powershell_by_its_full_path_its_script_one_argument_after_the_prologue() {
+        let argv = powershell(r"C:\Windows\", r"C:\it's\prologue.ps1", "echo \"hi\"");
+        assert_eq!(argv[..7], [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                               "-ExecutionPolicy", "Bypass", "-Command"]);
+        assert_eq!(argv[7], ". 'C:\\it''s\\prologue.ps1'\necho \"hi\"", "the prologue first, on a line of its own, its path quoted for PowerShell");
+        assert_eq!(argv.len(), 8);
+        assert!(command_line(&argv).unwrap().ends_with("-Command \". 'C:\\it''s\\prologue.ps1'\necho \\\"hi\\\"\""), "{}", command_line(&argv).unwrap());
     }
 
     #[test]
-    fn a_command_is_powershell_by_its_full_path_and_its_script_encoded_after_the_prologue() {
-        let argv = powershell(r"C:\Windows\", "echo hi");
-        assert_eq!(argv[..7], [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
-                               "-ExecutionPolicy", "Bypass", "-EncodedCommand"]);
-        let text: Vec<u8> = format!("{PROLOGUE}echo hi").encode_utf16().flat_map(u16::to_le_bytes).collect();
-        assert_eq!(argv[7], base64(&text), "the prologue first, then the script, as UTF-16LE");
-        assert!(PROLOGUE.contains("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)"));
+    fn the_prologue_gives_utf8_the_modules_and_the_project_as_a_drive() {
+        for part in ["[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)", "$env:PSModulePath = \"$PSHOME\\Modules\"",
+                     "Import-Module Microsoft.PowerShell.Management, Microsoft.PowerShell.Utility",
+                     "New-PSDrive -Name Project -PSProvider FileSystem -Root ([Environment]::CurrentDirectory)", "Set-Location -LiteralPath 'Project:\\'",
+                     "function global:Set-Location", "function global:Remove-Item", "function global:Rename-Item", "function global:Move-Item"] {
+            assert!(PROLOGUE.contains(part), "the prologue no longer has `{part}`");
+        }
+        assert!(PROLOGUE.is_ascii(), "read the same whatever the code page PowerShell takes a file without a mark to be in");
     }
 
     #[test]
