@@ -830,6 +830,29 @@ fn a_secret_named_link_to_a_folder_outside_leaves_that_folders_access_list_as_it
     }
 }
 
+#[test]
+fn a_secret_of_the_home_behind_a_link_leaves_the_access_list_of_where_it_leads_as_it_was() {
+    // `~/.config` a junction to a folder outside the home: `~/.config/gh` (a secret of the home) is that folder's `gh`
+    let w = world("home-link");
+    let elsewhere = w.outside.join("config");
+    fs::create_dir_all(elsewhere.join("gh")).unwrap();
+    fs::write(elsewhere.join("gh").join("hosts.yml"), "TOKEN-BEHIND-THE-LINK\n").unwrap();
+    junction(&w.home.join(".config"), &elsewhere);
+    let read = format!("Get-Content -LiteralPath '{}'", w.home.join(".config").join("gh").join("hosts.yml").display());
+    let (code, text) = free(&w, &read);
+    assert!(text.contains("TOKEN-BEHIND-THE-LINK"), "control: unconfined, the home's .config leads to the folder outside (exit {code}): {text}");
+    let places = [elsewhere.clone(), elsewhere.join("gh"), elsewhere.join("gh").join("hosts.yml")];
+    let before = lists(&places);
+    let opened = policy(&w, Level::Project).with_opened(std::slice::from_ref(&w.home));
+    let (code, text) = under(&opened, &format!("Get-Content -LiteralPath '{}'\n{read}", w.home.join("letter.txt").display()));
+    let during = lists(&places);
+    release(&opened.project);
+    assert!(text.contains("an ordinary file"), "control: the opened home is read ({code:#x}): {text}");
+    assert!(!text.contains("TOKEN-BEHIND-THE-LINK"), "read through the link UNDER the sandbox ({code:#x}): {text}");
+    assert_eq!(during, before, "opening the home rewrote the access list of a folder outside it, which a link in the home leads to");
+    assert_eq!(lists(&places), before, "after release");
+}
+
 /// The ledgers under `home` (their text), as a test reads them while their process lives.
 fn ledgers(home: &Path) -> Vec<String> {
     let ledger = |name: &str| name.starts_with("sandbox-acl-") && name.ends_with(".txt");
