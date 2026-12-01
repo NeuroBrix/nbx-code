@@ -32,6 +32,12 @@ jobs:
           # Ubuntu 24.04 refuses unprivileged user namespaces through AppArmor; bubblewrap needs them
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           echo "-- AppArmor profiles naming bwrap:"; (sudo aa-status 2>/dev/null | grep -i bwrap) || echo "none loaded"
+          # Ubuntu's bwrap / unpriv_bwrap profiles confine what bubblewrap starts and refuse it a namespace of its own:
+          # one level works (nibux for a person), but the binary's tests run nibux under a test home, so its bubblewrap
+          # is nested. CI only: those two profiles are unloaded (the sysctl above already allows the namespaces).
+          for f in $(sudo grep -l -r -E "^profile (unpriv_)?bwrap[ ]" /etc/apparmor.d 2>/dev/null); do
+            echo "unloading $f"; sudo apparmor_parser -R "$f"
+          done
           uname -r && (grep -o landlock /sys/kernel/security/lsm || echo "Landlock not active on this kernel")
           sh testing/ci-bubblewrap.sh
           echo "NIBUX_REQUIRE=bubblewrap" >> "$GITHUB_ENV"
