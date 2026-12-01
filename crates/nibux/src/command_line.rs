@@ -67,6 +67,7 @@ fn quoted(arg: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(not(windows))]
     fn line(args: &[&str]) -> String {
         shown(Path::new("/opt/env/bin/neurobrix"), &args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
     }
