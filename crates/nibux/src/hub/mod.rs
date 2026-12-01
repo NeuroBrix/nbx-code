@@ -63,6 +63,22 @@ fn logged_in(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<Opti
     Ok(Some((hub, stored)))
 }
 
+/// The two reasons a hub gives for a token it will never take again: the login kept for it is removed (`store::remove`,
+/// a link refused) and the person told why, then to log in again. Another `401` is said as it is, the file kept.
+fn refused_login(home: &Path, error: &HubError) -> u8 {
+    let HubError::LoginAgain { hub, why } = error else { return failed(error) };
+    let reason = match why.as_str() {
+        "token_expired" => format!("your login on {hub} expired"),
+        "invalid_token" => format!("the hub {hub} no longer knows this token (revoked, or not one it gave)"),
+        _ => return failed(error),
+    };
+    match store::remove(home) {
+        Ok(_) => eprintln!("nibux: {reason}: {} removed; log in again with `nibux login`", store::SHOWN),
+        Err(e) => eprintln!("nibux: {reason}; {} could not be removed ({e}); log in again with `nibux login`", store::SHOWN),
+    }
+    NOT_LOGGED_IN
+}
+
 /// `nibux whoami`: who the hub says is logged in, and until when.
 fn whoami(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<u8, String> {
     let Some((hub, stored)) = logged_in(options, home, tls)? else { return Ok(NOT_LOGGED_IN) };
@@ -77,7 +93,7 @@ fn whoami(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<u8, Str
                       stored.hub, store::day(stored.expires_at));
             Ok(FAILED)
         }
-        Err(e) => Ok(failed(&e)),
+        Err(e) => Ok(refused_login(home, &e)),
     }
 }
 
@@ -87,7 +103,7 @@ fn models(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<u8, Str
     match hub.agent_models(&stored.token) {
         Ok(list) if list.is_empty() => println!("{} lists no model for the coding agent", stored.hub),
         Ok(list) => list.iter().for_each(|record| println!("{}", nibux_hub::models::line(record))),
-        Err(e) => return Ok(failed(&e)),
+        Err(e) => return Ok(refused_login(home, &e)),
     }
     Ok(DONE)
 }

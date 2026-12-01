@@ -35,12 +35,15 @@ Authorization Grant, RFC 8628):
 If you refuse the code on the hub's page, or do not confirm it before it expires (15 minutes), nibux says so and
 you are not logged in (exit code 1). Run `nibux login` again.
 
-A login lasts 30 days. There is no silent renewal: when it expires, every command that uses it says so by name,
-and you run `nibux login` again:
+A login lasts 30 days. There is no silent renewal: when it expires, the first command that uses it says so by name,
+removes `~/.nibux/hub.json` (it can never be used again), and you run `nibux login` again:
 
 ```text
-nibux: the hub https://neurobrix.org no longer accepts your login (token_expired): log in again with `nibux login`
+nibux: your login on https://neurobrix.org expired: ~/.nibux/hub.json removed; log in again with `nibux login`
 ```
+
+The same happens when the hub no longer knows the token (you revoked it on the account page, for instance): "the hub
+… no longer knows this token". Any other refusal of the login says to log in again and leaves the file alone.
 
 ## Where the token lives
 
