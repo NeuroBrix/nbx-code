@@ -167,7 +167,8 @@ To give the container the project, NBX Code changes access lists, for two identi
 profiles of your account):
 
 - the project (and each folder opened with `--read`) gets an entry for the container, which Windows carries to
-  every file in it — about one second for a project of 10 000 files, once, at the first command;
+  every file in it — between one and two seconds for a project of 10 000 files on the CI's Windows machines, once, at
+  the first command (and about as long to take back at the end);
 - `.git`, `.nibux` and each secret file are cut out of that: while NBX Code runs their access lists stop
   inheriting from the project (a copy of every inherited entry is kept, so your own rights do not change), without
   the container's entry — `.git` and `.nibux` keep one for reading. (A "deny" entry does not do this: Windows
