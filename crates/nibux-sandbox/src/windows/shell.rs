@@ -1,0 +1,228 @@
+//! What the Windows driver says to the system, as text: the PowerShell line of a one-shot command, a program's
+//! command line, where a program is on the child's PATH, the environment block. No system call here: every rule is
+//! tested on any system.
+use std::path::{Path, PathBuf};
+
+/// Run before every one-shot command, so that every caller reads and writes UTF-8 whatever the machine's code page:
+/// what the command prints, what it reads on its standard input, what it pipes to a program. Progress records are
+/// off: with its outputs piped, PowerShell would write them as XML on standard error.
+pub(crate) const PROLOGUE: &str = "$ProgressPreference = 'SilentlyContinue'; \
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::InputEncoding = [Console]::OutputEncoding; \
+$OutputEncoding = [Console]::OutputEncoding\n";
+
+/// The most characters `CreateProcessW` takes as one command line (32 767 with its end).
+pub(crate) const LONGEST_LINE: usize = 32_766;
+
+/// Windows PowerShell 5.1 by its full path under `system_root` (no PATH lookup), running `script` after the prologue.
+/// The script travels as base64 of its UTF-16LE text: no quoting rule of the command line touches it.
+pub(crate) fn powershell(system_root: &str, script: &str) -> Vec<String> {
+    let exe = format!(r"{}\System32\WindowsPowerShell\v1.0\powershell.exe", system_root.trim_end_matches('\\'));
+    let text: Vec<u8> = format!("{PROLOGUE}{script}").encode_utf16().flat_map(u16::to_le_bytes).collect();
+    [exe.as_str(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &base64(&text)]
+        .iter().map(|s| s.to_string()).collect()
+}
+
+/// Standard base64, padded.
+pub(crate) fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for group in bytes.chunks(3) {
+        let n = group.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - group.len()));
+        for i in 0..4 {
+            if i <= group.len() {
+                out.push(LETTERS[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// One argument as the C runtime of the program will split it back: quoted when it holds a space or a quote, a
+/// quote written `\"`, and the backslashes before a quote (or before the closing one) doubled.
+fn argument(word: &str) -> String {
+    if !word.is_empty() && !word.contains([' ', '\t', '\n', '\u{b}', '"']) {
+        return word.to_string();
+    }
+    let mut out = String::from('"');
+    let mut backslashes = 0;
+    for c in word.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                out.extend(std::iter::repeat_n('\\', 2 * backslashes + 1));
+                backslashes = 0;
+            }
+            _ => {
+                out.extend(std::iter::repeat_n('\\', backslashes));
+                backslashes = 0;
+            }
+        }
+        if c != '\\' {
+            out.push(c);
+        }
+    }
+    out.extend(std::iter::repeat_n('\\', 2 * backslashes));
+    out.push('"');
+    out
+}
+
+/// The command line of `argv`, refused by name when Windows cannot take it.
+pub(crate) fn command_line(argv: &[String]) -> Result<String, String> {
+    let line = argv.iter().map(|a| argument(a)).collect::<Vec<_>>().join(" ");
+    let units = line.encode_utf16().count();
+    if units > LONGEST_LINE {
+        return Err(format!("the command is too long for one Windows command line ({units} characters once written for \
+                            {}, the most is {LONGEST_LINE}): give its text by a file or on its standard input", argv[0]));
+    }
+    if line.contains('\0') {
+        return Err("the command holds a NUL character, which a Windows command line cannot carry".to_string());
+    }
+    Ok(line)
+}
+
+/// The value of the variable `name` in `env`, its name compared as Windows does (any case).
+pub(crate) fn variable<'a>(env: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    env.iter().rev().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+}
+
+/// Where `program` is, as the CHILD would find it: a path is taken as given (a relative one from `cwd`), a bare name
+/// is looked for in the folders of the child's own PATH — never in the project by default, where a command could
+/// have planted a program of that name. A name without an extension tries the child's PATHEXT. A batch file is
+/// refused by name: Windows runs it through `cmd.exe`, whose own quoting rules the arguments would have to survive.
+pub(crate) fn resolved(program: &str, env: &[(String, String)], cwd: &str, is_file: &dyn Fn(&str) -> bool) -> Result<String, String> {
+    let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    let has_extension = name.rfind('.').is_some_and(|dot| dot > 0 && dot + 1 < name.len());
+    let extensions: Vec<String> = if has_extension {
+        vec![String::new()]
+    } else {
+        variable(env, "PATHEXT").unwrap_or(".COM;.EXE;.BAT;.CMD").split(';').filter(|e| e.starts_with('.')).map(str::to_string).collect()
+    };
+    let rooted = program.starts_with(['\\', '/']) || program.as_bytes().get(1) == Some(&b':');
+    let folders: Vec<String> = if rooted {
+        vec![String::new()]
+    } else if program.contains(['\\', '/']) {
+        vec![format!("{}\\", cwd.trim_end_matches('\\'))]
+    } else {
+        variable(env, "PATH").unwrap_or("").split(';').map(|f| f.trim_matches('"')).filter(|f| !f.is_empty())
+            .map(|f| format!("{}\\", f.trim_end_matches('\\'))).collect()
+    };
+    let found = folders.iter().flat_map(|folder| extensions.iter().map(move |e| format!("{folder}{program}{e}"))).find(|p| is_file(p));
+    match found {
+        None => Err(format!("{program}: no such program on the PATH given to it")),
+        Some(path) if [".bat", ".cmd"].iter().any(|e| path.to_ascii_lowercase().ends_with(e)) => Err(format!(
+            "{path} is a batch file: Windows runs it through cmd.exe, which nibux does not do for it; start it as \
+             cmd.exe /d /c … or start the program it calls")),
+        Some(path) => Ok(path),
+    }
+}
+
+/// The environment block of `CreateProcessW` (UTF-16): `NAME=value` then a NUL for each, sorted by name as Windows
+/// compares them, and a last NUL. Two names that differ only by case are one variable: the last given is kept.
+pub(crate) fn environment_block(env: &[(String, String)]) -> Result<Vec<u16>, String> {
+    let mut vars: Vec<(String, &str, &str)> = Vec::new();
+    for (name, value) in env {
+        if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
+            return Err(format!("the variable {name:?} cannot be given to a Windows program (an empty name, a '=' or a NUL)"));
+        }
+        let key = name.to_uppercase();
+        vars.retain(|(k, _, _)| *k != key);
+        vars.push((key, name, value));
+    }
+    vars.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut block: Vec<u16> = vars.iter().flat_map(|(_, name, value)| format!("{name}={value}\0").encode_utf16().collect::<Vec<_>>()).collect();
+    if block.is_empty() {
+        block.push(0);
+    }
+    block.push(0);
+    Ok(block)
+}
+
+/// `path` without the `\\?\` prefix `canonicalize` gives on Windows: a program's directory and PowerShell's
+/// location do not take that form. A path that needs the prefix (not a drive's nor a share's) is left as it is.
+pub(crate) fn plain(path: &Path) -> PathBuf {
+    let Some(text) = path.to_str() else { return path.to_path_buf() };
+    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{share}"));
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
+        items.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn base64_is_the_standard_one_with_its_padding() {
+        for (plain, coded) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")] {
+            assert_eq!(base64(plain.as_bytes()), coded);
+        }
+        assert_eq!(base64(&[0xfb, 0xff, 0xfe]), "+//+");
+    }
+
+    #[test]
+    fn a_command_is_powershell_by_its_full_path_and_its_script_encoded_after_the_prologue() {
+        let argv = powershell(r"C:\Windows\", "echo hi");
+        assert_eq!(argv[..7], [r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                               "-ExecutionPolicy", "Bypass", "-EncodedCommand"]);
+        let text: Vec<u8> = format!("{PROLOGUE}echo hi").encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(argv[7], base64(&text), "the prologue first, then the script, as UTF-16LE");
+        assert!(PROLOGUE.contains("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)"));
+    }
+
+    #[test]
+    fn an_argument_is_quoted_as_the_c_runtime_splits_it_back() {
+        let line = |words: &[&str]| command_line(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>()).unwrap();
+        assert_eq!(line(&["a.exe", "plain", r"C:\dir\file"]), r"a.exe plain C:\dir\file");
+        assert_eq!(line(&["a.exe", "two words", ""]), r#"a.exe "two words" """#);
+        assert_eq!(line(&["a.exe", r#"say "hi""#]), r#"a.exe "say \"hi\"""#);
+        assert_eq!(line(&["a.exe", r"C:\my dir\"]), r#"a.exe "C:\my dir\\""#, "a last backslash must not escape the closing quote");
+        assert_eq!(line(&["a.exe", r#"a\\"b"#]), r#"a.exe "a\\\\\"b""#);
+        assert_eq!(line(&["a.exe", r"a\\b c"]), r#"a.exe "a\\b c""#, "backslashes not before a quote stay as they are");
+    }
+
+    #[test]
+    fn a_line_too_long_for_windows_is_refused_by_name() {
+        let said = command_line(&["p.exe".to_string(), "x".repeat(LONGEST_LINE)]).unwrap_err();
+        assert!(said.contains("too long") && said.contains("32766"), "{said}");
+    }
+
+    #[test]
+    fn a_program_is_found_on_the_childs_path_never_in_the_project_and_a_batch_file_is_refused() {
+        let files = [r"C:\tools\node.exe", r"C:\tools\npx.cmd", r"C:\proj\bin\tool.exe", r"C:\proj\git.exe", r"D:\abs\x.exe"];
+        let is_file = |p: &str| files.iter().any(|f| f.eq_ignore_ascii_case(p));      // as the file system there: any case
+        let env = pairs(&[("Path", r"C:\empty;C:\tools\"), ("PATHEXT", ".COM;.EXE;.CMD")]);
+        assert_eq!(resolved("node", &env, r"C:\proj", &is_file).unwrap(), r"C:\tools\node.EXE", "the ending as PATHEXT writes it");
+        assert_eq!(resolved("node.exe", &env, r"C:\proj", &is_file).unwrap(), r"C:\tools\node.exe");
+        assert_eq!(resolved(r"bin\tool", &env, r"C:\proj", &is_file).unwrap(), r"C:\proj\bin\tool.EXE", "a relative path, from the project");
+        assert_eq!(resolved(r"D:\abs\x.exe", &env, r"C:\proj", &is_file).unwrap(), r"D:\abs\x.exe");
+        assert!(resolved("git", &env, r"C:\proj", &is_file).unwrap_err().contains("no such program"), "the project is not on the PATH");
+        assert!(resolved("npx", &env, r"C:\proj", &is_file).unwrap_err().contains("batch file"));
+        assert!(resolved("node", &pairs(&[]), r"C:\proj", &is_file).is_err(), "no PATH given: nothing is found");
+    }
+
+    #[test]
+    fn the_environment_block_is_sorted_and_one_name_whatever_its_case_is_one_variable() {
+        let block = environment_block(&pairs(&[("b", "2"), ("Path", "old"), ("A", "1"), ("PATH", "new")])).unwrap();
+        assert_eq!(String::from_utf16(&block).unwrap(), "A=1\0b=2\0PATH=new\0\0");
+        assert_eq!(environment_block(&[]).unwrap(), [0, 0]);
+        assert!(environment_block(&pairs(&[("A=B", "x")])).is_err() && environment_block(&pairs(&[("A", "x\0y")])).is_err());
+    }
+
+    #[test]
+    fn a_canonical_path_loses_its_prefix_where_it_can() {
+        assert_eq!(plain(Path::new(r"\\?\C:\Users\me\p")), PathBuf::from(r"C:\Users\me\p"));
+        assert_eq!(plain(Path::new(r"\\?\UNC\server\share\p")), PathBuf::from(r"\\server\share\p"));
+        assert_eq!(plain(Path::new(r"C:\p")), PathBuf::from(r"C:\p"));
+        assert_eq!(plain(Path::new(r"\\?\Volume{1}\p")), PathBuf::from(r"\\?\Volume{1}\p"));
+        assert_eq!(plain(Path::new("/work/p")), PathBuf::from("/work/p"));
+    }
+}

@@ -1,0 +1,69 @@
+//! The Windows driver: an AppContainer and a Job Object.
+//! - `container`: the AppContainer of each level. A process in it has no capability: no network; and no file but
+//!   those whose access list names the container — nothing of the home, so its secrets are out of reach unnamed.
+//! - `acl`, `grants`: the policy as entries in access lists. The project: read and run (read-only level) or modify
+//!   (project level); `.git` and `.nibux`: every change denied; each secret file: everything denied; each folder
+//!   opened with `--read`: read and run. Given once for the life of the process, checked at each command.
+//! - `spawn`, `job`, `pipe`: the process, created suspended in the container, put in a job, then let run.
+//! - `shell`: the text of it all — a one-shot command is a Windows PowerShell 5.1 script.
+//!
+//! Not here in this version, each refused by name: the proxied network (a container reaches a local proxy only
+//! with an administrator's loopback exemption) and the opened one.
+pub(crate) mod shell;
+
+#[cfg(windows)]
+mod acl;
+#[cfg(windows)]
+mod container;
+#[cfg(windows)]
+mod grants;
+#[cfg(windows)]
+mod job;
+#[cfg(windows)]
+mod pipe;
+#[cfg(windows)]
+pub(crate) mod spawn;
+
+#[cfg(windows)]
+pub(crate) use driver::{confine, Confinement};
+#[cfg(windows)]
+pub(crate) use grants::{entries, release};
+
+#[cfg(windows)]
+mod driver {
+    use super::{container, grants, shell};
+    use crate::{Asked, Network, Policy, SandboxError};
+    use std::path::Path;
+
+    /// What confines a process on Windows: the container it is created in, and its hold on what the container was
+    /// given of the project.
+    pub(crate) struct Confinement {
+        pub(crate) container: &'static container::Container,
+        _hold: grants::Use,
+    }
+
+    /// The command line that runs what is `asked`, and the container it runs in, the container given what `policy`
+    /// says. `env` is the child's environment: a program is found on ITS path.
+    pub(crate) fn confine(asked: Asked<'_>, policy: &Policy, scratch: &Path, env: &[(String, String)]) -> Result<(Vec<String>, Confinement), SandboxError> {
+        if policy.network != Network::Isolated {
+            return Err(SandboxError::WindowsNetwork(policy.network));
+        }
+        let argv = match asked {
+            Asked::Line(script) => shell::powershell(&system_root(), script),
+            Asked::Program(argv) => {
+                let cwd = shell::plain(&policy.project);
+                let program = shell::resolved(&argv[0], env, &cwd.to_string_lossy(), &|path| Path::new(path).is_file()).map_err(SandboxError::Spawn)?;
+                std::iter::once(program).chain(argv[1..].iter().cloned()).collect()
+            }
+        };
+        shell::command_line(&argv).map_err(SandboxError::Spawn)?;   // refused here, before anything is given on disk
+        let container = container::of(policy.level).map_err(SandboxError::Spawn)?;
+        let hold = grants::prepare(policy, container, scratch)?;
+        Ok((argv, Confinement { container, _hold: hold }))
+    }
+
+    /// Where Windows is, as nibux's own environment says (PowerShell is started by its full path under it).
+    fn system_root() -> String {
+        std::env::var("SystemRoot").ok().filter(|root| !root.is_empty()).unwrap_or_else(|| r"C:\Windows".to_string())
+    }
+}
