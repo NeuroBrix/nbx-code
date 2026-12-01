@@ -89,7 +89,7 @@ impl Http {
 
 impl Http {
     /// One connection: its host judged by the session's network from its name first (no lookup of a name the network
-    /// does not open), then resolved and judged again by its address (a host not on this machine recorded, refused by
+    /// does not open), then resolved and each address judged again (only the allowed ones tried, in order) (a host not on this machine recorded, refused by
     /// name when the network does not open it), then reached at the address judged.
     fn connect(&mut self, wait: Duration) -> Result<Connection, McpError> {
         let unreached = |e: TlsError, origin: String| match e {
@@ -99,14 +99,16 @@ impl Http {
         if !self.gate.may_look_up(&self.address.host) {
             return Err(self.refused(crate::gate::literal(&self.address.host)));
         }
-        let at = nibux_tls::resolve(&self.address).map_err(|e| unreached(e, self.address.origin()))?;
-        if let Some(allowed) = self.gate.judge(&self.address.host, at.ip()) {
-            if !allowed {
-                return Err(self.refused(Some(at.ip())));
-            }
-            self.contacts.push(Contact { server: self.server.clone(), host: self.address.host.clone(), port: self.address.port, allowed });
+        let all = nibux_tls::resolve(&self.address).map_err(|e| unreached(e, self.address.origin()))?;
+        let verdicts: Vec<_> = all.iter().map(|at| (*at, self.gate.judge(&self.address.host, at.ip()))).collect();
+        let allowed: Vec<_> = verdicts.iter().filter(|(_, v)| *v != Some(false)).map(|(at, _)| *at).collect();
+        if allowed.is_empty() {
+            return Err(self.refused(Some(all[0].ip())));
         }
-        nibux_tls::connect_at(&self.address, at, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()))
+        if verdicts.iter().any(|(_, v)| *v == Some(true)) {     // a host not on this machine, reached: recorded once
+            self.contacts.push(Contact { server: self.server.clone(), host: self.address.host.clone(), port: self.address.port, allowed: true });
+        }
+        nibux_tls::connect_any(&self.address, &allowed, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()))
     }
 
     /// The connection refused by the network, recorded; `at` when the host was looked up.

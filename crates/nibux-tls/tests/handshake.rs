@@ -105,3 +105,22 @@ fn a_server_that_never_answers_the_handshake_is_left_within_the_wait() {
     assert!(e.to_string().contains("did not finish in time"), "{e}");
     drop(listener);
 }
+
+/// A name may resolve to several addresses, and the first one may refuse (a container's `localhost` is `::1` first while
+/// a server listens on `127.0.0.1` only, as llama.cpp does by default). Each address is tried in order, as curl does:
+/// the first that accepts is reached, the certificate still checked against the name.
+#[test]
+fn every_address_a_name_resolves_to_is_tried_in_order_until_one_accepts() {
+    let pki = Pki::new("several");
+    let port = serve(&pki.leaf(&["localhost"]), pong);
+    let refusing = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();   // dropped: nothing listens there now
+    let listening: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+    let mut connection = nibux_tls::connect_any(&at(port), &[refusing, listening], Duration::from_secs(5), &trusting(&pki, Roots::System))
+        .expect("the second address is reached when the first refuses");
+    connection.write_all(b"ping").unwrap();
+    let mut answer = String::new();
+    connection.read_to_string(&mut answer).unwrap();
+    assert_eq!(answer, "pong");
+    let none = nibux_tls::connect_any(&at(port), &[refusing], Duration::from_secs(5), &trusting(&pki, Roots::System)).err().unwrap();
+    assert!(none.to_string().contains(&format!("localhost:{port}")), "every address refused: said by the name: {none}");
+}

@@ -21,7 +21,7 @@ mod refused;
 mod trust;
 
 pub use address::{Address, Scheme};
-pub use connect::{connect, connect_at, resolve, Connection};
+pub use connect::{connect, connect_any, connect_at, resolve, Connection};
 pub use trust::{Roots, Settings, Tls};
 
 use std::fmt;
