@@ -45,8 +45,8 @@ function global:ConvertTo-NibuxRealPath([string]$Given, [bool]$Literal) {
     if ($Given -like 'Project:*') {
         $prefix = (Get-PSDrive Project).Root.TrimEnd('\')
         $rest = $Given.Substring(8).TrimStart('\', '/')
-    } elseif ($Given -match '^([\\/]|[^\\/:]+:)' -or (Get-Location).Provider.Name -ne 'FileSystem') {
-        return $Given                                   # rooted, on a drive, or not a file: as it is
+    } elseif ($Given -match '^([\\/]|[^\\/:]+:)' -or $Given.Contains('::') -or (Get-Location).Provider.Name -ne 'FileSystem') {
+        return $Given                                   # rooted, on a drive, named with its provider, or not a file: as it is
     } else {
         $prefix = (Get-Location).ProviderPath.TrimEnd('\')
         $rest = $Given

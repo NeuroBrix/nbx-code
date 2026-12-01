@@ -352,7 +352,7 @@ fn a_ledger_that_cannot_be_written_refuses_the_command_and_changes_nothing() {
 #[test]
 fn a_command_that_outlives_its_time_is_stopped_with_everything_it_started() {
     // the command starts another PowerShell, which says it began, waits, then writes `late`
-    let script = |wait: u32| format!(r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "[IO.File]::WriteAllText('begun', 'x'); Start-Sleep -Seconds {wait}; [IO.File]::WriteAllText('late', 'x')""#);
+    let script = |wait: u32| format!(r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "[IO.File]::WriteAllText('begun', 'x'); [Threading.Thread]::Sleep({wait}000); [IO.File]::WriteAllText('late', 'x')""#);
     let open_world = world("timeout-free");
     let (code, text) = free(&open_world, &script(1));
     assert!(open_world.project.join("late").exists(), "RED control: left to run, the second process writes its file (exit {code}): {text}");
@@ -386,10 +386,10 @@ fn only_the_environment_given_reaches_the_command() {
     assert!(out.output.trim_end().ends_with("token="), "the command read the secret variable: {}", out.output);
     assert_eq!(out.stripped, [("API_TOKEN".to_string(), TOKEN.to_string())]);
     // what was given, the private directory under the names Windows wants it (TEMP, TMP, LOCALAPPDATA) and ours
-    // (TMPDIR), the variables no Windows program starts without (the library's `SYSTEM_VARS`), and the module path
-    // PowerShell keeps for itself
+    // (TMPDIR), the variables no Windows program starts without (the library's `SYSTEM_VARS`), and the two
+    // PowerShell sets for itself as it starts (its module path, and the execution policy of its command line)
     let allowed = ["PATH", "KEPT", "TMPDIR", "TEMP", "TMP", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT",
-                   "PSMODULEPATH"];
+                   "PSMODULEPATH", "PSEXECUTIONPOLICYPREFERENCE"];
     let seen = names(&out.output);
     assert!(seen.contains(&"KEPT".to_string()) && seen.contains(&"SYSTEMROOT".to_string()), "control: what is given arrives: {seen:?}");
     let more: Vec<&String> = seen.iter().filter(|n| !allowed.contains(&n.as_str())).collect();
@@ -416,9 +416,17 @@ fn entries(paths: &[PathBuf]) -> Vec<(String, usize)> {
     paths.iter().map(|p| (p.display().to_string(), access_entries(p).unwrap())).collect()
 }
 
-/// The access list of each of `paths`, as text.
+/// The access list of each of `paths`, as text (SDDL): every entry in its order, with its rights, whom it names and
+/// whether it is inherited, and whether the list inherits at all (`P` when it does not). One mark is left out of the
+/// comparison, `AI` ("the inherited entries were computed by the system"): Windows sets it on a list the first time
+/// the list is written through its access-list calls, and a file a program just made has its inherited entries
+/// without it. It says nothing of who may do what.
 fn lists(paths: &[PathBuf]) -> Vec<(String, String)> {
-    paths.iter().map(|p| (p.display().to_string(), access_list(p).unwrap())).collect()
+    let unmarked = |sddl: String| match sddl.split_once('(') {
+        Some((flags, entries)) => format!("{}({entries}", flags.replace("AI", "")),
+        None => sddl,
+    };
+    paths.iter().map(|p| (p.display().to_string(), unmarked(access_list(p).unwrap()))).collect()
 }
 
 fn server_argv() -> Vec<String> {
@@ -491,7 +499,11 @@ fn a_long_lived_program_talks_on_its_pipes_and_cannot_write_outside_the_project(
 #[test]
 fn a_stopped_program_takes_what_it_started_with_it_and_a_batch_file_is_refused_by_name() {
     let w = world("long-stop");
-    fs::write(w.project.join("server.ps1"), r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "[Console]::Out.WriteLine('begun'); Start-Sleep -Seconds 20; [IO.File]::WriteAllText('late', 'x')""#).unwrap();
+    // a long-lived program is started as it is, without the prologue of a command: this one uses .NET only
+    fs::write(w.project.join("server.ps1"), r#"$second = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", '-NoLogo -NoProfile -NonInteractive -Command "[Console]::Out.WriteLine(''begun''); [Threading.Thread]::Sleep(20000); [IO.File]::WriteAllText(''late'', ''x'')"'
+$second.UseShellExecute = $false
+[Diagnostics.Process]::Start($second).WaitForExit()
+"#).unwrap();
     let p = policy(&w, Level::Project);
     let mut running = start(&server_argv(), &p, &env()).unwrap();
     let mut line = String::new();
@@ -565,7 +577,7 @@ fn helper_one_command_in_another_process() {
     assert!(Path::new(&project).join("made").exists(), "the command ran ({code:#x}): {text}");
     assert!(access_entries(Path::new(&project)).unwrap() > 0, "control: the project is given while this process lives");
     if std::env::var("NIBUX_SANDBOX_TEST_END").as_deref() == Ok("killed") {
-        println!("ready");
+        println!("\nready");
         std::thread::sleep(Duration::from_secs(120));
     }
 }
