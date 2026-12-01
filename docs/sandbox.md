@@ -164,23 +164,41 @@ PS> (Get-Location).ProviderPath     C:\Users\you\work\project\
 
 ### What NBX Code changes on disk, and puts back
 
-To give the container the project, NBX Code changes access lists, for two identities of its own,
-`nibux.sandbox.project` and `nibux.sandbox.read-only` (one per level: Windows registers them as AppContainer
-profiles of your account):
+Each project has AppContainers of its own, one per level: `nibux.project.<id>` and `nibux.read-only.<id>`, where
+`<id>` is drawn from the project's path (the start of its SHA-256), so a project gets the same ones in every NBX
+Code you run, and two projects never share one. A command reaches only its own project and the folders opened for
+it: never another project, whether this NBX Code gave it (a subagent working in a worktree, which is a project of
+its own) or another NBX Code of yours did. Windows creates a process in a container only once a profile of that name
+is registered for your account, so NBX Code registers it when it gives the project, and deletes it when it puts the
+project back: no profile is left in your registry.
 
-- the project (and each folder opened with `--read`) gets an entry for the container, which Windows carries to
+To give its container the project, NBX Code changes access lists:
+
+- first, `.git`, `.nibux` and each secret file are cut out of the project: their access lists stop inheriting from
+  it (a copy of every inherited entry is kept, so your own rights do not change), without any container's entry —
+  `.git` and `.nibux` keep one for reading, for the project's own containers only. (A "deny" entry does not do this:
+  Windows ignores one that names an AppContainer.) This comes before the project is given, so there is no instant at
+  which they inherit the container's access;
+- then the project (and each folder opened with `--read`) gets an entry for the container, which Windows carries to
   every file in it — between one and two seconds for a project of 10 000 files on the CI's Windows machines, once, at
-  the first command (and about as long to take back at the end);
-- `.git`, `.nibux` and each secret file are cut out of that: while NBX Code runs their access lists stop
-  inheriting from the project (a copy of every inherited entry is kept, so your own rights do not change), without
-  the container's entry — `.git` and `.nibux` keep one for reading. (A "deny" entry does not do this: Windows
-  ignores one that names an AppContainer.)
+  the first command (and about as long to take back at the end).
 
-Each change is first written in a file under `~/.nibux` (`sandbox-acl-<process>-<time>.txt`: the path, and the list
-as it was), and put back when NBX Code ends. Two NBX Code of yours share the containers, so each changes these lists
-only while it holds `~/.nibux/sandbox.lock`: one putting a project back never falls between the other's steps. If NBX Code is killed, the next one you start puts back what the killed one
-left, before it does anything else. If that file cannot be written, no command runs (refused by name). `icacls
-<project>` shows the entry while NBX Code runs: a line naming an identifier that starts with `S-1-15-2-`.
+Links: a secret file that is a link (a symbolic link, a junction) is followed to where it leads, and cut there only
+if that place is in the project or an opened folder; elsewhere no container reaches it, and NBX Code leaves it
+alone. NBX Code reads and writes an access list through the file itself, never through a link: it never changes the
+access list of what a link points to, and a path reached through a link in a folder above it is refused by name.
+
+Each change is first written in a ledger under `~/.nibux` (`sandbox-acl-<process>-<time>.txt`: the path, and the
+list as it was; the profiles registered), which NBX Code marks as its own for as long as it runs (it holds
+`sandbox-acl-<process>-<time>.held` open). A ledger is rewritten as a whole only through a new file that then takes
+its name, so a ledger is always whole. What was changed is put back, and the profiles deleted, when the project is
+released: when a subagent that worked in a worktree ends, when the session ends, and at the latest when NBX Code
+ends. If NBX Code is killed, the next one you start puts back what the killed one left (and deletes its profiles),
+before it does anything else. Since the next NBX Code does what a ledger says, no command may write one: when your
+project holds your home folder, the home's `.nibux` is kept read-only, as the project's own `.nibux` is. Two NBX Code
+of yours change these lists only while holding `~/.nibux/sandbox.lock`: one putting a project back never falls
+between the other's steps. If the ledger cannot be written, no command runs (refused by name). `icacls <project>`
+shows the entry while NBX Code runs: a line naming an identifier that starts with `S-1-15-2-`.
 
 ## Limits
 
@@ -206,9 +224,12 @@ left, before it does anything else. If that file cannot be written, no command r
   - a project on a volume that keeps no permissions (FAT, exFAT) is refused by name;
   - while NBX Code runs, a change you make to the access list of the project is not carried into `.git`, `.nibux`
     or a secret file, and one you make to theirs is undone when NBX Code ends;
-  - two NBX Code running in the same project at once share the container's access to it, and the first to end
-    takes it back: a command the other is running then loses its access to the project (it is refused, never given
-    more), and the other gives it again at its next command.
+  - two NBX Code running in the same project at once share its containers, and the first to end takes the access
+    back and deletes the containers' profiles: a command the other is running then loses its access to the project
+    (it is refused, never given more), and the other gives it again, and registers the profile again, at its next
+    command;
+  - a project inside another project (a folder of it, given as a project on its own) is reached by the commands of
+    the outer one, as any folder of the outer project is.
 - Of what a command (a shell call, a hook, the editor's read) prints, NBX Code keeps the first 16 MiB and the last
   8 KiB; what lies between is counted and said where it was cut. The model sees at most 30 000 bytes of it. The
   editor refuses a file larger than that bound by name and leaves it unchanged: it never writes back a cut file.
