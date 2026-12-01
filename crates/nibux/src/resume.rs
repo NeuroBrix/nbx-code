@@ -30,7 +30,7 @@ pub(crate) struct Listed {
 /// Options that continue nothing are given back as they are.
 pub(crate) fn resumed(options: &Options) -> Result<Options, String> {
     let Some(resume) = &options.resume else { return Ok(options.clone()) };
-    let project = std::env::current_dir().and_then(|d| d.canonicalize()).map_err(|e| format!("the project directory: {e}"))?;
+    let project = crate::paths::project()?;
     let journal = journal_of(&project, resume)?;
     let events = Journal::read(&journal).map_err(|e| format!("{}: {e}", journal.display()))?;
     let header = &events[0].data["header"];
@@ -156,7 +156,7 @@ pub(crate) fn journal_of(project: &Path, resume: &Resume) -> Result<PathBuf, Str
     };
     let found = [named.clone(), dir.join(named), dir.join(format!("{}.jsonl", named.display()))].into_iter().find(|p| p.is_file())
         .ok_or_else(|| format!("{}: no such journal (nor in {})", named.display(), dir.display()))?;
-    let found = found.canonicalize().map_err(|e| format!("{}: {e}", found.display()))?;
+    let found = crate::paths::real(&found).map_err(|e| format!("{}: {e}", found.display()))?;
     if found.parent() != Some(dir.as_path()) {
         return Err(format!("{}: not a session of this project (its sessions are in {})", found.display(), dir.display()));
     }

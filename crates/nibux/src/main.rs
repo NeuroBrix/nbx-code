@@ -39,6 +39,7 @@ mod headless;
 mod home;
 mod in_clear;
 mod interrupt;
+mod paths;
 mod proxied;
 mod recorded;
 mod resume;
@@ -91,7 +92,7 @@ fn main() -> ExitCode {
 /// The settings under the command line (design page §36): the person's file, the project's two, the variables.
 fn layers() -> Result<Vec<settings::Given>, String> {
     let home = home::from_user_database()?;
-    let project = std::env::current_dir().and_then(|d| d.canonicalize()).map_err(|e| format!("the project directory: {e}"))?;
+    let project = crate::paths::project()?;
     let env: Vec<(String, String)> = std::env::vars().collect();
     settings::below_flags(&home, &project, &env)
 }

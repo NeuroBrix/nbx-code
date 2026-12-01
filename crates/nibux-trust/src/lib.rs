@@ -32,9 +32,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use shown::safe_path;
 use walk::{Resolved, Walk};
 
-/// A project's key in the store: its path as the file system names it.
+/// A project's key in the store: its path as the file system names it, and as the person does (on Windows without
+/// the `\\?\` prefix `canonicalize` gives to a drive's path).
 fn key(project: &Path) -> String {
-    project.canonicalize().unwrap_or_else(|_| project.to_path_buf()).display().to_string()
+    let real = project.canonicalize().unwrap_or_else(|_| project.to_path_buf()).display().to_string();
+    match real.strip_prefix(r"\\?\") {
+        Some(plain) if cfg!(windows) && plain.as_bytes().get(1) == Some(&b':') => plain.to_string(),
+        _ => real,
+    }
 }
 
 /// What a project's `.nibux/` brings.
