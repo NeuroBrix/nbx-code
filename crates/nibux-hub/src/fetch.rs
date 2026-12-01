@@ -1,8 +1,9 @@
 //! A model's file fetched from the link the hub signed, into a folder the caller chose: over https only (each
 //! redirection too), through the person's proxy and TLS settings (`nibux-tls`), with NO token — the link is on another
 //! host than the hub's, and this module is never given one. The file is written as a new file beside its name, its
-//! sha256 computed as it comes (`ring`, rustls's own provider) and always checked against the hub's, then renamed to its
-//! name; on any failure the new file is removed, and a file already at the name is left as it was.
+//! sha256 computed as it comes (`ring`, rustls's own provider) and always checked against the hub's, then given its
+//! name, never over a file already there (`named`); on any failure the new file is removed, and a file already at the
+//! name is left as it was.
 //!
 //! Bounded, each said by name when it ends a fetch:
 //! - in size: never more bytes than the hub publishes for the file (`Expected::bytes`): a host that declares more is
@@ -95,13 +96,29 @@ pub fn fetch(url: &str, tls: &Tls, folder: &Path, file_name: &str, expected: Exp
                                 file, and was removed", expected.sha256.to_ascii_lowercase()).into());
         }
         let path = folder.join(file_name);
-        std::fs::rename(&part, &path).map_err(|e| format!("{} could not be renamed to {}: {e}", part.display(), path.display()))?;
+        named(&part, &path)?;
         Ok(Fetched { path, bytes, sha256: got })
     })();
     if kept.is_err() {
         let _ = std::fs::remove_file(&part);
     }
     kept
+}
+
+/// `part` given the name `path`, never over a file already there (another run may have put one there since the
+/// caller looked): a hard link made at `path`, which fails when the name is taken on every system, then `part`
+/// removed; on a file system without hard links, a rename after a last look.
+fn named(part: &Path, path: &Path) -> Result<(), String> {
+    let taken = || format!("{} already exists: nibux never replaces a container, and the file it fetched was removed", path.display());
+    match std::fs::hard_link(part, path) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(part);
+            Ok(())
+        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(taken()),
+        Err(_) if std::fs::symlink_metadata(path).is_ok() => Err(taken()),
+        Err(_) => std::fs::rename(part, path).map_err(|e| format!("{} could not be renamed to {}: {e}", part.display(), path.display())),
+    }
 }
 
 /// What bounds one fetch: the most bytes, the instant the whole transfer must be done by (`allowed` after its start),
@@ -306,6 +323,22 @@ mod tests {
         let mut digest = Context::new(&SHA256);
         digest.update(b"a NeuroBrix container, for the test\n");
         assert_eq!(hex(digest.finish().as_ref()), "e6e01bfc6ddb941d73f0b32474103c52b1b08839e99f54fff4a0da61d81f1659");
+    }
+
+    #[test]
+    fn the_fetched_file_never_takes_the_name_of_a_file_already_there() {
+        let dir = std::env::temp_dir().join(format!("nibux-fetch-named-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (part, path) = (dir.join(".f.nbx.1.part"), dir.join("f.nbx"));
+        std::fs::write(&part, b"fetched").unwrap();
+        std::fs::write(&path, b"the person's own").unwrap();
+        assert!(named(&part, &path).unwrap_err().contains("already exists"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"the person's own", "never replaced");
+        std::fs::remove_file(&path).unwrap();
+        named(&part, &path).unwrap();
+        assert_eq!((std::fs::read(&path).unwrap(), part.exists()), (b"fetched".to_vec(), false), "named, the partial name gone");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

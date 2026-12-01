@@ -6,7 +6,9 @@
 //!    the licence, its page, each escaped) and asked at the terminal (`licence::accept`: `yes` typed, nothing else;
 //!    without a terminal, refused by name). Accepted, it is recorded on the hub (`{"accept": true}`), and the link is
 //!    asked again ONCE: a second refusal is said, never asked again. Refused: nothing is posted, exit 1.
-//! 3. The file is fetched over https from the host the link names, which is never sent the token (`fetch`), into the
+//! 3. A file already at the hub's file name in the folder is never replaced: refused by name, with the command that
+//!    installs it, nothing fetched (the fetch's last step never replaces one either: `fetch`).
+//!    The file is fetched over https from the host the link names, which is never sent the token (`fetch`), into the
 //!    person's folder or the engine's store (`folder.rs`), under the hub's file name checked to be a plain `.nbx`
 //!    name, its sha256 always checked against the hub's (an answer without one is refused, nothing fetched), never
 //!    more bytes than the size read in 0, within a deadline for the whole transfer (`fetch::deadline_for`). A
@@ -42,6 +44,13 @@ pub(super) fn get(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result
         Ok(found) => found,
         Err(code) => return Ok(code),
     };
+    let existing = folder.join(&container.file_name);
+    if std::fs::symlink_metadata(&existing).is_ok() {
+        let command = crate::command_line::shown(Path::new("neurobrix"), &import_args(&stored.hub, slug, &existing, false));
+        eprintln!("nibux: {} already exists: nibux never replaces a container, and fetched nothing; to install that file, run \
+                   {command}; to fetch the hub's again, move it away first", existing.display());
+        return Ok(FAILED);
+    }
     if let Some(deprecation) = &container.deprecation {
         let why = deprecation.reason.as_deref().map_or_else(String::new, |reason| format!(": {}", nibux_trust::safe(reason)));
         eprintln!("nibux: {slug} is deprecated since {}{why}", nibux_hub::store::day(deprecation.since.seconds));
