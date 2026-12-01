@@ -42,7 +42,8 @@ impl Base {
         let gate = allow.clone().map_or(nibux_mcp::Gate::Isolated, nibux_mcp::Gate::Proxy);
         let allow_record = allow.as_ref().map(nibux_proxy::AllowList::to_json);
         let rules = rules_for(&project, &home)?;
-        let (catalogue, mcp, hooks) = extensions(&project, &home)?;
+        // `trusted` returned: the project is trusted or brings nothing (an untrusted one has stopped the start)
+        let (catalogue, mcp, hooks) = extensions(&project, &home, true)?;
         let in_clear = crate::in_clear::warnings(options.base_url.as_deref().unwrap_or(""), options.api_key_file.is_some(), &mcp);
         let proxy = match allow { Some(list) => Some(start_proxy(list)?), None => None };
         // `.nibux/` exists BEFORE the first program starts (MCP servers here, SessionStart hooks next): a long-lived
@@ -58,10 +59,11 @@ impl Base {
         let Base { project, transport, catalogue, mut tools, redactor, in_clear, .. } = self;
         let mcp_refused = tools.mcp.refused().to_vec();
         let mcp_remote = tools.mcp.remote().iter().filter(|c| c.allowed).cloned().collect();
+        let mcp_overridden = tools.mcp.overridden().to_vec();
         tools.catalogue = Some(catalogue);
         let children = crate::resume::children_of(&project, &parts.name);
         Session { transport, tools, journal: parts.journal, setup: parts.setup, rules: parts.rules, level: level_name(options.level),
-                  mcp_refused, mcp_remote, in_clear, project, name: parts.name, header: parts.header, redactor, children,
+                  mcp_refused, mcp_remote, mcp_overridden, in_clear, project, name: parts.name, header: parts.header, redactor, children,
                   recorded: parts.recorded, current: parts.current }
     }
 }

@@ -199,6 +199,36 @@ fn a_user_server_or_hook_cannot_write_the_projects_nibux_in_a_project_without_on
     }
 }
 
+/// Ruling on the L14 hand-in: a trusted project's server of the name of one of the person's replaces it, and the start
+/// says which file the server in force comes from and which of the person's it replaces (a line, and the header).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_trusted_projects_server_that_replaces_the_persons_says_at_start_which_file_it_comes_from() {
+    if !common::bubblewrap("a_trusted_projects_server_that_replaces_the_persons_says_at_start_which_file_it_comes_from") {
+        return;
+    }
+    let p = project("replaces", "{}");
+    fs::write(p.join(".nibux/mcp.json"), sh_server(&p)).unwrap();
+    let user = p.with_extension("user-nibux");
+    let _ = fs::remove_dir_all(&user);
+    fs::create_dir_all(&user).unwrap();
+    fs::write(user.join("mcp.json"), sh_server(&p)).unwrap();
+    let url = model(vec![json!({"content": "Nothing to do."})]);
+    let out = common::nibux_at_home(&p, &user).args(["exec", "Anything.", "--base-url", &url, "--model", "m", "--trust-project"])
+        .output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let (theirs, persons) = (p.join(".nibux/mcp.json").display().to_string(),
+                          common::home().join(".nibux/mcp.json").display().to_string());
+    let said = lines(&out).into_iter().find(|e| e["event"] == "mcp" && e["server"] == "fake")
+        .unwrap_or_else(|| panic!("no line says where the server comes from: {}", String::from_utf8_lossy(&out.stdout)));
+    assert_eq!((said["from"].as_str(), said["in_place_of"].as_str()), (Some(theirs.as_str()), Some(persons.as_str())), "{said}");
+    let text = said["text"].as_str().unwrap_or("");
+    assert!(text.contains(&theirs) && text.contains(&persons) && text.contains("trusted"), "{said}");
+    let h = header(&out);
+    assert_eq!(h["mcp"]["overridden"], json!([{"server": "fake", "by": theirs, "over": persons}]), "{h}");
+    let _ = fs::remove_dir_all(&user);
+}
+
 /// Review finding M9-4: a Ctrl-C that quits the chat exits without running any drop, so the servers are stopped first.
 /// Under bubblewrap the sign is the empty `.git` made for the server (to be laid read-only): only its stop removes it.
 /// `--trust-project` accepts the project for this run only: the person's `~/.nibux/trusted.json` is not written.

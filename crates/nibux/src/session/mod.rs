@@ -118,6 +118,8 @@ pub(crate) struct Session {
     pub(crate) mcp_refused: Vec<(String, String)>,
     /// The hosts not on this machine the MCP servers reached at start, one line each on the screen (review finding M9-1).
     pub(crate) mcp_remote: Vec<nibux_mcp::Contact>,
+    /// A trusted project's servers in force in place of the person's of the same name: said at start.
+    pub(crate) mcp_overridden: Vec<nibux_mcp::Override>,
     /// What would travel in clear (`in_clear`): one warning line each, said at start.
     pub(crate) in_clear: Vec<String>,
     /// What a subagent's child takes of the session (design page §30): its project, name, header and redactor, and
@@ -229,6 +231,11 @@ impl Session {
 pub(crate) fn remote_line(contact: &nibux_mcp::Contact) -> String {
     format!("mcp server {}: reached {}:{}, a host not on this machine (allowed by the network's allow-list)",
             contact.server, contact.host, contact.port)
+}
+
+/// A trusted project's server in force in place of the person's of the same name, as the screen says it.
+pub(crate) fn overridden_line(o: &nibux_mcp::Override) -> String {
+    format!("mcp server {}: from {} (this project's, trusted), in place of yours from {}", o.name, o.by, o.over)
 }
 
 /// A new session's name: when it started and which process, as one plain file name; a second session of the same

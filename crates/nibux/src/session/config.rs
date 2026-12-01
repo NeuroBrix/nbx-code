@@ -106,10 +106,10 @@ pub(super) fn trusted(project: &Path, home: &Path, options: &Options, consent: &
 
 /// What extends a session (§25, §26, §28): the instruction files; the MCP servers, the person's, the project's, then
 /// each plugin's (named `<plugin>-<server>`); the hooks, the person's, the project's, then each plugin's. A malformed
-/// file stops the session by name.
-pub(super) fn extensions(project: &Path, home: &Path) -> Result<(Catalogue, McpConfig, Vec<Hook>), String> {
+/// file stops the session by name. `trusted`: whether the project's `.nibux/` may be used (`trusted`).
+pub(super) fn extensions(project: &Path, home: &Path, trusted: bool) -> Result<(Catalogue, McpConfig, Vec<Hook>), String> {
     let catalogue = instruction_files(home, project);
-    let mut mcp = mcp_config(project, home)?;
+    let mut mcp = mcp_config(project, home, trusted)?;
     let mut hook_files = vec![(home.join(".nibux").join("hooks.json"), None), (project.join(".nibux").join("hooks.json"), None)];
     for plugin in &catalogue.plugins {
         if let Some(file) = &plugin.mcp {
@@ -150,13 +150,13 @@ pub(super) fn hooks_from(project: &Path, files: &[(PathBuf, Option<PathBuf>)]) -
 }
 
 /// The MCP servers declared (design page §26): the user's file, then the project's, a project entry replacing a
-/// user entry of the same name; both optional; a malformed one stops the session by name.
-pub(super) fn mcp_config(project: &Path, home: &Path) -> Result<McpConfig, String> {
+/// user entry of the same name only when the project is trusted; both optional; a malformed one stops the session by name.
+pub(super) fn mcp_config(project: &Path, home: &Path, trusted: bool) -> Result<McpConfig, String> {
     let mut config = McpConfig::none();
     for (file, persons) in [(home.join(".nibux").join("mcp.json"), true), (project.join(".nibux").join("mcp.json"), false)] {
         if let Some(text) = config_text(project, &file)? {
             let entries = McpConfig::parse(&text, &file.display().to_string())?;
-            config = if persons { config.then_persons(entries) } else { config.then(entries) };
+            config = if persons { config.then_persons(entries) } else { config.then_project(entries, trusted) };
         }
     }
     Ok(config)

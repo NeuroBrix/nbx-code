@@ -26,7 +26,7 @@ pub fn bubblewrap(test: &str) -> bool {
 }
 
 /// The person's home, as the shell names it.
-fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     let out = Command::new("/bin/sh").arg("-c").arg("echo ~").output().unwrap();
     PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
 }

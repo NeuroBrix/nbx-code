@@ -106,6 +106,9 @@ impl Chat {
         for warning in &self.session.in_clear {
             self.board.write(&format!("{warning}\n"));
         }
+        for o in &self.session.mcp_overridden {
+            self.board.write(&format!("{}\n", crate::session::overridden_line(o)));
+        }
         for (_, why) in &self.session.mcp_refused {
             self.board.write(&format!("{why}\n"));
         }

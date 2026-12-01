@@ -861,8 +861,11 @@ decides nothing (the permissions brick decides each call, the sandbox confines e
 
 **Config.** The user's `<home>/.nibux/mcp.json`, then the project's `<project>/.nibux/mcp.json`; both optional, both
 `{"mcpServers": {"<name>": {"command": "...", "args": [...], "env": {...}} | {"url": "http://...", "headers": {...}}}}`.
-- A project entry replaces a user entry of the same name, whole (no merge of fields); the replacement is written
-  in the session's header (`"overridden"`: the name, the file that won, the file it replaced).
+- A project entry replaces a user entry of the same name, whole (no merge of fields), only once the project is
+  trusted (§29); the replacement is said at start (one line: the name, the project's file, the person's file it
+  replaces; the `mcp` event with `from` and `in_place_of` in stream-json) and written in the session's header
+  (`"overridden"`: the name, the file that won, the file it replaced). Not trusted, every project entry is ignored
+  by name and the person's kept (`Config::then_project`); the session gate of §29 already stops such a start.
 - A server's name is `[A-Za-z0-9_-]+`. A file that is not JSON, not of this shape, an entry with both or neither of
   `command` and `url`, a field of the wrong type, a bad name: the session does not start, refused by name (the file,
   the server, what is wrong) — as `rules.json` and `network.json` are.
@@ -1054,7 +1057,8 @@ runs confined like any other. Two pairs can compose one name (project plugin `a`
 server `c`: both `a-b-c`), and a plugin's server could take the name of an `mcp.json` server: a composed name already
 taken is refused by name (in the header's MCP refusals: the server, its file, the file of the one kept), never an
 override, or the person's allow rules and hook matchers on `mcp__a-b-c__*` would apply to another server (review finding M11-2).
-The override of §26 (the project's `mcp.json` replacing the person's entry of the same name) is unchanged.
+The override of §26 (the project's `mcp.json` replacing the person's entry of the same name, once the project is
+trusted, said at start) is unchanged.
 
 **Tests (red first):** the manifest (read, a bad name, a missing manifest, disabled, a duplicate); namespaced commands,
 skills, subagents; a plugin's rule; hooks — the matcher, exit 0 appended (post, prompt), exit 2 blocks (pre, prompt),

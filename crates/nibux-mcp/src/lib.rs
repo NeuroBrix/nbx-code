@@ -244,6 +244,11 @@ impl Servers {
     }
 
     /// What was refused at start, a server or one of its tools: (server, why).
+    /// The project's servers in force in place of the person's of the same name (a trusted project).
+    pub fn overridden(&self) -> &[Override] {
+        &self.overridden
+    }
+
     pub fn refused(&self) -> &[(String, String)] {
         &self.refused
     }

@@ -5,8 +5,11 @@ Protocol. NBX Code starts the servers you list, asks each for its tools, and off
 
 ## Configuration
 
-`~/.nibux/mcp.json` (yours) and `<project>/.nibux/mcp.json` (the project's); both are optional. A project entry
-with the same name as yours replaces it, and the session's record says so.
+`~/.nibux/mcp.json` (yours) and `<project>/.nibux/mcp.json` (the project's); both are optional. Once you trust the
+project (see [trust](trust.md)), a project entry with the same name as yours replaces it: the start says so in one
+line (the project's file and yours), and the session's record keeps it. A project you have not trusted never starts a
+session, so it never takes a name of yours; the configuration's own rule, should it be read, keeps yours and names
+each server of the project as ignored.
 
 ```json
 {"mcpServers": {

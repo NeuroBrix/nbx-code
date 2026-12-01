@@ -3,7 +3,7 @@
 //! end: the outcome, the answer or why, the session, the usage the server counted, the exit code).
 use crate::args::{Format, Options};
 use crate::builtins::{self, Act, Builtin, Here};
-use crate::session::{remote_line, Session};
+use crate::session::{overridden_line, remote_line, Session};
 use nibux_api::Cancel;
 use nibux_loop::{Asker, LoopEvent, Outcome};
 use nibux_permissions::Mode;
@@ -65,6 +65,11 @@ impl Shown {
         }
         for warning in &session.in_clear {                      // a secret over plain http to another machine: said (L12 review, MINOR-2)
             self.note(warning, json!({"event": "warning", "text": warning, "level": self.level}));
+        }
+        for o in &session.mcp_overridden {                       // a trusted project's server in place of the person's: said
+            let text = overridden_line(o);
+            self.note(&text, json!({"event": "mcp", "server": o.name, "from": o.by, "in_place_of": o.over, "text": text,
+                                    "level": self.level}));
         }
         for (server, why) in &session.mcp_refused {             // a server that failed at start: said, the session goes on
             self.note(why, json!({"event": "mcp", "server": server, "refused": why, "level": self.level}));
