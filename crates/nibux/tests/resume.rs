@@ -159,3 +159,27 @@ fn trust_is_checked_again_when_a_session_is_continued() {
     let out = exec(&p, "Two.", &["--continue", "--trust-project"]);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
 }
+
+/// Review finding C1, on the way a session is continued: a header whose `repeat_cycle` no build writes is refused by name
+/// (exit 64) before anything is asked, and the journal gets nothing.
+#[test]
+fn a_header_with_a_repeat_cycle_no_build_writes_is_not_continued() {
+    if !common::bubblewrap("a_header_with_a_repeat_cycle_no_build_writes_is_not_continued") {
+        return;
+    }
+    let p = project("badcycle");
+    let (url, _bodies) = model(vec![says("One."), says("Two.")]);
+    let first = exec(&p, "One.", &["--base-url", &url, "--model", "m"]);
+    assert_eq!(first.status.code(), Some(0), "{}", said(&first));
+    let journal = session_of(&first);
+    let text = fs::read_to_string(&journal).unwrap();
+    let mut header: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    header["data"]["header"]["repeat_cycle"] = json!(0);
+    let rest: Vec<&str> = text.lines().skip(1).collect();
+    fs::write(&journal, format!("{header}\n{}\n", rest.join("\n"))).unwrap();
+    let before = fs::read_to_string(&journal).unwrap();
+    let out = exec(&p, "Two.", &["--resume", journal.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(64), "{}", said(&out));
+    assert!(said(&out).contains("repeat_cycle 0"), "refused by name: {}", said(&out));
+    assert_eq!(fs::read_to_string(&journal).unwrap(), before, "nothing appended");
+}
