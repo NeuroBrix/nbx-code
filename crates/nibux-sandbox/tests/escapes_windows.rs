@@ -341,7 +341,8 @@ fn the_proxied_and_the_opened_network_are_refused_by_name_and_nothing_runs() {
 #[test]
 fn a_ledger_that_cannot_be_written_refuses_the_command_and_changes_nothing() {
     let w = world("ledger");
-    fs::write(w.home.join(".nibux"), "a file where the ledger's folder should be\n").unwrap();
+    fs::remove_dir_all(w.home.join(".nibux")).unwrap();              // the world's own, holding its planted hub token
+    fs::write(w.home.join(".nibux"),"a file where the ledger's folder should be\n").unwrap();
     let places = [w.project.clone(), w.project.join(".git"), w.project.join(".env")];
     let before = lists(&places);
     let refused = run("Set-Content made x", &policy(&w, Level::Project), &env(), Duration::from_secs(60)).err().map(|e| e.to_string()).unwrap_or_default();

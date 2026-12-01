@@ -67,7 +67,7 @@ fn link_said() -> String {
 pub fn writable(home: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(file(home)) {
         Ok(m) if m.file_type().is_symlink() => Err(link_said()),
-        Ok(m) if !m.is_file() => Err(format!("{SHOWN} is not a regular file: nibux does not write the hub's token there")),
+        Ok(m) if !m.is_file() => Err(format!("{SHOWN} is not a regular file: nibux neither reads nor writes the hub's token there")),
         _ => Ok(()),
     }
 }
@@ -75,9 +75,7 @@ pub fn writable(home: &Path) -> Result<(), String> {
 /// The login kept under `home`; `None` when there is none.
 pub fn read(home: &Path) -> Result<Option<Stored>, String> {
     let file = file(home);
-    if is_link(&file) {
-        return Err(link_said());
-    }
+    writable(home)?;                         // a link or a folder, said as such (Windows opens neither as a file)
     let mut handle = match no_follow().open(&file) {
         Ok(handle) => handle,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
