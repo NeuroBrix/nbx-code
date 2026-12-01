@@ -116,6 +116,20 @@ fn show(p: &Path) -> String {
 }
 
 #[cfg(test)]
+mod names {
+    /// Windows and macOS name files without regard to case: `.ENV` is the same file as `.env` there.
+    #[test]
+    fn a_secret_files_name_is_known_in_any_case() {
+        for name in [".ENV", ".Env.local", "KEY.PEM", "Server.Pem", "ID_RSA", "Id_ed25519"] {
+            assert!(super::is_secret_name(name), "{name}");
+        }
+        for name in ["environment", "pem", "id_", "readme.md"] {
+            assert!(!super::is_secret_name(name), "{name}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     //! The argument list for each level and network setting, and what is gathered on disk: card-less, any system.
     use super::*;

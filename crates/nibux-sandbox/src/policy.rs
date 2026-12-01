@@ -166,6 +166,19 @@ mod secrets {
         }
     }
 
+    /// More places credentials are kept: cargo's registry token, PostgreSQL's password file, Firefox's saved logins
+    /// (its profiles on the three systems), the Windows vault and PowerShell's secret store.
+    #[test]
+    fn more_credential_stores_are_secrets_of_the_home() {
+        let (home, project) = (Path::new("/h"), Path::new("/p"));
+        for place in [".cargo/credentials", ".cargo/credentials.toml", ".pgpass", ".mozilla/firefox/x.default/logins.json",
+                      "Library/Application Support/Firefox/Profiles/x/key4.db", "AppData/Roaming/Mozilla/Firefox/Profiles/x/logins.json",
+                      "AppData/Local/Microsoft/Vault/v", "AppData/Roaming/Microsoft/Vault/v",
+                      "AppData/Local/Microsoft/PowerShell/secretmanagement/localstore/s"] {
+            assert!(is_secret_path(home, project, &home.join(place)), "~/{place}");
+        }
+    }
+
     /// The person's settings file may hold the proxy's credentials: as hidden as their MCP and hook files.
     #[test]
     fn the_persons_settings_file_is_a_secret_as_their_mcp_and_hooks_files_are() {

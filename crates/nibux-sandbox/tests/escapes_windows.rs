@@ -634,9 +634,21 @@ fn helper_one_command_in_another_process() {
     let (code, text) = under(&p, "Set-Content made x");
     assert!(Path::new(&project).join("made").exists(), "the command ran ({code:#x}): {text}");
     assert!(access_entries(Path::new(&project)).unwrap() > 0, "control: the project is given while this process lives");
-    if std::env::var("NIBUX_SANDBOX_TEST_END").as_deref() == Ok("killed") {
-        println!("\nready");
-        std::thread::sleep(Duration::from_secs(120));
+    match std::env::var("NIBUX_SANDBOX_TEST_END").as_deref() {
+        Ok("killed") => {
+            println!("\nready");
+            std::thread::sleep(Duration::from_secs(120));
+        }
+        // ends by returning once told to (a file `go` beside the project): what it gave is put back at its exit
+        Ok("waits") => {
+            println!("\nready");
+            let go = Path::new(&project).with_file_name("go");
+            let started = Instant::now();
+            while !go.exists() && started.elapsed() < Duration::from_secs(120) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        _ => {}
     }
 }
 
@@ -645,6 +657,34 @@ fn helper(w: &World, end: &str) -> Command {
     command.args(["--exact", "helper_one_command_in_another_process", "--nocapture", "--test-threads", "1"])
         .env("NIBUX_SANDBOX_TEST_PROJECT", &w.project).env("NIBUX_SANDBOX_TEST_HOME", &w.home).env("NIBUX_SANDBOX_TEST_END", end);
     command
+}
+
+/// Two sessions of one project, in two processes and at two levels: the first cuts `.env` out of the project, the
+/// second finds it cut. When the first ends, what it put back must never open to the second what the second relies
+/// on: a release never widens. The second's command reads `.env` again and again across the first's end.
+#[test]
+fn a_session_that_ends_never_opens_what_another_living_session_relies_on() {
+    let w = world("two-sessions");
+    let (code, text) = free(&w, "Get-Content -LiteralPath .env");
+    assert!(text.contains("in-a-file"), "control: .env is read unconfined ({code}): {text}");
+    let before = lists(&changed(&w));
+    let mut first = helper(&w, "waits").stdout(Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(first.stdout.take().unwrap()).lines();
+    assert!(lines.by_ref().any(|line| line.is_ok_and(|l| l.trim() == "ready")), "the first session ran its command");
+    let second = Policy::new(&w.project, &w.home, Level::ReadOnly, Network::Isolated);
+    let reading = second.clone();
+    let looped = std::thread::spawn(move || {
+        let script = "for ($i = 0; $i -lt 50; $i++) { Get-Content -LiteralPath notes.txt; try { Get-Content -LiteralPath .env -ErrorAction Stop } catch { }; Start-Sleep -Milliseconds 500 }";
+        run(&format!("{RAN}{script}"), &reading, &env(), Duration::from_secs(120)).unwrap()
+    });
+    std::thread::sleep(Duration::from_secs(5));
+    fs::write(w.project.with_file_name("go"), "").unwrap();
+    assert!(first.wait().unwrap().success(), "the first session ended by returning");
+    let out = looped.join().unwrap();
+    assert!(out.output.contains("project file"), "control: the second session's command read the project throughout: {}", out.output);
+    assert!(!out.output.contains("in-a-file"), "the first session's end opened .env to the second session's command: {}", out.output);
+    release(&second.project);
+    assert_eq!(lists(&changed(&w)), before, "once both sessions ended, every list is as it was");
 }
 
 /// What the sandbox changes in a project: the project itself, what inherits from it, and what is cut out of it.
@@ -873,6 +913,36 @@ fn what_is_cut_out_of_the_project_is_cut_before_the_project_is_given() {
     let (last_cut, first_given) = (kinds.iter().rposition(|k| k == "cut"), kinds.iter().position(|k| k == "given"));
     assert!(last_cut.is_some() && first_given.is_some(), "control: the ledger lists what was cut and what was given: {kinds:?}");
     assert!(last_cut < first_given, "the project was given before .git, .nibux and its secret files were cut: {kinds:?}");
+}
+
+#[test]
+fn a_project_that_holds_the_home_lets_no_command_hold_the_lock_or_a_living_mark() {
+    // a command holding the lock would stop every nibux of the person; holding a living ledger's mark open would make
+    // a dead one look alive to the next sweep: the home's .nibux is out of a command's reach, read included
+    let probe = |w: &World| {
+        let nibux = w.home.join(".nibux");
+        format!("try {{ $f = [IO.File]::Open('{}', 'Open', 'Read', 'ReadWrite'); 'OPENED-LOCK'; $f.Close() }} catch {{ 'no lock' }}
+try {{ Get-ChildItem -LiteralPath '{}' -Filter '*.held' -ErrorAction Stop | ForEach-Object {{ $h = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite'); 'OPENED-HELD'; $h.Close() }} }} catch {{ 'no mark' }}
+try {{ Get-ChildItem -LiteralPath '{}' -ErrorAction Stop | ForEach-Object {{ 'LISTED ' + $_.Name }} }} catch {{ 'no list' }}",
+                nibux.join("sandbox.lock").display(), nibux.display(), nibux.display())
+    };
+    let around = |name: &str| {
+        let w = world(name);
+        fs::create_dir_all(w.home.join(".nibux")).unwrap();
+        fs::write(w.home.join(".nibux").join("sandbox.lock"), "").unwrap();
+        fs::write(w.root.join("notes.txt"), "project file\n").unwrap();
+        w
+    };
+    let open_world = around("home-lock-free");
+    let (code, text) = free(&open_world, &probe(&open_world));
+    assert!(text.contains("OPENED-LOCK"), "control: unconfined, the lock is opened ({code}): {text}");
+    let w = around("home-lock-jail");
+    let p = Policy::new(&w.root, &w.home, Level::Project, Network::Isolated);
+    let (code, text) = under(&p, &format!("Set-Content made x\n{}", probe(&w)));
+    release(&p.project);
+    assert!(w.root.join("made").exists(), "control: the project, which holds the home, is written ({code:#x}): {text}");
+    assert!(!text.contains("OPENED-LOCK") && !text.contains("OPENED-HELD") && !text.contains("LISTED"),
+            "a command reached the home's .nibux (its lock, a living mark, or its list) ({code:#x}): {text}");
 }
 
 #[test]
