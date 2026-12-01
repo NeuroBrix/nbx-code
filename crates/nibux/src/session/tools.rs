@@ -53,9 +53,18 @@ impl SetMaker {
         root.canonicalize().unwrap_or_else(|_| root.to_path_buf())
     }
 
-    /// The policy of a tool set at `root`: the session's, with `root` as the project.
+    /// The policy of a tool set at `root`: the session's, with `root` as the project. A worktree (another root) also
+    /// reads the parent's `.git`, where its own `.git` file points: git runs there on every system (on Linux the rest
+    /// of the file system is read already; Windows and macOS give only what is named). Read only, as every opened
+    /// folder: the parent's history is never written from a worktree's commands.
     fn policy_at(&self, root: &Path) -> Policy {
-        Policy { project: Self::project(root), ..self.policy.clone() }
+        let project = Self::project(root);
+        let mut policy = Policy { project: project.clone(), ..self.policy.clone() };
+        let parents_git = self.policy.project.join(".git");
+        if project != self.policy.project && parents_git.is_dir() && !policy.opened.contains(&parents_git) {
+            policy.opened.push(parents_git);
+        }
+        policy
     }
 
     fn at(&self, root: &Path) -> ToolSet {
