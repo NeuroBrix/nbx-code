@@ -88,22 +88,32 @@ impl Http {
 }
 
 impl Http {
-    /// One connection: its host resolved, judged by the session's network (a host not on this machine recorded,
-    /// refused by name when the network does not open it), then reached at the address judged.
+    /// One connection: its host judged by the session's network from its name first (no lookup of a name the network
+    /// does not open), then resolved and judged again by its address (a host not on this machine recorded, refused by
+    /// name when the network does not open it), then reached at the address judged.
     fn connect(&mut self, wait: Duration) -> Result<Connection, McpError> {
         let unreached = |e: TlsError, origin: String| match e {
             TlsError::Connect(why) => McpError::Start(format!("{origin} could not be reached: {why}")),
             other => McpError::Start(other.to_string()),
         };
+        if !self.gate.may_look_up(&self.address.host) {
+            return Err(self.refused(crate::gate::literal(&self.address.host)));
+        }
         let at = nibux_tls::resolve(&self.address).map_err(|e| unreached(e, self.address.origin()))?;
         if let Some(allowed) = self.gate.judge(&self.address.host, at.ip()) {
-            let contact = Contact { server: self.server.clone(), host: self.address.host.clone(), port: self.address.port, allowed };
-            self.contacts.push(contact.clone());
             if !allowed {
-                return Err(McpError::Network(contact, self.gate.refusal(&self.address.host, self.address.port, at.ip())));
+                return Err(self.refused(Some(at.ip())));
             }
+            self.contacts.push(Contact { server: self.server.clone(), host: self.address.host.clone(), port: self.address.port, allowed });
         }
         nibux_tls::connect_at(&self.address, at, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()))
+    }
+
+    /// The connection refused by the network, recorded; `at` when the host was looked up.
+    fn refused(&mut self, at: Option<std::net::IpAddr>) -> McpError {
+        let contact = Contact { server: self.server.clone(), host: self.address.host.clone(), port: self.address.port, allowed: false };
+        self.contacts.push(contact.clone());
+        McpError::Network(contact, self.gate.refusal(&self.address.host, self.address.port, at))
     }
 }
 

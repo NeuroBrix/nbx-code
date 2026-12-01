@@ -34,6 +34,24 @@ impl Contact {
 }
 
 impl Gate {
+    /// Whether `host`, as written, may be looked up at all (L12 review, MINOR-1: a DNS query is itself a message out).
+    /// An address written as such is judged as it is; `localhost` is this machine; any other name only where the
+    /// network could open it: always when open, through the proxy only when the allow-list names it, never when closed.
+    /// The address it resolves to is judged again (`judge`).
+    pub(crate) fn may_look_up(&self, host: &str) -> bool {
+        if let Some(at) = literal(host) {
+            return self.judge(host, at) != Some(false);
+        }
+        if host.eq_ignore_ascii_case("localhost") {
+            return true;
+        }
+        match self {
+            Gate::Isolated => false,
+            Gate::Proxy(allow) => allow.allows(host),
+            Gate::Open => true,
+        }
+    }
+
     /// None for this machine's own address (a loopback one: always reached, not recorded); otherwise whether the
     /// network lets `host` be reached.
     pub(crate) fn judge(&self, host: &str, at: IpAddr) -> Option<bool> {
@@ -47,9 +65,12 @@ impl Gate {
         })
     }
 
-    /// Why `host:port` (at `at`) is refused, and the way to reach it.
-    pub(crate) fn refusal(&self, host: &str, port: u16, at: IpAddr) -> String {
-        let place = format!("{host}:{port} ({at}) is not on this machine");
+    /// Why `host:port` (at `at`, when it was looked up) is refused, and the way to reach it.
+    pub(crate) fn refusal(&self, host: &str, port: u16, at: Option<IpAddr>) -> String {
+        let place = match at {
+            Some(at) => format!("{host}:{port} ({at}) is not on this machine"),
+            None => format!("{host}:{port} is not on this machine"),
+        };
         match self {
             Gate::Proxy(_) => format!("{place}, and {host:?} is not in the network's allow-list; to reach it, add it to \
                                        ~/.nibux/network.json or the project's .nibux/network.json"),
@@ -57,6 +78,11 @@ impl Gate {
                           {host:?} in ~/.nibux/network.json or the project's .nibux/network.json"),
         }
     }
+}
+
+/// The address `host` is, when it is written as one (`192.0.2.7`, `[::1]`): no lookup needed to know it.
+pub(crate) fn literal(host: &str) -> Option<IpAddr> {
+    host.trim_start_matches('[').trim_end_matches(']').parse().ok()
 }
 
 #[cfg(test)]
@@ -86,10 +112,10 @@ mod tests {
 
     #[test]
     fn a_refusal_says_the_host_and_the_way() {
-        let closed = Gate::Isolated.refusal("mcp.example.com", 443, ip("192.0.2.7"));
+        let closed = Gate::Isolated.refusal("mcp.example.com", 443, Some(ip("192.0.2.7")));
         assert!(closed.contains("mcp.example.com:443 (192.0.2.7) is not on this machine") && closed.contains("--network proxy")
                 && closed.contains("network.json"), "{closed}");
-        let listed = Gate::Proxy(AllowList::none()).refusal("mcp.example.com", 443, ip("192.0.2.7"));
+        let listed = Gate::Proxy(AllowList::none()).refusal("mcp.example.com", 443, Some(ip("192.0.2.7")));
         assert!(listed.contains("not in the network's allow-list") && listed.contains("~/.nibux/network.json"), "{listed}");
     }
 }
