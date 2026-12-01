@@ -111,9 +111,11 @@ model is many gigabytes: the `fetched` line counts up as it comes.)
 
 What happens, step by step:
 
-1. nibux asks the hub for the model's file, with your token. The model is named `org/name`, as `nibux models` lists
-   it (letters, digits, `.`, `_`, `-`; neither part starting with `-`, which `neurobrix import` would read as an
-   option); anything else is refused before anything is sent.
+1. nibux reads the size of the model's file in the hub's list of the agent's models (what `nibux models` shows), then
+   asks the hub for the file, with your token. A model not in that list, or listed without a size, is refused by name
+   before its file is asked: nibux fetches a model only within the size the hub publishes for it. The model is named
+   `org/name`, as `nibux models` lists it (letters, digits, `.`, `_`, `-`; neither part starting with `-`, which
+   `neurobrix import` would read as an option); anything else is refused before anything is sent.
 2. **A licence to accept.** When the model comes under a licence your account has not accepted yet, the hub says so
    (`403` with the error `license_not_accepted`, its one spelling: any other is a refusal nibux says as it is). nibux
    then asks the hub which licence it is, and shows you the model, the licence's name and the page to read it
@@ -136,6 +138,12 @@ What happens, step by step:
      never the hub's;
    - written as a new file beside its name, then renamed to it when complete, so an interrupted fetch never leaves a
      half file under the model's name;
+   - never more bytes than the size the hub publishes: a host that declares more is refused before it sends the
+     file, and one that sends more is stopped at the first byte over; the partial file is removed (exit code 4);
+   - within a deadline for the whole transfer: 10 minutes, plus one second for each 256 KiB of the published size
+     (an average of about 2 Mbit/s: a file of 61 GB has about 65 hours). It ends a host that keeps the connection
+     open with a byte now and then, which the 30-second wait for each read alone would not; the partial file is
+     removed (exit code 4);
    - its sha256 computed as it comes and compared with the one the hub states. The hub must state one: an answer
      without it is refused by name and nothing is fetched. A file that differs is removed, and nibux says both sums
      (exit code 4).
@@ -221,6 +229,7 @@ Only when you run one of these commands, and only these requests:
 | `nibux whoami` | `GET /api/auth/whoami` | your token |
 | `nibux models` | `GET /api/models?agent=1` | your token |
 | `nibux logout` | `POST /api/auth/device/revoke` | your token |
+| `nibux models get` | `GET /api/models?agent=1`, for the size of the model's file | your token |
 | `nibux models get` | `GET /api/models/<org>/<name>/download` (twice at most) | your token |
 | `nibux models get` | `GET /api/models/<org>/<name>/accept-license`, when the hub asks for the licence | your token |
 | `nibux models get` | `POST /api/models/<org>/<name>/accept-license`, only after you typed `yes` | your token and `{"accept": true}` |
@@ -242,7 +251,7 @@ hub for your account ([fetching a model](#fetching-a-model-nibux-models-get)).
 |---|---|
 | 0 | done (for `models get`: the file is fetched, and there was no `neurobrix` to install it) |
 | 1 | not logged in: no login, the hub no longer accepts it, or the code was refused or expired; for `models get`, also: the licence was not accepted |
-| 4 | failed: the hub could not be reached, refused (an unknown model, a model withdrawn, a hub that cannot serve the file now: said with the hub's words), or gave an answer nibux does not understand (for `logout`: the file was removed, the token not revoked); for `models get`, also: the file could not be fetched, its name or its sha256 is not the hub's, or the hub still refused after the licence was accepted |
+| 4 | failed: the hub could not be reached, refused (an unknown model, a model withdrawn, a hub that cannot serve the file now: said with the hub's words), or gave an answer nibux does not understand (for `logout`: the file was removed, the token not revoked); for `models get`, also: the model is not in the hub's list for the agent, the file could not be fetched (larger than the hub publishes, or not done by its deadline), its name or its sha256 is not the hub's, or the hub still refused after the licence was accepted |
 | 5 | the login was stopped with Ctrl-C |
 | 64 | refused before anything started: a wrong option, a setting, a hub that is not the login's, the token file's place, a model that is not `org/name`, a download folder that does not exist |
 

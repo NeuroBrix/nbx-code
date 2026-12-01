@@ -1,7 +1,7 @@
 //! One request to the hub (or to the package index, `index.rs`) over HTTP/1.1, plain or over TLS (`nibux-tls`): one
 //! connection, `Connection: close`, a JSON body sent with its Content-Length, the answer read within a bound of time
-//! and of size. The head of an answer and a body copied as it comes are also `fetch.rs`'s (a model's file: no bound
-//! of size, every read bounded in time).
+//! and of size. The head of an answer and a body copied as it comes are also `fetch.rs`'s (a model's file: bounded by
+//! the size the hub publishes for it and by a deadline, both kept by `fetch.rs`).
 use crate::{HubError, Token};
 use nibux_tls::{Address, Connection, Scheme, Tls};
 use serde_json::Value;

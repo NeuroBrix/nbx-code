@@ -1,4 +1,6 @@
 //! `nibux models get <org/name>`: one model's file fetched from the hub and handed to the engine.
+//! 0. The size of the model's file is read from the hub's list of the agent's models (`containerBytes`): a model not
+//!    listed there, or listed with no size, is refused by name before its link is asked; the fetch never takes more.
 //! 1. The hub is asked for the file's link with the person's token (`Hub::download`).
 //! 2. A licence the account has not accepted (`403 license_not_accepted`): the hub's licence is read, shown (the model,
 //!    the licence, its page, each escaped) and asked at the terminal (`licence::accept`: `yes` typed, nothing else;
@@ -6,13 +8,16 @@
 //!    asked again ONCE: a second refusal is said, never asked again. Refused: nothing is posted, exit 1.
 //! 3. The file is fetched over https from the host the link names, which is never sent the token (`fetch`), into the
 //!    person's folder or the engine's store (`folder.rs`), under the hub's file name checked to be a plain `.nbx`
-//!    name, its sha256 always checked against the hub's (an answer without one is refused, nothing fetched). A deprecated model is said so.
+//!    name, its sha256 always checked against the hub's (an answer without one is refused, nothing fetched), never
+//!    more bytes than the size read in 0, within a deadline for the whole transfer (`fetch::deadline_for`). A
+//!    deprecated model is said so.
 //! 4. `neurobrix import --container <file> -- <org/name>` installs it (`engine::run`: outside the sandbox, the exact
 //!    command said first; nibux never installs a model itself), and nibux exits with its code. Without `neurobrix`,
 //!    where the file is and the command to run are said.
 use super::{logged_in, refused_login, DONE, FAILED};
 use crate::args::Options;
 use nibux_hub::container::{Container, Download};
+use nibux_hub::fetch::Expected;
 use nibux_hub::store::Stored;
 use nibux_hub::Hub;
 use std::io::{IsTerminal, Write};
@@ -29,6 +34,10 @@ pub(super) fn get(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result
     let slug = options.subject.as_str();
     let folder = super::folder::folder(options, home)?;
     let Some((hub, stored)) = logged_in(options, home, tls.clone())? else { return Ok(super::NOT_LOGGED_IN) };
+    let bytes = match published_size(&hub, &stored, slug, home) {
+        Ok(bytes) => bytes,
+        Err(code) => return Ok(code),
+    };
     let (container, accepted_now) = match container(&hub, &stored, slug, home) {
         Ok(found) => found,
         Err(code) => return Ok(code),
@@ -39,7 +48,8 @@ pub(super) fn get(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result
     }
     println!("fetching {} for {slug} into {}", container.file_name, folder.display());
     let mut progress = Progress::new();
-    let fetched = nibux_hub::fetch::fetch(&container.url, &tls, &folder, &container.file_name, &container.sha256,
+    let expected = Expected { sha256: &container.sha256, bytes };
+    let fetched = nibux_hub::fetch::fetch(&container.url, &tls, &folder, &container.file_name, expected,
                                           &mut |done, total| progress.show(done, total));
     progress.end();
     let fetched = match fetched {
@@ -51,6 +61,25 @@ pub(super) fn get(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result
     };
     println!("{slug}: {} ({}), sha256 {} (verified against the hub's)", fetched.path.display(), size(fetched.bytes), fetched.sha256);
     Ok(imported(&stored.hub, slug, &fetched.path, accepted_now))
+}
+
+/// The size of `slug`'s file as the hub publishes it in its list of the agent's models (read strictly: a record
+/// without `containerBytes` fails the list); else the exit code, said: not listed, or listed with a size of 0.
+fn published_size(hub: &Hub, stored: &Stored, slug: &str, home: &Path) -> Result<u64, u8> {
+    let list = hub.agent_models(&stored.token).map_err(|e| refused_login(home, &e))?;
+    match list.models.iter().find(|model| model.slug == slug) {
+        Some(model) if model.container_bytes > 0 => Ok(model.container_bytes),
+        Some(_) => {
+            eprintln!("nibux: {} publishes no size for {slug}'s file (containerBytes 0): nibux fetches a model only within the \
+                       size the hub publishes for it; nothing is fetched", stored.hub);
+            Err(FAILED)
+        }
+        None => {
+            eprintln!("nibux: {slug} is not listed among {}'s models for the coding agent (nibux models): nibux fetches a model \
+                       only within the size the hub publishes there for its file; nothing is fetched", stored.hub);
+            Err(FAILED)
+        }
+    }
 }
 
 /// The link to `slug`'s file, the licence asked and recorded first when the hub asks for it, and whether the person
