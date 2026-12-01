@@ -32,9 +32,9 @@ The wheel only carries the `nibux` binary; there is no Python code in it.
 
 ## First run
 
-Start a model server, then run `nibux` in your project folder. With NeuroBrix:
+Start a model server, then run `nibux` in your project folder. With NeuroBrix (0.7.5 or later):
 
-    pip install neurobrix
+    pip install "neurobrix>=0.7.5"
     neurobrix import Qwen/Qwen2.5-Coder-7B-Instruct --accept-license
     neurobrix serve --model Qwen/Qwen2.5-Coder-7B-Instruct --http --http-port 8765
 
@@ -42,6 +42,10 @@ Start a model server, then run `nibux` in your project folder. With NeuroBrix:
     nibux chat --base-url http://127.0.0.1:8765/v1 --model Qwen/Qwen2.5-Coder-7B-Instruct
 
 Type a task. NBX Code asks before it writes a file or runs a command. `/quit` ends the chat.
+
+A 7B coding model in 16-bit (`Qwen2.5-Coder-7B-Instruct`, 15 GB of weights) needs a GPU of 24 to 32 GB to answer
+at interactive speed. On a 16 GB GPU it runs by streaming its layers, at about 1 to 2 tokens a second, until a later
+NeuroBrix release.
 
 One task, without a person, for scripts and CI (one JSON object per line on standard output):
 

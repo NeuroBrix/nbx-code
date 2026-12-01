@@ -39,9 +39,10 @@ read and written there, inside a sandbox (see [sandbox.md](sandbox.md)).
 
 ## 3. With NeuroBrix
 
-Install NeuroBrix, import a model from the NeuroBrix hub, serve it with its OpenAI-compatible HTTP API:
+Install NeuroBrix (0.7.5 or later), import a model from the NeuroBrix hub, serve it with its OpenAI-compatible HTTP
+API:
 
-    pip install neurobrix
+    pip install "neurobrix>=0.7.5"
     neurobrix import Qwen/Qwen2.5-Coder-7B-Instruct --accept-license
     neurobrix serve --model Qwen/Qwen2.5-Coder-7B-Instruct --http --http-port 8765
 
@@ -52,6 +53,10 @@ Installed Qwen/Qwen2.5-Coder-7B-Instruct · run: neurobrix run --model Qwen/Qwen
 ```
 
 (This run: NeuroBrix 0.7.1 from PyPI, on a machine with two 16 GB GPUs.)
+
+A 7B coding model in 16-bit (`Qwen2.5-Coder-7B-Instruct`, 15 GB of weights) needs a GPU of 24 to 32 GB to answer
+at interactive speed. On a 16 GB GPU it runs by streaming its layers, at about 1 to 2 tokens a second, until a later
+NeuroBrix release.
 
 Then, in the project:
 
