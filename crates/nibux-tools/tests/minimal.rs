@@ -114,7 +114,8 @@ fn a_failing_command_is_an_error_result_with_its_exit_code_and_output() {
 fn the_shell_is_confined_like_any_command() {
     let (w, mut tools) = world("confined");
     let r = tools.run("shell", &json!({"command": format!("echo x > {}/pwned", w.outside.display())}));
-    assert!(r.is_error && !w.outside.join("pwned").exists(), "{}", r.output);
+    assert!(!w.outside.join("pwned").exists(), "the shell wrote outside the project: {:?}", r.output);
+    assert!(r.is_error, "a refused write is an error result: {:?}", r.output);
     let r = tools.run("shell", &json!({"command": SAY_THE_TOKEN}));
     assert!(!r.output.contains("sk-test"), "the secret variable reached the command: {}", r.output);
     assert_eq!(r.stripped, vec![("API_TOKEN".to_string(), "sk-test-abcdef123456".to_string())], "the stripped values go back for the journal");
