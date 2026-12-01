@@ -42,6 +42,9 @@ fn shell(id: &str, command: &str) -> Value {
                            "function": {"name": "shell", "arguments": json!({"command": command}).to_string()}}]})
 }
 
+/// qa 1430 B1: a journal may come with the project (a clone, an archive), so its header never widens what the person's
+/// own layers give nor changes the server by itself: `--continue` alone is refused by name, key by key, and nothing
+/// runs; the same flags given again (the person's confirmation for this run) continue it, on the same journal.
 #[test]
 fn exec_continue_appends_one_task_to_the_last_session_with_its_recorded_settings_and_it_verifies() {
     if !common::bubblewrap("exec_continue_appends_one_task_to_the_last_session_with_its_recorded_settings_and_it_verifies") {
@@ -53,8 +56,15 @@ fn exec_continue_appends_one_task_to_the_last_session_with_its_recorded_settings
     assert_eq!(first.status.code(), Some(0), "{}", said(&first));
     let journal = session_of(&first);
     let _ = bodies.recv().unwrap();
-    let again = exec(&p, "Second task.", &["--continue"]);
-    assert_eq!(again.status.code(), Some(0), "the header gives the server, the model and the mode: {}", said(&again));
+    let before = fs::read_to_string(&journal).unwrap();
+    let alone = exec(&p, "Second task.", &["--continue"]);
+    assert_eq!(alone.status.code(), Some(64), "{}", said(&alone));
+    let why = said(&alone);
+    assert!(why.contains("--approve free") && why.contains("--base-url") && why.contains(&url), "named, with the way: {why}");
+    assert_eq!(fs::read_to_string(&journal).unwrap(), before, "nothing appended");
+    assert!(!p.join("made.txt").exists(), "nothing ran");
+    let again = exec(&p, "Second task.", &["--continue", "--approve", "free", "--base-url", &url]);
+    assert_eq!(again.status.code(), Some(0), "the person's flags confirm the header's: {}", said(&again));
     assert_eq!(session_of(&again), journal, "the same journal, appended");
     assert!(p.join("made.txt").exists(), "the recorded --approve free holds: the call ran without a human");
     let body = bodies.recv().unwrap();
@@ -76,7 +86,7 @@ fn a_model_or_an_effort_given_on_resume_is_a_switch_recorded_per_task_and_replay
     let first = exec(&p, "One.", &["--base-url", &url, "--model", "m"]);
     let journal = session_of(&first);
     let _ = bodies.recv().unwrap();
-    let again = exec(&p, "Two.", &["--resume", journal.to_str().unwrap(), "--model", "bigger", "--effort", "low"]);
+    let again = exec(&p, "Two.", &["--resume", journal.to_str().unwrap(), "--base-url", &url, "--model", "bigger", "--effort", "low"]);
     assert_eq!(again.status.code(), Some(0), "{}", said(&again));
     let body = bodies.recv().unwrap();
     assert_eq!((body["model"].as_str(), body["reasoning_effort"].as_str()), (Some("bigger"), Some("low")), "{body}");
@@ -112,7 +122,7 @@ fn chat_resume_goes_on_on_the_same_journal_and_it_verifies() {
     let (url, _bodies) = model(vec![says("One."), says("Two.")]);
     let first = exec(&p, "One.", &["--base-url", &url, "--model", "m"]);
     let journal = session_of(&first);
-    let mut chat = common::nibux_in(&p).args(["chat", "--resume"]).arg(&journal)
+    let mut chat = common::nibux_in(&p).args(["chat", "--resume"]).arg(&journal).args(["--base-url", &url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     chat.stdin.take().unwrap().write_all(b"Two.\n/quit\n").unwrap();
     let out = chat.wait_with_output().unwrap();
@@ -153,10 +163,10 @@ fn trust_is_checked_again_when_a_session_is_continued() {
     let (url, _bodies) = model(vec![says("One."), says("Two.")]);
     let first = exec(&p, "One.", &["--base-url", &url, "--model", "m", "--trust-project"]);
     assert_eq!(first.status.code(), Some(0), "{}", said(&first));
-    let out = exec(&p, "Two.", &["--continue"]);
+    let out = exec(&p, "Two.", &["--continue", "--base-url", &url]);
     assert_eq!(out.status.code(), Some(64), "{}", said(&out));
     assert!(said(&out).contains("not trusted"), "{}", said(&out));
-    let out = exec(&p, "Two.", &["--continue", "--trust-project"]);
+    let out = exec(&p, "Two.", &["--continue", "--base-url", &url, "--trust-project"]);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
 }
 

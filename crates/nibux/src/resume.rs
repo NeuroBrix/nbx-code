@@ -6,6 +6,8 @@ use crate::args::{self, Options, Resume};
 use crate::recorded::Fixed;
 use nibux_journal::{Event, Journal, Kind};
 use serde_json::Value;
+use nibux_permissions::Mode;
+use nibux_sandbox::Level;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -35,19 +37,27 @@ pub(crate) fn resumed(options: &Options) -> Result<Options, String> {
     if header["subagent"].is_object() {
         return Err(format!("{}: a subagent's journal; it is continued by its parent session only", journal.display()));
     }
-    refuse_recorded_flags(options, &journal)?;
     let mut out = options.clone();
     from_header(&mut out, header, &journal)?;
+    refuse_recorded_flags(options, &out, &journal)?;
+    let wider = widened(options, &out);
+    if !wider.is_empty() {
+        return Err(format!("{}: this journal's header asks for more than your own settings give, and a journal may come \
+                            with the project: {}. To continue it so, give {} (your choice for this run); or start a new \
+                            session", journal.display(), wider.join("; "), confirming(&wider, &out)));
+    }
     out.resume = Some(Resume::Journal(journal));
     Ok(out)
 }
 
-/// A flag that would change what the header fixes: refused by name, never silently dropped.
-fn refuse_recorded_flags(options: &Options, journal: &Path) -> Result<(), String> {
-    let given = RECORDED.iter().find(|key| options.origins.get(**key).is_some_and(|o| o.starts_with("flag ")));
-    match given {
-        Some(key) => Err(format!("{}: a continued session keeps the settings its header recorded ({}); only --model and --effort \
-                                  switch, recorded per task", crate::settings::flag(key), journal.display())),
+/// A flag of a recorded key is the person's confirmation when it says what the header recorded; any other value is
+/// refused by name, never silently dropped (`continued`: the options with the header applied).
+fn refuse_recorded_flags(options: &Options, continued: &Options, journal: &Path) -> Result<(), String> {
+    let differs = RECORDED.iter().find(|key| flagged(options, key) && args::shown(options, key) != args::shown(continued, key));
+    match differs {
+        Some(key) => Err(format!("{} {}: a continued session keeps the settings its header recorded ({}: {}); only --model and \
+                                  --effort switch, recorded per task", crate::settings::flag(key), args::shown(options, key),
+                                 journal.display(), args::shown(continued, key))),
         None => Ok(()),
     }
 }
@@ -84,6 +94,46 @@ fn from_header(options: &mut Options, header: &Value, journal: &Path) -> Result<
         options.origins.insert(key, said.clone());
     }
     Ok(())
+}
+
+/// What a continued header would do that the person's own layers (`person`: settings, variables, flags) do not give:
+/// change the server, or widen the approval, the level, the network, the tool set or the folders opened for reading
+/// (qa 1430 B1). Each named with the person's value and the header's. A key the person flagged is theirs already
+/// (`refuse_recorded_flags` made sure it equals the header's): not counted.
+fn widened(person: &Options, continued: &Options) -> Vec<String> {
+    let rank = |mode: Mode| match mode { Mode::ValidateAll => 0, Mode::Default => 1, Mode::Edits => 2, Mode::Free => 3 };
+    let read_added: Vec<&PathBuf> = continued.read.iter().filter(|r| !person.read.contains(r)).collect();
+    let wider = [("base_url", continued.base_url != person.base_url),
+                 ("approve", rank(continued.mode) > rank(person.mode)),
+                 ("level", continued.level == Level::Project && person.level == Level::ReadOnly),
+                 ("network", continued.network_proxy && !person.network_proxy),
+                 ("tools", continued.full_tools && !person.full_tools),
+                 ("read", !read_added.is_empty())];
+    wider.into_iter().filter(|(key, wider)| *wider && !flagged(person, key)).map(|(key, _)| {
+        let theirs = if key == "read" {
+            read_added.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+        } else {
+            args::shown(continued, key)
+        };
+        format!("{} {theirs} (yours: {})", crate::settings::flag(key), args::shown(person, key))
+    }).collect()
+}
+
+/// The flags that would confirm what `widened` names, as the person would type them.
+fn confirming(wider: &[String], continued: &Options) -> String {
+    let mut flags = Vec::new();
+    for key in ["base_url", "approve", "level", "network", "tools", "read"] {
+        let flag = crate::settings::flag(key);
+        if !wider.iter().any(|w| w.starts_with(&format!("{flag} "))) {
+            continue;
+        }
+        if key == "read" {
+            flags.extend(continued.read.iter().map(|p| format!("{flag} {}", p.display())));
+        } else {
+            flags.push(format!("{flag} {}", args::shown(continued, key)));
+        }
+    }
+    flags.join(" ")
 }
 
 fn text(value: &Value) -> Option<String> {
@@ -162,5 +212,51 @@ mod tests {
         assert_eq!(children_of(&dir, "s1-9"), 3, "s1-99's child is another session's");
         assert_eq!(children_of(&dir, "s2-1"), 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod widening {
+    use super::widened;
+    use crate::args::{defaults, Command, Options};
+    use nibux_permissions::Mode;
+    use nibux_sandbox::Level;
+    use std::path::PathBuf;
+
+    fn person() -> Options {
+        let mut o = defaults(Command::Exec, "t".to_string());
+        o.base_url = Some("http://127.0.0.1:8080/v1".to_string());
+        o.level = Level::ReadOnly;
+        o.full_tools = false;
+        o.read = vec![PathBuf::from("/data")];
+        o
+    }
+
+    /// qa 1430 B1: a journal comes with the project (a clone, an archive): its header may keep or narrow what the
+    /// person's own layers give, never widen it nor change the server, unless the person says so on the command line.
+    #[test]
+    fn a_header_that_widens_the_persons_layers_or_changes_the_server_is_named_key_by_key() {
+        let same = person();
+        assert!(widened(&person(), &same).is_empty(), "the same settings widen nothing");
+        let mut narrower = person();
+        narrower.mode = Mode::ValidateAll;
+        narrower.read.clear();
+        assert!(widened(&person(), &narrower).is_empty(), "a narrower header widens nothing");
+        let mut wider = person();
+        wider.base_url = Some("https://elsewhere.example/v1".to_string());
+        wider.mode = Mode::Free;
+        wider.level = Level::Project;
+        wider.network_proxy = true;
+        wider.full_tools = true;
+        wider.read.push(PathBuf::from("/home/someone"));
+        let said = widened(&person(), &wider);
+        for key in ["--base-url", "--approve", "--level", "--network", "--tools", "--read"] {
+            assert!(said.iter().any(|s| s.contains(key)), "{key} not named: {said:?}");
+        }
+        assert!(said.iter().any(|s| s.contains("https://elsewhere.example/v1") && s.contains("http://127.0.0.1:8080/v1")), "{said:?}");
+        assert!(said.iter().any(|s| s.contains("/home/someone")), "the folder the header adds is named: {said:?}");
+        let mut none = person();
+        none.base_url = None;
+        assert!(!widened(&none, &person()).is_empty(), "a server the person's layers do not give is a change too");
     }
 }

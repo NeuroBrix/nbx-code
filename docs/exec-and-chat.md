@@ -209,10 +209,15 @@ one named (a path, or a file name in `.nibux/sessions/`). `nibux exec --continue
 to it. The session goes on ON THE SAME journal, appended:
 
 - **Its header's settings**: the server, the model, the level, the approval mode, the calls, the plan, the context
-  size, the tool set, the network, the opened folders, the sampling, the effort and when to compact. `--base-url`
-  and the model need not be given. One of these given again on the command line (`--level`, `--approve`…) is
+  size, the tool set, the network, the opened folders, the sampling, the effort and when to compact. The model need
+  not be given. One of these given again on the command line with another value (`--level`, `--approve`…) is
   refused by name: the header fixes them for the whole journal. The limits of one answer and one task
   (`--max-tokens`, `--max-turns`, the waits) and the view are taken as given now.
+- **Never more than you give**: a journal may come with the project (a clone, an archive), so its header never
+  changes the server, nor widens the approval mode, the level, the network, the tool set or the opened folders
+  beyond what your own settings, variables and flags give. When it would, the continuation is refused by name, key
+  by key, with the flags that would continue it (`--base-url <its server> --approve free`…): giving them, with the
+  header's values, is your choice for that run. In the chat, `/resume` says the same and the chat goes on as it was.
 - **A switch**: `--model <id>` or `--effort <level>` given with `--continue` runs the next tasks with them; each
   task's event records it (`invoked: {"model": …, "effort": …}`), the header is never rewritten, and `verify`
   replays each task with its own model and effort (as `/model` and `/effort` in the chat).
