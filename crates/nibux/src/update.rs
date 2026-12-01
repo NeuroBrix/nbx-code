@@ -139,9 +139,47 @@ fn started(argv: &[String]) {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    if let Ok(mut child) = command.spawn() {
+    if let Ok(mut child) = spawned_alone(&mut command) {
         std::thread::spawn(move || child.wait());                  // reaped when it ends, never waited on
     }
+}
+
+/// The check started holding no handle of nibux's. On Unix the standard library already closes every other
+/// descriptor in the child.
+#[cfg(not(windows))]
+fn spawned_alone(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    command.spawn()
+}
+
+/// On Windows a process is started with every inheritable handle of its parent, and nibux's own standard handles are
+/// inheritable (nibux inherited them): the check would keep the pipes of whoever started nibux open until it ends, and
+/// a script reading nibux's output to its end would wait for the check. They are made non-inheritable for the time of
+/// the start, then put back (nothing else starts a process at this point: the command has not begun).
+#[cfg(windows)]
+fn spawned_alone(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    use windows_sys::Win32::Foundation::{GetHandleInformation, SetHandleInformation, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+    let mut cleared = Vec::new();
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: the process's own standard handles: only their inherit flag is read and changed
+        let handle = unsafe { GetStdHandle(which) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE || cleared.contains(&handle) {
+            continue;
+        }
+        let mut flags = 0u32;
+        // SAFETY: as above
+        let inheritable = unsafe { GetHandleInformation(handle, &mut flags) } != 0 && flags & HANDLE_FLAG_INHERIT != 0;
+        // SAFETY: as above
+        if inheritable && unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } != 0 {
+            cleared.push(handle);
+        }
+    }
+    let spawned = command.spawn();
+    for handle in cleared {
+        // SAFETY: a standard handle whose flag was cleared above, put back as it was
+        unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+    }
+    spawned
 }
 
 /// `nibux __update-check [flags]`: the background check itself. The record's folder is resolved first, so the answer
