@@ -113,8 +113,9 @@ What happens, step by step:
 
 1. nibux asks the hub for the model's file, with your token. The model is named `org/name`, as `nibux models` lists
    it (letters, digits, `.`, `_`, `-`); anything else is refused before anything is sent.
-2. **A licence to accept.** When the model comes under a licence your account has not accepted yet, the hub says so.
-   nibux then asks the hub which licence it is, and shows you the model, the licence's name and the page to read it
+2. **A licence to accept.** When the model comes under a licence your account has not accepted yet, the hub says so
+   (`403` with the error `license_not_accepted`, its one spelling: any other is a refusal nibux says as it is). nibux
+   then asks the hub which licence it is, and shows you the model, the licence's name and the page to read it
    on (or says the hub has no licence page for it). Everything the hub names is shown escaped: it cannot redraw your
    terminal. You accept by typing `yes`, exactly; anything else refuses, nothing is sent to the hub, and nibux ends
    with exit code 1. Without a terminal (a script, a pipe) nobody can be asked, and nibux refuses by name: it never

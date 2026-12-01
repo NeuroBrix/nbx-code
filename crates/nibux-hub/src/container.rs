@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Download {
     Ready(Container),
-    /// `403 licence_not_accepted`: the person's account has not accepted the model's licence.
+    /// `403 license_not_accepted` (the hub's one spelling: any other is a refusal nibux does not know): the person's
+    /// account has not accepted the model's licence.
     LicenceNotAccepted,
 }
 
@@ -64,7 +65,7 @@ impl Hub {
     pub fn download(&self, token: &Token, slug: &str) -> Result<Download, HubError> {
         let answer = self.call("GET", &path(slug, "download")?, None, Some(token))?;
         match (answer.status, answer.json()["error"].as_str()) {
-            (403, Some("licence_not_accepted")) => return Ok(Download::LicenceNotAccepted),
+            (403, Some("license_not_accepted")) => return Ok(Download::LicenceNotAccepted),
             (403, Some("model_hidden")) => return Err(hidden(&answer)),
             _ => {}
         }

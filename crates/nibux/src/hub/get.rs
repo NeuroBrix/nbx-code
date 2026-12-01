@@ -1,6 +1,6 @@
 //! `nibux models get <org/name>`: one model's file fetched from the hub and handed to the engine.
 //! 1. The hub is asked for the file's link with the person's token (`Hub::download`).
-//! 2. A licence the account has not accepted (`403 licence_not_accepted`): the hub's licence is read, shown (the model,
+//! 2. A licence the account has not accepted (`403 license_not_accepted`): the hub's licence is read, shown (the model,
 //!    the licence, its page, each escaped) and asked at the terminal (`licence::accept`: `yes` typed, nothing else;
 //!    without a terminal, refused by name). Accepted, it is recorded on the hub (`{"accept": true}`), and the link is
 //!    asked again ONCE: a second refusal is said, never asked again. Refused: nothing is posted, exit 1.
