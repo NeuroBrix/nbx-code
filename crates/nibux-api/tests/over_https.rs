@@ -59,7 +59,7 @@ fn an_expired_or_unknown_certificate_is_refused_by_name_and_the_request_is_never
         let tls = Tls::new(Settings { ca_files: vec![pki.ca_file.clone()], ..Settings::default() });
         let e = complete(&format!("https://localhost:{port}/v1"), tls).unwrap_err();
         let text = e.to_string();
-        assert!(matches!(e, ApiError::Connect(_)) && text.contains(said) && text.contains(&format!("localhost:{port}")), "{text}");
+        assert!(matches!(e, ApiError::Connect(_)) && support::refused_for(&text, said) && text.contains(&format!("localhost:{port}")), "{text}");
         assert!(seen.lock().unwrap().is_empty(), "nothing reaches a server whose certificate is refused");
     }
 }

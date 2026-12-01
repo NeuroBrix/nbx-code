@@ -88,7 +88,7 @@ fn an_https_model_without_its_ca_or_with_an_expired_certificate_is_refused_by_na
         let why = end["why"].as_str().unwrap_or_default();
         let host = url.trim_start_matches("https://").trim_end_matches("/v1");
         assert_eq!(end["outcome"], "failed", "{}", String::from_utf8_lossy(&out.stderr));
-        assert!(why.contains(said) && why.contains(host), "{why}");
+        assert!(support::refused_for(why, said) && why.contains(host), "{why}");
     }
 }
 
@@ -132,7 +132,7 @@ fn an_mcp_server_over_https_with_an_expired_certificate_is_refused_by_name_and_t
     let out = exec(&p, &url, &["--ca-file", pki.ca_file.to_str().unwrap()]);
     assert_eq!(last(&out)["outcome"], "done", "{}", String::from_utf8_lossy(&out.stderr));
     let refused = header(&out)["mcp"]["refused"][0]["why"].as_str().unwrap_or_default().to_string();
-    assert!(refused.contains("it has expired") && refused.contains(&format!("localhost:{mcp_port}")), "{refused}");
+    assert!(support::refused_for(&refused, "it has expired") && refused.contains(&format!("localhost:{mcp_port}")), "{refused}");
 }
 
 #[test]

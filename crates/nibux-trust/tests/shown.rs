@@ -54,7 +54,7 @@ fn a_name_cannot_repaint_the_terminal_and_one_file_is_one_line() {
 #[test]
 fn a_link_leaving_the_project_is_named_safely() {
     let p = project("leaving");
-    symlink("/etc/hostname", p.join(".nibux/evil\x1b]0;title\x07")).unwrap();
+    symlink("/etc/hosts", p.join(".nibux/evil\x1b]0;title\x07")).unwrap();
     let why = Inventory::of(&p).unwrap_err();
     assert!(!raw_control(&why) && why.contains(".nibux/evil\\x1b]0;title\\x07"), "{why:?}");
 }
