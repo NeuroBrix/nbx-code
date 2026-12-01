@@ -166,9 +166,9 @@ fn a_token_that_could_break_a_header_or_is_not_the_hubs_is_refused() {
 
 #[test]
 fn a_hub_that_cannot_be_reached_is_said_with_its_address() {
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://127.0.0.1:{}", free.local_addr().unwrap().port());
-    drop(free);
+    // port 1: nothing listens there, and no fake hub of a test running beside this one is ever given it (the system
+    // gives them ephemeral ports); a port freed by this test could be (it was, once, in CI)
+    let url = "http://127.0.0.1:1".to_string();
     let e = client(&url).device_code().unwrap_err();
     assert!(matches!(&e, HubError::Unreached { hub, .. } if *hub == url), "{e:?}");
     assert!(Hub::new("ftp://hub.example", Tls::default()).unwrap_err().to_string().contains("hub_url"));
