@@ -196,7 +196,7 @@ mod tests {
         assert_eq!((p.authority(), p.authorization()), ("proxy.corp:3128".to_string(), Some("Basic YWxpY2U6czNjcmV0")));
         assert!(!format!("{p:?}").contains("s3cret") && format!("{p:?}").contains("credentials set"));
         assert_eq!(Proxy::parse("http://proxy.corp/").unwrap().authority(), "proxy.corp:80", "http://'s port");
-        assert_eq!(Proxy::parse("10.0.0.1:8080").unwrap().authority(), "10.0.0.1:8080", "host:port alone is http://");
+        assert_eq!(Proxy::parse("192.0.2.1:8080").unwrap().authority(), "192.0.2.1:8080", "host:port alone is http://");
         assert_eq!(Proxy::parse("http://a%40b:p%3Aw@h:1").unwrap().authorization(), Some(format!("Basic {}", base64(b"a@b:p:w")).as_str()));
         for (url, said) in [("https://h:443", "an https:// proxy is not spoken"), ("socks5://h:1080", "not an http:// proxy"),
                             ("http://u:pw@h:port", "not host:port"), ("http://h:1/path", "has no path")] {
