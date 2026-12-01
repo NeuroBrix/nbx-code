@@ -98,7 +98,7 @@ impl<'h> Edit<'h> {
 }
 
 /// A character as it is drawn: a control character (from a recalled or pasted line) never reaches the terminal, it is
-/// drawn as one visible character — its picture (`␛` for ESC), `␡` for DEL, `�` for the others (qa 1430 B2).
+/// drawn as one visible character — its picture (`␛` for ESC), `␡` for DEL, `�` for the others.
 fn visible(c: char) -> char {
     match c {
         '\0'..='\x1f' => char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}'),
@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(e.view(4), ("cdef".to_string(), 3));
     }
 
-    /// qa 1430 B2: a line recalled from the history (a file that came with the project) or pasted may hold control
+    /// A line recalled from the history (a file that came with the project) or pasted may hold control
     /// characters: each is drawn as one visible character, never sent to the terminal.
     #[test]
     fn a_control_character_in_the_line_is_drawn_visible_one_column_each() {

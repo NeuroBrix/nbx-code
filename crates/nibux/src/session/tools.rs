@@ -192,7 +192,7 @@ type Pairs = Vec<(String, String)>;
 
 /// The person's environment less nibux's own settings variables (`NIBUX_<KEY>`, design page §36; `NIBUX_PROXY` may
 /// hold the proxy's credentials): (what commands, hooks and MCP servers get, what was taken out — kept out of the
-/// journal as every stripped variable is). qa 1430 M2.
+/// journal as every stripped variable is).
 fn without_settings(env: Pairs) -> (Pairs, Pairs) {
     let setting = |name: &str| crate::settings::KEYS.iter().any(|(key, _)| name == format!("NIBUX_{}", key.to_uppercase()));
     env.into_iter().partition(|(name, _)| !setting(name))
@@ -202,7 +202,7 @@ fn without_settings(env: Pairs) -> (Pairs, Pairs) {
 mod tests {
     use super::without_settings;
 
-    /// qa 1430 M2: nibux's own settings variables (`NIBUX_PROXY` may hold the proxy's credentials) never reach a
+    /// The variables of nibux's own settings (`NIBUX_PROXY` may hold the proxy's credentials) never reach a
     /// command, a hook or an MCP server; they are counted as stripped, so the journal keeps their values out. The
     /// variables nibux gives its own scripts (`NIBUX_CWD`…) are not settings and are not touched.
     #[test]

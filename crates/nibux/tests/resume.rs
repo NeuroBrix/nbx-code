@@ -42,7 +42,7 @@ fn shell(id: &str, command: &str) -> Value {
                            "function": {"name": "shell", "arguments": json!({"command": command}).to_string()}}]})
 }
 
-/// qa 1430 B1: a journal may come with the project (a clone, an archive), so its header never widens what the person's
+/// A journal may come with the project (a clone, an archive), so its header never widens what the person's
 /// own layers give nor changes the server by itself: `--continue` alone is refused by name, key by key, and nothing
 /// runs; the same flags given again (the person's confirmation for this run) continue it, on the same journal.
 #[test]

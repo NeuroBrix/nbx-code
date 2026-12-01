@@ -25,7 +25,7 @@ pub(crate) const KEYS: &[(&str, Kind)] = &[
     ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number),
 ];
 
-/// The keys only the person sets (their own file, a variable, a flag), never a project's files (qa 1430 M1): which
+/// The keys only the person sets (their own file, a variable, a flag), never a project's files: which
 /// file is sent as the key, which authorities and roots are trusted, which of their folders are opened.
 const PERSONS_ONLY: [&str; 4] = ["api_key_file", "ca_file", "tls_roots", "read"];
 
@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(user().name(), "user /h/.nibux/settings.json");
     }
 
-    /// qa 1430 M1: a project's files (even trusted: one answer covers the whole folder) never choose which of the
+    /// A project's files (even trusted: one answer covers the whole folder) never choose which of the
     /// person's files is sent as the key, which authorities and roots are trusted, nor which folders are opened.
     #[test]
     fn the_projects_files_cannot_set_the_key_file_the_trusted_roots_or_the_opened_folders() {
