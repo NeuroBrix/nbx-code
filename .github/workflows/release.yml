@@ -51,8 +51,11 @@ jobs:
           name: nibux-${{ matrix.target }}
           path: dist/*
   meta:
-    # the package `nibux`, its version read from the nbx-code wheel of this run: pure Python, built once
+    # the package `nibux`, its version read from the nbx-code wheel of this run: pure Python, built once. It needs only
+    # the Linux x86_64 wheel, so another system that could not build (a runner never found) does not hold it back;
+    # attach and pypi still need every build.
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
