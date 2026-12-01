@@ -38,7 +38,7 @@ impl Base {
         let tls = tls_for(options)?;
         let transport = transport(options)?.with_tls(tls.clone());
         let allow = if options.network_proxy { Some(allow_list(&project, &home)?) } else { None };
-        // nibux's own MCP connections obey the session's network as a command does (review finding M9-1, design page §35)
+        // nibux's own MCP connections obey the session's network as a command does (design page §35)
         let gate = allow.clone().map_or(nibux_mcp::Gate::Isolated, nibux_mcp::Gate::Proxy);
         let allow_record = allow.as_ref().map(nibux_proxy::AllowList::to_json);
         let rules = rules_for(&project, &home)?;
@@ -47,7 +47,7 @@ impl Base {
         let in_clear = crate::in_clear::warnings(options.base_url.as_deref().unwrap_or(""), options.api_key_file.is_some(), &mcp);
         let proxy = match allow { Some(list) => Some(start_proxy(list)?), None => None };
         // `.nibux/` exists BEFORE the first program starts (MCP servers here, SessionStart hooks next): a long-lived
-        // server's mounts are made once, and only an existing `.nibux/` is laid read-only (review finding B9-1, design page §26)
+        // server's mounts are made once, and only an existing `.nibux/` is laid read-only (design page §26)
         Journal::make_dir(&project).map_err(|e| e.to_string())?;
         let started = Started { proxy, mcp: &mcp, reach: nibux_mcp::Reach { tls, gate }, hooks };
         let (tools, redactor) = tools_with(options, options.full_tools, &project, &home, started);

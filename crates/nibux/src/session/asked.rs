@@ -1,4 +1,4 @@
-//! What the chat's built-in commands ask of a session (lot L14, design page §14): to compact now, to run a task of
+//! What the chat's built-in commands ask of a session (design page §14): to compact now, to run a task of
 //! nibux's own with the read tools only (`/init`), to start a new journal (`/clear`), to switch the model or the
 //! effort; and what they read of it.
 use super::{session_name, switch, Current, Prepared, Session};

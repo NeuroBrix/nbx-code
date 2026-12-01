@@ -1,4 +1,4 @@
-//! Review finding M8-2: the file is opened once and the decision is made on the handle. Each test resolves a path, then changes
+//! The file is opened once and the decision is made on the handle. Each test resolves a path, then changes
 //! what lies there before the open (the swap a concurrent writer would make), then calls the open-and-judge step.
 use super::{open_judged, read, Refused};
 use crate::Catalogue;

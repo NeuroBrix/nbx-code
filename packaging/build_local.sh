@@ -15,7 +15,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 dist=$root/dist
 rm -rf "${dist:?}"; mkdir -p "$dist"
 
-# What ships says nothing of this machine (review findings R20-1, R20-2): the committed tree is built from a neutral folder (the
+# What ships says nothing of this machine: the committed tree is built from a neutral folder (the
 # wheel's SBOM records the crates' source paths), and the paths compiled into the binary are remapped.
 build=${NIBUX_BUILD_DIR:-/tmp/nibux-build}/nibux-$version
 rm -rf "${build:?}"; mkdir -p "$build"

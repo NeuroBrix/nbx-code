@@ -1,6 +1,6 @@
 //! A long-lived program started confined (design page §26), and the ONE way it is stopped: its whole process group
 //! (on Windows, its job) killed, the leader reaped, then what was made for it removed. Its drop stops it; so does a `Stopper`, from another
-//! thread (a second Ctrl-C, which exits without running any drop: review finding M9-4).
+//! thread (a second Ctrl-C, which exits without running any drop).
 use crate::{placeholder, process};
 use std::process::{ChildStderr, ChildStdin, ChildStdout};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};

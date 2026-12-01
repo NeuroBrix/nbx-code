@@ -1,4 +1,4 @@
-//! A `.git` or `.nibux` that is a link to nothing yet (review finding B9-1, open point 1). The sandbox lays these
+//! A `.git` or `.nibux` that is a link to nothing yet. The sandbox lays these
 //! read-only only where they exist; a link to a missing target does not, so a confined command could create the target
 //! (inside the writable project) and plant a git hook that the person's own git then runs. At the project level such a
 //! link is refused by name, for a one-shot command and for a long-lived program alike.

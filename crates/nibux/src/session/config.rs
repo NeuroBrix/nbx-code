@@ -28,7 +28,7 @@ pub(super) fn instruction_files(home: &Path, project: &Path) -> Catalogue {
 }
 
 /// A configuration file's text, `None` when there is none. One under the project's `.nibux/` is read only where the
-/// trust's inventory followed it: a link leaving the project is refused by name (§29, review finding B13-2). The person's own
+/// trust's inventory followed it: a link leaving the project is refused by name (§29). The person's own
 /// under `~/.nibux/` is read as it is.
 pub(crate) fn config_text(project: &Path, file: &Path) -> Result<Option<String>, String> {
     if file.starts_with(project.join(".nibux")) {

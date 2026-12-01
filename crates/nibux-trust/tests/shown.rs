@@ -1,4 +1,4 @@
-//! Review findings M13-1 and N3-1: what the trust question shows. A name from a cloned repository cannot repaint
+//! What the trust question shows. A name from a cloned repository cannot repaint
 //! the terminal (each control character escaped: one file is one line), and each kind present says in one plain line
 //! what it can do.
 //! Windows refuses the C0 control characters (`\x1b`, a newline…) in a name and takes the C1 ones (U+0080 to U+009F:
@@ -33,7 +33,7 @@ fn every_control_character_is_escaped() {
     assert_eq!(safe("a\x1b[2J\nb\rc\td\x7fe\u{9b}f"), "a\\x1b[2J\\nb\\rc\\td\\x7fe\\x9bf");
     assert_eq!(safe("plain/name é.md"), "plain/name é.md");
     assert_eq!(safe("a\\x1b"), "a\\\\x1b", "a written backslash is not read as an escape");
-    // MIN review nit: a name cannot be shown in another order or hide a part (bidirectional marks, zero-width
+    // A name cannot be shown in another order or hide a part (bidirectional marks, zero-width
     // characters, the line and paragraph separators): each is escaped, so what is approved is what is read.
     assert_eq!(safe("hooks\u{202e}nosj.md"), "hooks\\u{202e}nosj.md");
     for c in ['\u{200b}', '\u{200e}', '\u{200f}', '\u{061c}', '\u{2028}', '\u{2029}', '\u{202a}', '\u{202d}', '\u{2066}',
@@ -105,7 +105,7 @@ fn each_kind_present_says_what_it_can_do() {
     assert!(shown.lines().any(|l| l == "  skills"), "a kind that only instructs the model has no line: {shown}");
 }
 
-/// Lot L14: a project's settings files can point the session at another server and model and widen its approval mode:
+/// A project's settings files can point the session at another server and model and widen its approval mode:
 /// both say so. `settings.local.json` counts too: `.gitignore` keeps it out of git, but a repository can force-add
 /// it and an archive carries it, so it is not "never shared".
 #[test]

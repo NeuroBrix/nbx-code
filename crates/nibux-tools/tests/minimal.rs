@@ -218,7 +218,7 @@ fn a_long_output_is_cut_and_says_so() {
 const FORCEABLE: [&str; 13] = ["type", "properties", "required", "additionalProperties", "items", "minItems", "maxItems", "enum", "const",
                                "anyOf", "$ref", "$defs", "description"];
 
-/// Review note M11-4: a command's output is kept within a bound (its head and its last words), and the shell's working
+/// A command's output is kept within a bound (its head and its last words), and the shell's working
 /// directory, said at the very end of a flood of output, still persists.
 #[test]
 fn after_a_flood_of_output_the_shells_working_directory_still_persists() {

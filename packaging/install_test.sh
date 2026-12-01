@@ -44,7 +44,7 @@ pass "5 runs: exec without a task refused with the usage (exit 64)"
 [ ! -e "$work/venv/bin/nibux" ] || fail "6 nibux still in the venv after uninstall"
 pass "6 uninstalled cleanly"
 
-# 7. what ships says nothing of the machine that built it (review findings R20-1, R20-2)
+# 7. what ships says nothing of the machine that built it
 host=("$HOME" "${CARGO_HOME:-}" "${RUSTUP_HOME:-}" "$root")
 leaks() { for h in "${host[@]}"; do [ -n "$h" ] && grep -a -o -F -- "$h" "$1" | head -1; done; }
 mkdir -p "$work/wheel" && (cd "$work/wheel" && python3 -m zipfile -e "$wheel" .)

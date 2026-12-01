@@ -28,7 +28,7 @@ fn a_mode_is_read_from_its_name_or_refused_with_the_names() {
     assert!(refusal.contains("yolo") && refusal.contains("all, default, edits, free"), "{refusal}");
 }
 
-/// Lot L14: the mode `edits` (acceptEdits, auto_edit): a file write is allowed, a call that runs a process asks.
+/// The mode `edits` (acceptEdits, auto_edit): a file write is allowed, a call that runs a process asks.
 #[test]
 fn the_edits_mode_allows_file_writes_and_asks_for_what_runs_a_process() {
     assert_eq!(Mode::from_name("edits").unwrap(), Mode::Edits);

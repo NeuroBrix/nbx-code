@@ -204,7 +204,7 @@ pub(crate) fn set(options: &mut Options, key: &str, value: &str, said_as: &str) 
     Ok(())
 }
 
-/// The keys of what each request asks of the server (lot L14, design page §36): sampling, effort, compaction.
+/// The keys of what each request asks of the server (design page §36): sampling, effort, compaction.
 fn set_asked(options: &mut Options, key: &str, value: &str, said_as: &str) -> Result<(), String> {
     let named = |why: String| format!("{said_as}: {why}");
     match key {
@@ -280,10 +280,10 @@ fn shown_number(options: &Options, key: &str) -> String {
 pub(crate) fn server_place(base_url: &str) -> &str {
     let rest = base_url.split_once("://").map_or(base_url, |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-    authority.rsplit_once('@').map_or(authority, |(_, host)| host)    // a `user:key@` is never shown (review finding M4)
+    authority.rsplit_once('@').map_or(authority, |(_, host)| host)    // a `user:key@` is never shown
 }
 
-/// Review finding M4: the banner shows where the server is, never a key written in its URL.
+/// The banner shows where the server is, never a key written in its URL.
 #[cfg(test)]
 mod server_place_tests {
     use super::server_place;

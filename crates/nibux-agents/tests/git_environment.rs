@@ -1,4 +1,4 @@
-//! Review finding B14-1: nibux's own git (unconfined) gets no `GIT_*` variable of nibux's environment. Its own binary: the test
+//! Nibux's own git (unconfined) gets no `GIT_*` variable of nibux's environment. Its own binary: the test
 //! sets process-wide variables.
 use nibux_agents::Place;
 use nibux_memory::Isolation;

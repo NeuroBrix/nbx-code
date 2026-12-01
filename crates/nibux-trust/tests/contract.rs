@@ -94,7 +94,7 @@ fn a_store_of_another_shape_is_refused_by_name() {
     assert!(why.contains("trusted.json"), "{why}");
 }
 
-/// Review finding B13-1: a name holding `.local.` is not the person's own; only `nibux.local.md`, `sessions/` and
+/// A name holding `.local.` is not the person's own; only `nibux.local.md`, `sessions/` and
 /// `.gitignore` at the top of `.nibux/` are.
 #[test]
 fn a_plugin_folder_named_local_is_asked_about() {

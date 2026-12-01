@@ -1,4 +1,4 @@
-//! Review finding M-b and open point 4: what the trust walk and the loaders read of a `.nibux/` is bounded. A FIFO (or any
+//! What the trust walk and the loaders read of a `.nibux/` is bounded. A FIFO (or any
 //! file that is not a regular one) is refused by name and never waited on; a file larger than the bound, or a walk that
 //! would read more than the bound in all (a `.nibux/x -> ..` link over a large project), is refused by name.
 //! On Windows the link is a junction (`testing/symlink.rs`); the FIFO test is named there as not run: Windows has no

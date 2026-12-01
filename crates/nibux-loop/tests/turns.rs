@@ -476,7 +476,7 @@ fn each_turn_ends_with_its_number_its_tokens_and_whether_the_grammar_shaped_it()
     assert_eq!(shaped, [true], "under calls required the server's grammar shaped the turn");
 }
 
-/// What a failure says when the server did not force a required call (lot L8, design page §32).
+/// What a failure says when the server did not force a required call (design page §32).
 const NOT_FORCED: &str = ": the server did not force the call (tool_choice \"required\"); with this server, run with --calls auto";
 
 #[test]
@@ -507,7 +507,7 @@ fn a_cut_turn_in_auto_mode_or_with_a_call_says_nothing_of_forcing() {
     assert!(!why.contains("force"), "a call came, cut: the server did force it: {why}");
 }
 
-/// Lot L14: the session's sampling goes with every request and, when it is not the reproducible one, its request
+/// The session's sampling goes with every request and, when it is not the reproducible one, its request
 /// event records it, so a replay under another sampling departs from the record.
 #[test]
 fn a_sampling_other_than_the_reproducible_one_is_sent_recorded_and_replayed() {

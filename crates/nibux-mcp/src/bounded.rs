@@ -1,4 +1,4 @@
-//! The bound on one message from a server (review finding M9-2): a line, a body or an event is read up to it, never whole past
+//! The bound on one message from a server: a line, a body or an event is read up to it, never whole past
 //! it. Going over is the I/O error of kind `FileTooLarge`, which the transports turn into `McpError::TooLarge`.
 use std::io::{self, BufRead, ErrorKind};
 

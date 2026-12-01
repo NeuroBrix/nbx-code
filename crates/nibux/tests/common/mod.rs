@@ -1,4 +1,4 @@
-//! What the binary's tests share: a test's own `~/.nibux` (review finding M13-4). nibux reads the home from the user
+//! What the binary's tests share: a test's own `~/.nibux`. nibux reads the home from the user
 //! database, never from a variable a test could set, so a test folder is bound over the person's `~/.nibux` with
 //! bubblewrap: the person's real files (`trusted.json`, `mcp.json`, `hooks.json`) are never read or written.
 #![allow(dead_code)]                                                    // each test file uses part of it

@@ -1,4 +1,4 @@
-//! What a request asks of the server beyond its messages (lot L14, design page §36): the sampling, the reasoning
+//! What a request asks of the server beyond its messages (design page §36): the sampling, the reasoning
 //! effort, when to compact. Each is set by a flag or a setting, recorded in the header, and replayed by `verify`; a
 //! header without it (an older nibux's) is today's behaviour. Each run has the test's own `~/.nibux` (`common`).
 #![cfg(any(target_os = "macos", target_os = "linux"))]

@@ -1,4 +1,4 @@
-//! nibux's own MCP connections under the session's network (review finding M9-1): a server on an address of this machine that
+//! nibux's own MCP connections under the session's network: a server on an address of this machine that
 //! is not a loopback one stands for a remote host. Under `Gate::Isolated` it is refused by name, nothing sent;
 //! through the proxy's allow-list it is reached, recorded, and each call's result says the connection; not listed,
 //! refused. A loopback server is always reached and never recorded.

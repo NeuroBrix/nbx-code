@@ -99,7 +99,7 @@ impl Chat {
     }
 
     /// The banner, and what the MCP servers' start said: a server that failed (the chat goes on), a host not on this
-    /// machine reached (review finding M9-1).
+    /// machine reached.
     fn opened(&self) {
         let server = crate::args::server_place(self.options.base_url.as_deref().unwrap_or(""));
         self.board.write(&format!("{}\n", self.screen.borrow().banner(&self.session.current.model, server, self.session.level)));
@@ -244,7 +244,7 @@ fn watch_interrupts(board: Board, session: &Session) -> Watch {
 }
 
 /// Quit on Ctrl-C: an exit runs no drop, so the MCP servers are stopped first (their process groups, what was made
-/// for them), bounded by `SERVERS_STOP` (review finding M9-4).
+/// for them), bounded by `SERVERS_STOP`.
 fn quit(board: &Board, watch: &Watch) -> ! {
     editor::restore();                                                  // the terminal as it was, if the editor had it
     if let Ok(w) = watch.0.lock() {

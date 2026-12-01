@@ -55,7 +55,7 @@ fn one(hooks: &Hooks, hook: &Hook, input: &Value) -> Did {
     }
 }
 
-/// The most bytes of what one hook says that reach the model: the tools' own bound (review finding M11-4: hook lines were
+/// The most bytes of what one hook says that reach the model: the tools' own bound (hook lines were
 /// appended after the tools' cut, unbounded). What it printed was already kept within nibux-sandbox's `MOST_KEPT`.
 const MOST: usize = 30_000;
 

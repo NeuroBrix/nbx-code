@@ -1,4 +1,4 @@
-//! What the person reads before trusting (review findings M13-1 and N3-1): names from a cloned repository made safe
+//! What the person reads before trusting: names from a cloned repository made safe
 //! to print, and what each kind can do when it is present.
 use crate::Inventory;
 use std::path::Path;
@@ -22,7 +22,7 @@ pub fn safe(name: &str) -> String {
     out
 }
 
-/// The format characters that change how text reads without being seen (MIN review nit): zero-width ones and the
+/// The format characters that change how text reads without being seen: zero-width ones and the
 /// left-to-right / right-to-left marks (U+200B–U+200F), the line and paragraph separators (U+2028, U+2029), the
 /// bidirectional embeddings and overrides (U+202A–U+202E), word joiner to the isolates (U+2060–U+2069), the Arabic
 /// letter mark (U+061C) and the byte order mark (U+FEFF).

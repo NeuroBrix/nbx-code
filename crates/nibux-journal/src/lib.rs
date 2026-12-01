@@ -119,7 +119,7 @@ impl Journal {
 
     /// Make `<project>/.nibux/sessions/` and the git ignore, as `create` does; gives the sessions directory. A session
     /// calls it before it starts any program: the sandbox lays `.nibux/` read-only only if it exists then (§26).
-    /// Never through a link (review finding M-a): `.nibux`, `.nibux/sessions` or `.nibux/.gitignore` that is a link, even
+    /// Never through a link: `.nibux`, `.nibux/sessions` or `.nibux/.gitignore` that is a link, even
     /// to nothing, is refused by name; the git ignore is created only where nothing is (`create_new`: no link followed).
     pub fn make_dir(project: &Path) -> Result<PathBuf, JournalError> {
         let root = project.join(DIR);

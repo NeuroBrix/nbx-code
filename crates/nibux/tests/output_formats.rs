@@ -1,4 +1,4 @@
-//! `exec --output-format text|json|stream-json` (lot L14, design page §36): `stream-json` the JSON lines (the default),
+//! `exec --output-format text|json|stream-json` (design page §36): `stream-json` the JSON lines (the default),
 //! `text` the screen of `chat`, `json` ONE object at the end; `--view text|json` an alias. Each run has the test's own
 //! `~/.nibux` (`common`).
 #![cfg(any(target_os = "macos", target_os = "linux"))]

@@ -1,4 +1,4 @@
-//! Review finding B13-2: a link under `.nibux/` is fingerprinted by what it reaches, as the loaders follow it; a link that
+//! A link under `.nibux/` is fingerprinted by what it reaches, as the loaders follow it; a link that
 //! leaves the project is refused by name; a loop of links ends.
 //! On Windows a folder link is a junction, a file link a symbolic one (`testing/symlink.rs`).
 #[path = "../../../testing/symlink.rs"]

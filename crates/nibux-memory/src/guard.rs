@@ -1,12 +1,12 @@
-//! The one reader of every instruction file (review findings B8-1 and B8-2). nibux reads these itself, outside the sandbox,
+//! The one reader of every instruction file. nibux reads these itself, outside the sandbox,
 //! so the sandbox's read rules are held here: the file, as the file system names it (links resolved), lies inside the
 //! ROOT of the read, is not a secret's (the sandbox's own list, `nibux_sandbox::is_secret_path`), is a regular file and
 //! holds at most `MOST_READ` bytes. A link that stays inside is fine (`nibux.md -> docs/team.md`).
 //! The root of a read is the root its path, as written, lies in (the most specific of the project and `~/.nibux/`); an
 //! import's is the root of the file its chain started from (`allowed_from`). So a project's files, their imports and
-//! their links never reach the person's `~/.nibux/`, nor the person's files the project (review finding NB-1).
+//! their links never reach the person's `~/.nibux/`, nor the person's files the project.
 //! Every refusal but the size says the same text: it never tells whether a target exists, nor what it is.
-//! The file is opened ONCE and judged by its handle (review finding M8-2): see `open_judged`.
+//! The file is opened ONCE and judged by its handle: see `open_judged`.
 use crate::Catalogue;
 use std::fs::{File, FileType};
 use std::io::Read;

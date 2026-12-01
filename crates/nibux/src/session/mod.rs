@@ -116,7 +116,7 @@ pub(crate) struct Session {
     pub(crate) level: &'static str,
     /// What was refused of the MCP servers at start: (server, why) — said by the front door, kept in the header.
     pub(crate) mcp_refused: Vec<(String, String)>,
-    /// The hosts not on this machine the MCP servers reached at start, one line each on the screen (review finding M9-1).
+    /// The hosts not on this machine the MCP servers reached at start, one line each on the screen.
     pub(crate) mcp_remote: Vec<nibux_mcp::Contact>,
     /// A trusted project's servers in force in place of the person's of the same name: said at start.
     pub(crate) mcp_overridden: Vec<nibux_mcp::Override>,
@@ -147,7 +147,7 @@ impl Session {
         }
     }
 
-    /// What stops the session's stdio MCP servers from another thread (a second Ctrl-C in chat, review finding M9-4).
+    /// What stops the session's stdio MCP servers from another thread (a second Ctrl-C in chat).
     pub(crate) fn mcp_stopper(&self) -> nibux_mcp::Stopper {
         self.tools.mcp.stopper()
     }

@@ -111,7 +111,7 @@ fn the_record_names_each_hook() {
     assert_eq!(hk.record(), json!([{"moment": "PreToolUse", "matcher": "shell", "command": "true", "source": "hooks.json"}]));
 }
 
-// ---- lot L7: SessionStart and Stop (design page §31)
+// ---- SessionStart and Stop (design page §31)
 
 #[test]
 fn a_session_start_hook_says_lines_for_the_system_message_or_refuses_the_session() {
@@ -160,7 +160,7 @@ fn a_hook_that_cannot_start_blocks_where_exit_2_blocks_and_is_said_failed_elsewh
     }
 }
 
-/// Review finding M11-4: a hook's words are bounded like a tool's result (they were appended after the tools' cut).
+/// A hook's words are bounded like a tool's result (they were appended after the tools' cut).
 #[test]
 fn a_hooks_long_output_is_cut_and_says_so() {
     let (p, h, _) = world("long");

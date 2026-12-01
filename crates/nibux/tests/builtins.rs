@@ -1,4 +1,4 @@
-//! The commands built into the chat (lot L14, design page §14): `/help`, `/model`, `/effort`, `/clear`, `/compact`,
+//! The commands built into the chat (design page §14): `/help`, `/model`, `/effort`, `/clear`, `/compact`,
 //! `/config`, `/status`, `/init`, `/memory`, `/resume`, `/tokens`, `/quit`. A built-in is never replaced by a
 //! project's command of its name (refused by name in the header). A switch of model or effort is recorded in each
 //! task's event and replayed by `verify`. Each run has the test's own `~/.nibux` (`common`).

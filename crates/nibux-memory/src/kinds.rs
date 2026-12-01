@@ -160,7 +160,7 @@ macro_rules! named_entry {
 named_entry!(Skill, Command, Subagent);
 
 /// Add `item`. One of the same name read before (the user's, read first) is shadowed by the project's, and that is
-/// said; but a plugin's entry never replaces one (review finding M11-1): it is refused by name, the earlier kept.
+/// said; but a plugin's entry never replaces one: it is refused by name, the earlier kept.
 fn place<T: Named>(c: &mut Catalogue, list: impl Fn(&mut Catalogue) -> &mut Vec<T>, item: T, kind: &str) {
     let Some(i) = list(c).iter().position(|x| x.name() == item.name()) else {
         list(c).push(item);

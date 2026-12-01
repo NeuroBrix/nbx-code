@@ -17,7 +17,7 @@
 //!   the messages added since, which cannot undercount tokens; the bound of one answer) the next request is
 //!   `Next::Compact`, asking the model for its own summary, within what the budget leaves beside the session's
 //!   fixed start and one answer (`summary_tokens`, said to the model and given as the request's bound). With
-//!   `Setup.compact_at` (lot L14) the bound compared is that share of the budget, not the budget; a compacted start
+//!   `Setup.compact_at` the bound compared is that share of the budget, not the budget; a compacted start
 //!   already above the share waits for the budget itself (compacting again would not get under it). After a compaction event the conversation shown is one
 //!   user message (everything the human asked, verbatim, then the summary) and the events after it. Nothing is cut
 //!   in silence, and the journal keeps every event. `compaction_now` is the same request asked by the person
@@ -25,7 +25,7 @@
 //! - Refuses by name: a conversation whose compacted start alone does not leave room for an answer (`OverBudget`);
 //!   a tool result without its call, or a call left without its result (the journal is then not a conversation).
 //! - The instruction files' text is cut at a bound, and says so in the text the model reads.
-//! - `Setup.sampling` (lot L14) is the session's data for the loop to send with each request; the context does not read it.
+//! - `Setup.sampling` is the session's data for the loop to send with each request; the context does not read it.
 
 mod compact;
 pub mod events;
@@ -64,9 +64,9 @@ pub struct Setup {
     /// The repeat rule's settings. A session records them in its header; a header without them is the rule as it ran
     /// before (`RepeatRule` says how).
     pub repeat: RepeatRule,
-    /// How the server samples (lot L14): sent with every request; a header without it is `Sampling::REPRODUCIBLE`.
+    /// How the server samples: sent with every request; a header without it is `Sampling::REPRODUCIBLE`.
     pub sampling: Sampling,
-    /// Compact when the conversation reaches this share of the budget, in percent (lot L14); `None`: when it would
+    /// Compact when the conversation reaches this share of the budget, in percent; `None`: when it would
     /// overflow the budget (the rule before L14, and a header without `compact_at`).
     pub compact_at: Option<u8>,
 }
@@ -134,7 +134,7 @@ pub fn next_request(events: &[Event], setup: &Setup) -> Result<Next, ContextErro
     Ok(Next::Ask(RequestParts { messages, tools: setup.tools.clone() }))
 }
 
-/// The compaction the person asks for now (`/compact`, lot L14): the same request as a compaction that is due, saying
+/// The compaction the person asks for now (`/compact`): the same request as a compaction that is due, saying
 /// it was asked; refused by name when there is nothing to summarise.
 pub fn compaction_now(events: &[Event], setup: &Setup) -> Result<Next, ContextError> {
     let view = view::of(events, setup.repeat)?;

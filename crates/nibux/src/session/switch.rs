@@ -1,4 +1,4 @@
-//! A switch of model or effort within a session (lot L14, design page §36): `/model`, `/effort`, or a flag given
+//! A switch of model or effort within a session (design page §36): `/model`, `/effort`, or a flag given
 //! when a session is continued. The header is never rewritten: each task's `user` event records what it ran with
 //! (`invoked`, as a command's `model:` already is), so `verify` replays each task with its own model and effort.
 use nibux_api::Thinking;

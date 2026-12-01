@@ -2,7 +2,7 @@
 //! read and removed by nibux, unconfined (`.git` is read-only to every command), so every git nibux runs is built by
 //! `command`, and it runs no program the repository or the child names.
 //!
-//! What git could run, and why each is closed (review finding B14-1). git runs a program only when its CONFIG names one (a hook, an
+//! What git could run, and why each is closed. git runs a program only when its CONFIG names one (a hook, an
 //! fsmonitor, a filter or diff driver, an external diff, a transport); `.gitattributes` only points at a driver the
 //! config defines. The config git reads for a worktree: the main repository's (`<repo>/.git/config`, and
 //! `config.worktree` under `<repo>/.git/worktrees/`), the person's own (`$HOME`, `$XDG_CONFIG_HOME`), the system's,
@@ -91,7 +91,7 @@ fn written_submodules(path: &Path) -> Result<Vec<String>, String> {
         .map(|(_, name)| name.to_string()).filter(|name| !empty(&path.join(name))).collect())
 }
 
-/// The worktree's folder (review finding M14-1): made here, by this process, mode 0700, under a name no one can guess, and only
+/// The worktree's folder: made here, by this process, mode 0700, under a name no one can guess, and only
 /// if nothing is there yet — so no other user can have made it, link it elsewhere or wait for its name. One folder per
 /// worktree, removed with it: no shared base that a person's other sessions, or another user, would also use.
 fn private_folder(label: &str) -> Result<PathBuf, String> {
@@ -179,7 +179,7 @@ impl Place {
     }
 }
 
-/// What a kept worktree's message tells the person to run (review finding NB-2): only commands that never go into a
+/// What a kept worktree's message tells the person to run: only commands that never go into a
 /// submodule folder, where the subagent may have written a `.git` whose config names a program — a plain `git diff` or
 /// `git status` there, or git's own status inside a plain `worktree remove`, would run it unconfined, as the person.
 fn kept_line(repo: &Path, shown: &str) -> String {

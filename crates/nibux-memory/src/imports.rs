@@ -1,7 +1,7 @@
 //! `@path` imports in a memory file (design page §25). An import is a word that starts with `@` at the start of a line
 //! or after a space, outside a fenced code block. It is read by nibux, not by a sandboxed command, so through the guard
 //! (`guard.rs`: inside the root of the memory file the chain started from — a project's imports never reach `~/.nibux/`,
-//! review finding NB-1 —, links resolved, never a secret's, a regular file of at most 256 KiB),
+//! —, links resolved, never a secret's, a regular file of at most 256 KiB),
 //! at most 5 levels deep, never a cycle, each file once per memory file (read again it says it is already included),
 //! at most `MOST_IMPORTS` reads in all. Where it points: relative to the importing
 //! file, `~/` for the home, or absolute. A word shaped as a path (a `/` or a `.` in it) that is not read is refused in
@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 
 /// The deepest an import may lie below the file the session read.
 const DEPTH: usize = 5;
-/// The most imports read for one memory file, every level together (review finding M8-3: N imports a level, 5 levels deep).
+/// The most imports read for one memory file, every level together (N imports a level, 5 levels deep).
 const MOST_IMPORTS: usize = 64;
 
-/// The files being read, from the memory file down; every file read in this memory file's expansion (review finding M8-3: the
+/// The files being read, from the memory file down; every file read in this memory file's expansion (the
 /// cycle check alone sees only the current chain, so siblings importing one file read it again at every level); and
 /// how many imports were read.
 struct Chain {

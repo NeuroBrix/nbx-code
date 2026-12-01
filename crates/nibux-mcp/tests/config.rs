@@ -83,7 +83,7 @@ fn a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_and_the_earl
     assert!(why.contains("project plugin a") && why.contains("user plugin a-b"), "the file and the one it would have replaced: {why}");
 }
 
-/// MIN review F2 (M11-2 reversed): a project's server never takes a name that is the person's. A person's plugin whose
+/// A project's server never takes a name that is the person's. A person's plugin whose
 /// composed name a project `mcp.json` server already holds keeps it, and the project's server is refused by name: the
 /// person's rules on `mcp__gh-api__*` are for the person's server. A project's plugin still never takes the person's.
 #[test]
