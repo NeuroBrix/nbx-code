@@ -101,7 +101,7 @@ the licence Apache 2.0 (apache-2.0) of acme/coder-7b is accepted: recorded on ht
 fetching coder-7b.nbx for acme/coder-7b into /home/ana/.neurobrix/store
 fetched 36 bytes of 36 bytes
 acme/coder-7b: /home/ana/.neurobrix/store/coder-7b.nbx (36 bytes), sha256 e6e01bfc6ddb941d73f0b32474103c52b1b08839e99f54fff4a0da61d81f1659 (verified against the hub's)
-nibux models get: running /home/ana/nbx/bin/neurobrix import acme/coder-7b --container /home/ana/.neurobrix/store/coder-7b.nbx --accept-license, outside the sandbox, with your rights: it installs the model into the engine's cache
+nibux models get: running /home/ana/nbx/bin/neurobrix import --container /home/ana/.neurobrix/store/coder-7b.nbx --accept-license -- acme/coder-7b, outside the sandbox, with your rights: it installs the model into the engine's cache
 …what neurobrix import says…
 nibux models get: neurobrix import exited with code 0
 ```
@@ -112,7 +112,8 @@ model is many gigabytes: the `fetched` line counts up as it comes.)
 What happens, step by step:
 
 1. nibux asks the hub for the model's file, with your token. The model is named `org/name`, as `nibux models` lists
-   it (letters, digits, `.`, `_`, `-`); anything else is refused before anything is sent.
+   it (letters, digits, `.`, `_`, `-`; neither part starting with `-`, which `neurobrix import` would read as an
+   option); anything else is refused before anything is sent.
 2. **A licence to accept.** When the model comes under a licence your account has not accepted yet, the hub says so
    (`403` with the error `license_not_accepted`, its one spelling: any other is a refusal nibux says as it is). nibux
    then asks the hub which licence it is, and shows you the model, the licence's name and the page to read it
@@ -137,14 +138,16 @@ What happens, step by step:
      without it is refused by name and nothing is fetched. A file that differs is removed, and nibux says both sums
      (exit code 4).
    A model the hub marks deprecated is said so, with why and since when; it is fetched all the same.
-4. **The engine installs it.** nibux never unpacks a model itself: it runs `neurobrix import <org/name> --container
-   <file>`, found as [`nibux engine setup`](engine-and-updates.md) finds `neurobrix` (next to `nibux` first, then on
+4. **The engine installs it.** nibux never unpacks a model itself: it runs
+   `neurobrix import --container <file> -- <org/name>` (the model after `--`, so nothing in its name is read as an
+   option), found as [`nibux engine setup`](engine-and-updates.md) finds `neurobrix` (next to `nibux` first, then on
    your `PATH`), outside the sandbox, with the exact command shown first; nibux ends with its exit code. When your hub
    is not `https://neurobrix.org`, nibux adds `--registry <your hub>` so the engine checks the file against the same
    hub. `neurobrix import` keeps its own record of the licences accepted on this machine: when you typed `yes` to
    the licence in this same run, nibux adds `--accept-license`, so the engine records your answer instead of asking
-   again; it never adds it otherwise (a licence accepted earlier on the hub leaves the engine free to ask). Without `neurobrix`, nibux says where the file is and the command to run once NeuroBrix is installed (exit
-   code 0: the file is there).
+   again; it never adds it otherwise (a licence accepted earlier on the hub leaves the engine free to ask). Without
+   `neurobrix`, nibux says where the file is and the command to run once NeuroBrix is installed (exit code 0: the
+   file is there).
 
 ### Where the file goes
 

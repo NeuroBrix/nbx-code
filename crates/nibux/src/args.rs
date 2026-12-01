@@ -260,6 +260,10 @@ fn model_of(words: &[String]) -> Result<String, String> {
     match words {
         [] => Ok(String::new()),
         [get] if get == "get" => Err("models get: the model is required: nibux models get <org/name>".to_string()),
+        [get, model] if get == "get" && nibux_hub::container::dashed(model) => {
+            Err(format!("models get: {model:?}: its org or name starts with -, which neurobrix import would read as an option; \
+                         no model is named so"))
+        }
         [get, model] if get == "get" && nibux_hub::container::plain_slug(model) => Ok(model.clone()),
         [get, model] if get == "get" => Err(format!("models get: {model:?} is not a model's org/name (letters, digits, . _ -; \
                                                      as nibux models lists them)")),

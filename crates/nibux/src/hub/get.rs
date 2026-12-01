@@ -7,7 +7,7 @@
 //! 3. The file is fetched over https from the host the link names, which is never sent the token (`fetch`), into the
 //!    person's folder or the engine's store (`folder.rs`), under the hub's file name checked to be a plain `.nbx`
 //!    name, its sha256 always checked against the hub's (an answer without one is refused, nothing fetched). A deprecated model is said so.
-//! 4. `neurobrix import <org/name> --container <file>` installs it (`engine::run`: outside the sandbox, the exact
+//! 4. `neurobrix import --container <file> -- <org/name>` installs it (`engine::run`: outside the sandbox, the exact
 //!    command said first; nibux never installs a model itself), and nibux exits with its code. Without `neurobrix`,
 //!    where the file is and the command to run are said.
 use super::{logged_in, refused_login, DONE, FAILED};
@@ -96,19 +96,10 @@ fn container(hub: &Hub, stored: &Stored, slug: &str, home: &Path) -> Result<(Con
     }
 }
 
-/// The file handed to the engine: `neurobrix import <org/name> --container <file>` (with `--registry <hub>` when the
-/// hub is not the engine's default, so the engine checks the file against the hub it came from), and `--accept-license`
-/// only when the person typed `yes` to this licence in this same run (their consent, already recorded by the hub: the
-/// engine does not ask a second time; never otherwise); its exit code. Without `neurobrix`, the file is kept and the
-/// command to run is said: 0, the file is there.
+/// The file handed to the engine (`import_args`); its exit code. Without `neurobrix`, the file is kept and the command
+/// to run is said: 0, the file is there.
 fn imported(hub: &str, slug: &str, file: &Path, accepted_now: bool) -> u8 {
-    let mut args = vec!["import".to_string(), slug.to_string(), "--container".to_string(), file.display().to_string()];
-    if hub != nibux_hub::DEFAULT_HUB {
-        args.extend(["--registry".to_string(), hub.to_string()]);
-    }
-    if accepted_now {
-        args.push("--accept-license".to_string());
-    }
+    let args = import_args(hub, slug, file, accepted_now);
     let command = crate::command_line::shown(Path::new("neurobrix"), &args);
     match crate::engine::neurobrix(&format!("run {command} to install it")) {
         Ok(neurobrix) => crate::engine::run(&neurobrix, &args, "nibux models get", "it installs the model into the engine's cache"),
@@ -117,6 +108,23 @@ fn imported(hub: &str, slug: &str, file: &Path, accepted_now: bool) -> u8 {
             DONE
         }
     }
+}
+
+/// `neurobrix import --container <file>`, with `--registry <hub>` when the hub is not the engine's default (so the
+/// engine checks the file against the hub it came from), and `--accept-license` only when the person typed `yes` to
+/// this licence in this same run (their consent, already recorded by the hub: the engine does not ask a second time;
+/// never otherwise); then `--` and the model, which no option of the engine can then be read from (the engine's
+/// argparse takes `--` so).
+fn import_args(hub: &str, slug: &str, file: &Path, accepted_now: bool) -> Vec<String> {
+    let mut args = vec!["import".to_string(), "--container".to_string(), file.display().to_string()];
+    if hub != nibux_hub::DEFAULT_HUB {
+        args.extend(["--registry".to_string(), hub.to_string()]);
+    }
+    if accepted_now {
+        args.push("--accept-license".to_string());
+    }
+    args.extend(["--".to_string(), slug.to_string()]);
+    args
 }
 
 /// `bytes` as a person reads a size: GB, MB or bytes.

@@ -45,11 +45,17 @@ pub struct Licence {
     pub accepted: bool,
 }
 
-/// Whether `slug` is a model's `org/name` as nibux puts it in an address: two parts, each letters, digits, `.`, `_` or
-/// `-`, neither starting with `.` (no `..`, nothing the path or the query would read).
+/// Whether `slug` is a model's `org/name` as nibux puts it in an address and on the engine's command line: two parts,
+/// each letters, digits, `.`, `_` or `-`, neither starting with `.` (no `..`, nothing the path or the query would read)
+/// nor with `-` (`dashed`).
 pub fn plain_slug(slug: &str) -> bool {
     let part = |p: &str| !p.is_empty() && !p.starts_with('.') && p.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
-    matches!(slug.split_once('/'), Some((org, name)) if part(org) && part(name))
+    !dashed(slug) && matches!(slug.split_once('/'), Some((org, name)) if part(org) && part(name))
+}
+
+/// Whether `slug`'s org or name starts with `-`: on a command line it would read as an option (`neurobrix import`).
+pub fn dashed(slug: &str) -> bool {
+    slug.split('/').any(|part| part.starts_with('-'))
 }
 
 /// Whether `name` is a plain `.nbx` file name: letters, digits, `.`, `_`, `+` or `-`, not starting with `.`, ending with
