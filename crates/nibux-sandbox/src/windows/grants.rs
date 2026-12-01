@@ -22,7 +22,7 @@
 //! is made under one lock of that home (`~/.nibux/sandbox.lock`): otherwise one putting a project back (its entry
 //! taken off the project, then `.git`'s list restored) could fall between another's giving the project and its
 //! finding `.git` already cut, and leave `.git` inheriting the project's modify entry under the other's command.
-use super::container::{self, Container};
+use super::container::Container;
 use super::ledger::{self, Ledger, Line};
 use super::shell::plain;
 use super::{acl, container_name};
@@ -105,10 +105,11 @@ pub(crate) fn prepare(policy: &Policy, scratch: &Path) -> Result<(Arc<Container>
         for dir in policy.project_read_only.iter().map(|name| project.join(name)) {
             registry.keep_read_only(&project, &dir, &keep)?;
         }
-        // the ledgers: what the next nibux puts back must be what nibux wrote, never what a command did
+        // the ledgers, the lock and the living marks: out of a command's reach, read included (what the next nibux
+        // puts back must be what nibux wrote; a command holding the lock or a mark open would stop or fool nibux)
         let ledgers = home.join(".nibux");
         if ledgers.starts_with(&project) || real(&ledgers).is_some_and(|real| real.starts_with(&project)) {
-            registry.keep_read_only(&project, &ledgers, &keep)?;
+            registry.keep_out(&project, &ledgers)?;
         }
     }
     for file in bwrap::secret_files(&policy.project).iter().filter_map(|file| real(file)).filter(|real| reachable(real)) {
@@ -215,10 +216,13 @@ impl Registry {
         Ok(container)
     }
 
-    /// `path` allows `container` this `mask` after this (and everything beneath it, for a folder).
+    /// `path` allows `container` this `mask` after this (and everything beneath it, for a folder). Found so already
+    /// (another session of the project gave it), it is still written in this ledger: this session holds it too, and
+    /// it is taken back only when the last session holding it ends.
     fn give(&mut self, project: &Path, path: &Path, container: &Container, mask: u32) -> Result<(), SandboxError> {
+        let line = Line::Given { path: path.to_path_buf(), container: container.name().to_string() };
+        self.note(project, line)?;
         if !acl::gives(path, container.sid(), mask).map_err(refused(path))? {
-            self.note(project, Line::Given { path: path.to_path_buf(), container: container.name().to_string() })?;
             acl::give(path, container.sid(), mask).map_err(refused(path))?;
         }
         self.projects.entry(project.to_path_buf()).or_default().given.insert((path.to_path_buf(), container.name().to_string()));
@@ -226,20 +230,50 @@ impl Registry {
     }
 
     /// `path` is cut out of what its folder gives the containers after this, each of `keep` keeping `mask` only.
+    /// Found cut already (by another session, in this process or another), it is held too: written in this ledger with
+    /// the list it had before ANY session cut it, so that whichever session ends last puts that list back, and no
+    /// session's end opens what another still relies on.
     fn cut(&mut self, project: &Path, path: &Path, keep: &[PSID], mask: u32) -> Result<(), SandboxError> {
-        if acl::is_cut(path, keep, mask).map_err(refused(path))? {
-            return Ok(());
-        }
-        // the list as it was before this process touched it: kept from the first cut, not from a later one
-        let known = self.projects.get(project).and_then(|granted| granted.cut.get(path).cloned());
-        let was = match known {
-            Some(was) => was,
-            None => acl::text(path).map_err(refused(path))?,
+        let was = match self.projects.get(project).and_then(|granted| granted.cut.get(path).cloned()) {
+            Some(was) => was,                                      // this project's own first cut
+            None => match self.held_cut(project, path) {
+                Some(was) => was,                                  // another session's, as it was before it
+                None => acl::text(path).map_err(refused(path))?,   // nobody's: the list it has now
+            },
         };
         self.note(project, Line::Cut { path: path.to_path_buf(), was: was.clone() })?;
-        acl::cut(path, keep, mask).map_err(refused(path))?;
+        if !acl::is_cut(path, keep, mask).map_err(refused(path))? {
+            acl::cut(path, keep, mask).map_err(refused(path))?;
+        }
         self.projects.entry(project.to_path_buf()).or_default().cut.entry(path.to_path_buf()).or_insert(was);
         Ok(())
+    }
+
+    /// The list `path` had before another session cut it: from another project of this process, else from a living
+    /// ledger of another nibux under the same home.
+    fn held_cut(&self, project: &Path, path: &Path) -> Option<String> {
+        let here = self.projects.iter().filter(|(other, _)| other.as_path() != project).find_map(|(_, granted)| granted.cut.get(path).cloned());
+        here.or_else(|| {
+            let home = self.projects.get(project).map(|granted| granted.home.clone())?;
+            self.ledgers.get(&home)?.others_living().into_iter().find_map(|line| match line {
+                Line::Cut { path: held, was } if held == path => Some(was),
+                _ => None,
+            })
+        })
+    }
+
+    /// `dir` (the home's `.nibux` inside a project) is out of a command's reach, read included: made empty first when
+    /// it is missing, a link refused by name.
+    fn keep_out(&mut self, project: &Path, dir: &Path) -> Result<(), SandboxError> {
+        match std::fs::symlink_metadata(dir) {
+            Ok(found) if found.file_type().is_symlink() => return Err(SandboxError::LinkedReadOnly(dir.to_path_buf())),
+            Ok(_) => {}
+            Err(_) => {
+                let held = placeholder::Held::make([dir.to_path_buf()]).map_err(refused(dir))?;
+                self.projects.entry(project.to_path_buf()).or_default().held.push(held);
+            }
+        }
+        self.cut(project, dir, &[], 0)
     }
 
     /// `dir` (`.git`, `.nibux`) is read and never changed by a command: made empty first when it is missing, so that
@@ -258,26 +292,33 @@ impl Registry {
 
     /// Put back everything `project` was given, remove the directories held empty for it, delete its containers'
     /// profiles, and take all that out of the ledger.
+    ///
+    /// A release never widens: a change another session still holds — another project of this process, or a living
+    /// nibux of the same home (its ledger) — is left as it is; the last session holding it puts it back. A change that
+    /// could not be put back stays in the ledger, for the end of the process or the next sweep to try again.
     fn forget(&mut self, project: &Path) {
         let Some(granted) = self.projects.remove(project) else { return };
-        for (path, name) in &granted.given {
-            if let Some(container) = granted.containers.get(name) {
-                let _ = acl::clear(path, container.sid());     // a path gone since has nothing left to clear
-            }
-        }
-        for (path, was) in &granted.cut {
-            let _ = acl::restore(path, was);
-        }
+        let mine: Vec<Line> = granted.given.iter().map(|(path, container)| Line::Given { path: path.clone(), container: container.clone() })
+            .chain(granted.cut.iter().map(|(path, was)| Line::Cut { path: path.clone(), was: was.clone() }))
+            .chain(granted.containers.keys().map(|name| Line::Profile { container: name.clone() }))
+            .collect();
+        let held_here = |line: &Line| self.projects.values().any(|other| match line {
+            Line::Given { path, container } => other.given.contains(&(path.clone(), container.clone())),
+            Line::Cut { path, .. } => other.cut.contains_key(path),
+            Line::Profile { container } => other.containers.contains_key(container),
+        });
+        let living = self.ledgers.get(&granted.home).map(Ledger::others_living).unwrap_or_default();
+        let held = |line: &Line| held_here(line) || living.iter().any(|other| other.same(line));
+        // given first, then the cuts, then the profiles: a cut put back inherits its folder's list already cleaned
+        let mut ordered: Vec<&Line> = mine.iter().collect();
+        ordered.sort_by_key(|line| match line { Line::Given { .. } => 0, Line::Cut { .. } => 1, Line::Profile { .. } => 2 });
+        let failed: Vec<Line> = ordered.into_iter().filter(|line| !held(line) && !line.put_back()).cloned().collect();
         drop(granted.held);
-        for name in granted.containers.keys() {
-            container::unregister(name);
-        }
+        let in_process: Vec<Line> = mine.iter().filter(|line| held_here(line)).cloned().collect();
         if let Some(ledger) = self.ledgers.get_mut(&granted.home) {
-            ledger.forget(|line| match line {
-                Line::Given { path, container } => granted.given.contains(&(path.clone(), container.clone())),
-                Line::Cut { path, .. } => granted.cut.contains_key(path),
-                Line::Profile { container } => granted.containers.contains_key(container),
-            });
+            // out of the ledger: this project's lines, but those another project here holds and those not put back
+            ledger.forget(|line| mine.iter().any(|m| m.same(line)) && !in_process.iter().any(|h| h.same(line))
+                                 && !failed.iter().any(|f| f.same(line)));
         }
     }
 }

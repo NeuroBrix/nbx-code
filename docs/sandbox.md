@@ -15,7 +15,7 @@ At both levels:
 - **Your secrets are unreadable:** `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.config/gh`, `~/.config/gcloud`,
   `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.azure`, `~/.vault-token`, `~/.terraform.d`, the keychains, on Windows also the same tools' folders under `AppData\Roaming` (GitHub CLI, gcloud, gnupg, NuGet) and the system's credential stores and keys (`Microsoft\Credentials`, `Microsoft\Protect`), NBX Code's own `~/.nibux/settings.json`,
   `mcp.json`, `hooks.json` and `trusted.json` (they may hold a key, a proxy's credentials or a token), and the
-  project's secret files (`.env*`, `*.pem`, `id_*`).
+  project's secret files (`.env*`, `*.pem`, `id_*`, in any case).
 - **Your personal folders** (Documents, Downloads, Desktop, Pictures and the like) are not readable unless you open
   one with `--read FOLDER`. A project that lives inside one stays readable.
 - **Environment variables** whose names say they hold a secret are removed from every command's environment, and so
@@ -195,9 +195,12 @@ its name, so a ledger is always whole. What was changed is put back, and the pro
 released: when a subagent that worked in a worktree ends, when the session ends, and at the latest when NBX Code
 ends. If NBX Code is killed, the next one you start puts back what the killed one left (and deletes its profiles),
 before it does anything else. Since the next NBX Code does what a ledger says, no command may write one: when your
-project holds your home folder, the home's `.nibux` is kept read-only, as the project's own `.nibux` is. Two NBX Code
-of yours change these lists only while holding `~/.nibux/sandbox.lock`: one putting a project back never falls
-between the other's steps. If the ledger cannot be written, no command runs (refused by name). `icacls <project>`
+project holds your home folder, the home's `.nibux` (the ledgers, the lock) is out of every command's reach, read
+included. Two NBX Code of yours change these lists only while holding `~/.nibux/sandbox.lock`: one putting a project
+back never falls between the other's steps. A session that finds a change already made by another (a cut `.env`, a
+given folder) writes it in its own ledger too, and an ending session never undoes a change another living session
+still holds: the last one to end puts it back. A change that could not be put back stays in the ledger and is tried
+again. If the ledger cannot be written, no command runs (refused by name). `icacls <project>`
 shows the entry while NBX Code runs: a line naming an identifier that starts with `S-1-15-2-`.
 
 ## Limits
@@ -224,10 +227,8 @@ shows the entry while NBX Code runs: a line naming an identifier that starts wit
   - a project on a volume that keeps no permissions (FAT, exFAT) is refused by name;
   - while NBX Code runs, a change you make to the access list of the project is not carried into `.git`, `.nibux`
     or a secret file, and one you make to theirs is undone when NBX Code ends;
-  - two NBX Code running in the same project at once share its containers, and the first to end takes the access
-    back and deletes the containers' profiles: a command the other is running then loses its access to the project
-    (it is refused, never given more), and the other gives it again, and registers the profile again, at its next
-    command;
+  - two NBX Code running in the same project at once share its containers; what both hold stays until the last of
+    them ends;
   - a project inside another project (a folder of it, given as a project on its own) is reached by the commands of
     the outer one, as any folder of the outer project is.
 - Of what a command (a shell call, a hook, the editor's read) prints, NBX Code keeps the first 16 MiB and the last

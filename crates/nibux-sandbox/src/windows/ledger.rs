@@ -78,18 +78,25 @@ impl Line {
     }
 
     /// Undo the change this line names, whether or not it was made.
-    fn put_back(&self) {
+    /// Undo the change this line names; whether it is undone (a path gone since has nothing left to undo: done).
+    pub(crate) fn put_back(&self) -> bool {
+        let gone = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
         match self {
-            Line::Given { path, container } => {
-                if let Ok(container) = Container::named(container) {
-                    let _ = acl::clear(path, container.sid());
-                }
+            Line::Given { path, container } => match Container::named(container) {
+                Ok(container) => acl::clear(path, container.sid()).map(|_| ()).or_else(|e| if gone(&e) { Ok(()) } else { Err(e) }).is_ok(),
+                Err(_) => false,
+            },
+            Line::Cut { path, was } => acl::restore(path, was).or_else(|e| if gone(&e) { Ok(()) } else { Err(e) }).is_ok(),
+            Line::Profile { container } => {
+                container::unregister(container);
+                true
             }
-            Line::Cut { path, was } => {
-                let _ = acl::restore(path, was);
-            }
-            Line::Profile { container } => container::unregister(container),
         }
+    }
+
+    /// Whether `self` and `other` name the same change (a cut: the same path, whatever list each kept).
+    pub(crate) fn same(&self, other: &Line) -> bool {
+        self.same_change(other)
     }
 }
 
@@ -116,6 +123,13 @@ impl Ledger {
     /// The file of the changes.
     pub(crate) fn path(&self) -> PathBuf {
         self.stem.with_extension("txt")
+    }
+
+    /// The changes the ledgers of the other LIVING nibux under this home hold (their marks held open): what a release
+    /// or a sweep here must leave in place, since another session relies on it.
+    pub(crate) fn others_living(&self) -> Vec<Line> {
+        let folder = self.stem.parent().map(Path::to_path_buf).unwrap_or_default();
+        living(&folder, Some(&self.stem))
     }
 
     /// Written at the end of the file and flushed before the change is made: a process killed between the two leaves
@@ -164,27 +178,60 @@ impl Ledger {
 }
 
 /// Every ledger in `folder` whose process is gone: what it lists is put back, and it is removed.
-pub(crate) fn sweep(folder: &Path) {
-    let Ok(found) = std::fs::read_dir(folder) else { return };
+/// The complete lines of a ledger's text (one cut short by a kill is not read).
+fn read_lines(text: &str) -> Vec<Line> {
+    text.split_inclusive('\n').filter_map(|line| line.strip_suffix('\n')).filter_map(Line::read).collect()
+}
+
+/// Whether the ledger of `stem` belongs to a nibux still running: its mark exists and is held open (it cannot be
+/// opened for writing).
+fn alive(stem: &Path) -> bool {
+    let mark = stem.with_extension("held");
+    mark.exists() && OpenOptions::new().write(true).open(&mark).is_err()
+}
+
+/// The stems of the ledgers in `folder`.
+fn stems(folder: &Path) -> Vec<PathBuf> {
+    let Ok(found) = std::fs::read_dir(folder) else { return Vec::new() };
     let mut stems: Vec<PathBuf> = found.flatten().map(|entry| entry.path())
         .filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(NAME)))
         .filter(|path| path.extension().is_some_and(|ending| ending == "txt" || ending == "held" || ending == "new"))
         .map(|path| path.with_extension("")).collect();
     stems.sort();
     stems.dedup();
-    for stem in stems {
-        // a living nibux shares its mark for reading only: opening it for writing fails while it lives
-        let mark = stem.with_extension("held");
-        if mark.exists() && OpenOptions::new().write(true).open(&mark).is_err() {
-            continue;
-        }
+    stems
+}
+
+/// The changes held by the living ledgers of `folder`, `except` this one.
+pub(crate) fn living(folder: &Path, except: Option<&Path>) -> Vec<Line> {
+    stems(folder).into_iter().filter(|stem| Some(stem.as_path()) != except && alive(stem))
+        .filter_map(|stem| std::fs::read_to_string(stem.with_extension("txt")).ok())
+        .flat_map(|text| read_lines(&text)).collect()
+}
+
+pub(crate) fn sweep(folder: &Path) {
+    let holding = living(folder, None);
+    // a living nibux shares its mark for reading only: opening it for writing fails while it lives
+    for stem in stems(folder).into_iter().filter(|stem| !alive(stem)) {
+        let mut kept = String::new();
         if let Ok(text) = std::fs::read_to_string(stem.with_extension("txt")) {
-            let mut lines: Vec<Line> = text.split_inclusive('\n').filter_map(|line| line.strip_suffix('\n')).filter_map(Line::read).collect();
+            let mut lines = read_lines(&text);
             lines.sort_by_key(Line::rank);
-            lines.iter().for_each(Line::put_back);
+            for line in &lines {
+                // a change a living session also holds stays as it is (it puts it back when it ends); one that could
+                // not be put back stays written, for the next sweep to try again
+                if !holding.iter().any(|held| held.same(line)) && !line.put_back() {
+                    kept.push_str(&line.written());
+                }
+            }
         }
-        for ending in ["txt", "new", "held"] {
+        for ending in ["new", "held"] {
             let _ = std::fs::remove_file(stem.with_extension(ending));
+        }
+        if kept.is_empty() {
+            let _ = std::fs::remove_file(stem.with_extension("txt"));
+        } else {
+            let _ = std::fs::write(stem.with_extension("txt"), kept);
         }
     }
 }
