@@ -119,7 +119,7 @@ pub(crate) fn numbered(content: &str) -> String {
 /// The file's text, read by a confined `cat`: what the profile refuses to read, the editor does not read. A file
 /// larger than what is kept of a command's output is refused by name: the editor writes back what it read, whole.
 pub(crate) fn read(context: &Context, path: &str, who: &str) -> Result<String, ToolResult> {
-    let outcome = sandboxed(context, "cat -- \"$NIBUX_EDIT_FILE\"", path, &[])?;
+    let outcome = sandboxed(context, crate::scripts::READ, path, &[])?;
     if outcome.exit != 0 || outcome.timed_out {
         return Err(failed(&outcome, path, who));
     }
@@ -130,9 +130,7 @@ pub(crate) fn read(context: &Context, path: &str, who: &str) -> Result<String, T
     Ok(outcome.output)
 }
 
-/// The exit code of a fresh write that found the file there (EEXIST's number): the writer says it, never a reading
-/// of the shell's words (dash's "Directory nonexistent" once read as "exists").
-const EXISTS: i32 = 17;
+use crate::scripts::EXISTS;
 
 /// The file written by a confined writer fed on its standard input. `fresh`: never over an existing file (the test,
 /// then noclobber against a file made between the two).
@@ -140,11 +138,7 @@ fn write(context: &Context, path: &str, content: &str, fresh: bool, who: &str) -
     if content.is_empty() {
         return Err(ToolResult::error(format!("{who}: an empty file is not written by this tool: use the shell")));
     }
-    let command = if fresh {
-        format!("[ -e \"$NIBUX_EDIT_FILE\" ] && exit {EXISTS}; set -C; cat > \"$NIBUX_EDIT_FILE\"")
-    } else {
-        "cat > \"$NIBUX_EDIT_FILE\"".to_string()
-    };
+    let command = if fresh { crate::scripts::create() } else { crate::scripts::WRITE.to_string() };
     let outcome = sandboxed(context, &command, path, content.as_bytes())?;
     match outcome.exit {
         0 if !outcome.timed_out => Ok(()),

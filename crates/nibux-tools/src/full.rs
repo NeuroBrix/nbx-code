@@ -55,8 +55,7 @@ pub(crate) fn run(context: &Context, name: &str, arguments: &Value) -> Option<To
     })
 }
 
-const LIST: &str = "cd -- \"$NIBUX_ROOT\" && find . \\( -path ./.git -o -path ./.nibux \\) -prune -o -type f -print";
-const GREP: &str = "cd -- \"$NIBUX_ROOT\" && grep -rnIF --exclude-dir=.git --exclude-dir=.nibux -e \"$NIBUX_TEXT\" .";
+use crate::scripts::{GREP, LIST};
 
 fn find(context: &Context, pattern: &str) -> Result<String, ToolResult> {
     let (listed, _) = confined(context, LIST, "", "find")?;
