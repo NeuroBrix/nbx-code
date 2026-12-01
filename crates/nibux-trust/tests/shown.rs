@@ -29,6 +29,13 @@ fn every_control_character_is_escaped() {
     assert_eq!(safe("a\x1b[2J\nb\rc\td\x7fe\u{9b}f"), "a\\x1b[2J\\nb\\rc\\td\\x7fe\\x9bf");
     assert_eq!(safe("plain/name é.md"), "plain/name é.md");
     assert_eq!(safe("a\\x1b"), "a\\\\x1b", "a written backslash is not read as an escape");
+    // MIN review nit: a name cannot be shown in another order or hide a part (bidirectional marks, zero-width
+    // characters, the line and paragraph separators): each is escaped, so what is approved is what is read.
+    assert_eq!(safe("hooks\u{202e}nosj.md"), "hooks\\u{202e}nosj.md");
+    for c in ['\u{200b}', '\u{200e}', '\u{200f}', '\u{061c}', '\u{2028}', '\u{2029}', '\u{202a}', '\u{202d}', '\u{2066}',
+              '\u{2069}', '\u{feff}'] {
+        assert_eq!(safe(&format!("a{c}b")), format!("a\\u{{{:04x}}}b", u32::from(c)), "{:04x}", u32::from(c));
+    }
 }
 
 #[test]
