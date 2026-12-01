@@ -4,9 +4,9 @@
 //!
 //! Exit codes: 0 done; 1 not logged in (no login, the hub no longer accepts it, or the code was refused or ran out),
 //! or a model's licence not accepted; 4 failed (the hub could not be reached, refused, or answered outside the
-//! contract; the model's file could not be fetched, or is not the hub's); 5 the login stopped by Ctrl-C; 64 a refusal
-//! before anything started (usage, a setting, the token file's place, the download folder). `models get`, once the
-//! file is fetched, exits with `neurobrix import`'s own code (0 when there is no `neurobrix` to run: the file is kept).
+//! contract; the model's file could not be fetched, or is not the hub's); 5 the login or the model's fetch stopped by
+//! Ctrl-C; 64 a refusal before anything started (usage, a setting, the token file's place, the download folder).
+//! `models get`, once the file is fetched, exits with `neurobrix import`'s own code (0 when there is no `neurobrix` to run: the file is kept).
 mod folder;
 mod get;
 mod login;

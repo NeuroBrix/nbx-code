@@ -137,7 +137,7 @@ What happens, step by step:
      on every system. Any other name is refused by name and nothing is fetched. The folder is always yours (below),
      never the hub's;
    - written as a new file beside its name, then renamed to it when complete, so an interrupted fetch never leaves a
-     half file under the model's name;
+     half file under the model's name. Ctrl-C stops the fetch: the partial file is removed (exit code 5);
    - never more bytes than the size the hub publishes: a host that declares more is refused before it sends the
      file, and one that sends more is stopped at the first byte over; the partial file is removed (exit code 4);
    - within a deadline for the whole transfer: 10 minutes, plus one second for each 256 KiB of the published size
@@ -252,7 +252,7 @@ hub for your account ([fetching a model](#fetching-a-model-nibux-models-get)).
 | 0 | done (for `models get`: the file is fetched, and there was no `neurobrix` to install it) |
 | 1 | not logged in: no login, the hub no longer accepts it, or the code was refused or expired; for `models get`, also: the licence was not accepted |
 | 4 | failed: the hub could not be reached, refused (an unknown model, a model withdrawn, a hub that cannot serve the file now: said with the hub's words), or gave an answer nibux does not understand (for `logout`: the file was removed, the token not revoked); for `models get`, also: the model is not in the hub's list for the agent, the file could not be fetched (larger than the hub publishes, or not done by its deadline), its name or its sha256 is not the hub's, or the hub still refused after the licence was accepted |
-| 5 | the login was stopped with Ctrl-C |
+| 5 | the login, or the fetch of `models get`, was stopped with Ctrl-C (the partial file is removed) |
 | 64 | refused before anything started: a wrong option, a setting, a hub that is not the login's, the token file's place, a model that is not `org/name`, a download folder that does not exist |
 
 Once `models get` has the file and runs `neurobrix import`, it ends with `neurobrix import`'s own exit code.

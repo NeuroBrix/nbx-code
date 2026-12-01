@@ -10,14 +10,14 @@
 //!    person's folder or the engine's store (`folder.rs`), under the hub's file name checked to be a plain `.nbx`
 //!    name, its sha256 always checked against the hub's (an answer without one is refused, nothing fetched), never
 //!    more bytes than the size read in 0, within a deadline for the whole transfer (`fetch::deadline_for`). A
-//!    deprecated model is said so.
+//!    deprecated model is said so. A Ctrl-C stops the fetch (`crate::interrupt`): the partial file is removed, exit 5.
 //! 4. `neurobrix import --container <file> -- <org/name>` installs it (`engine::run`: outside the sandbox, the exact
 //!    command said first; nibux never installs a model itself), and nibux exits with its code. Without `neurobrix`,
 //!    where the file is and the command to run are said.
-use super::{logged_in, refused_login, DONE, FAILED};
+use super::{logged_in, refused_login, DONE, FAILED, STOPPED};
 use crate::args::Options;
 use nibux_hub::container::{Container, Download};
-use nibux_hub::fetch::Expected;
+use nibux_hub::fetch::{Expected, Unfetched};
 use nibux_hub::store::Stored;
 use nibux_hub::Hub;
 use std::io::{IsTerminal, Write};
@@ -49,12 +49,18 @@ pub(super) fn get(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result
     println!("fetching {} for {slug} into {}", container.file_name, folder.display());
     let mut progress = Progress::new();
     let expected = Expected { sha256: &container.sha256, bytes };
-    let fetched = nibux_hub::fetch::fetch(&container.url, &tls, &folder, &container.file_name, expected,
+    crate::interrupt::install();
+    let stop = || crate::interrupt::presses() > 0;
+    let fetched = nibux_hub::fetch::fetch(&container.url, &tls, &folder, &container.file_name, expected, &stop,
                                           &mut |done, total| progress.show(done, total));
     progress.end();
     let fetched = match fetched {
         Ok(fetched) => fetched,
-        Err(why) => {
+        Err(Unfetched::Stopped) => {
+            eprintln!("nibux: the fetch of {slug} was stopped (Ctrl-C): the partial file was removed, nothing is installed");
+            return Ok(STOPPED);
+        }
+        Err(Unfetched::Failed(why)) => {
             eprintln!("nibux: {why}");
             return Ok(FAILED);
         }

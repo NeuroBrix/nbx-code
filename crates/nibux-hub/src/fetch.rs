@@ -8,7 +8,8 @@
 //! - in size: never more bytes than the hub publishes for the file (`Expected::bytes`): a host that declares more is
 //!   refused before its body is read, and one that sends more is stopped at the first byte over;
 //! - in time: each read waits at most `WAIT` for the host, and the whole transfer ends at its deadline
-//!   (`deadline_for`), so a host that keeps the connection alive with a byte now and then cannot hold it forever.
+//!   (`deadline_for`), so a host that keeps the connection alive with a byte now and then cannot hold it forever;
+//! - by the person: the caller's `stop` (a Ctrl-C) ends it within `GLANCE` (`Unfetched::Stopped`).
 use crate::http::{self, CONNECT, WAIT};
 use nibux_tls::{Address, Scheme, Tls};
 use ring::digest::{Context, SHA256};
@@ -41,6 +42,21 @@ pub struct Expected<'a> {
     pub bytes: u64,
 }
 
+/// Why no file was kept (the partial file is removed in each case).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Unfetched {
+    /// The caller's `stop` said so (a Ctrl-C).
+    Stopped,
+    /// The link, the host, the bounds, the disk or the sha256: said in words.
+    Failed(String),
+}
+
+impl From<String> for Unfetched {
+    fn from(why: String) -> Unfetched {
+        Unfetched::Failed(why)
+    }
+}
+
 /// A file fetched and kept: where, how many bytes, its sha256 (lowercase hexadecimal).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fetched {
@@ -56,18 +72,19 @@ pub fn deadline_for(bytes: u64) -> Duration {
 }
 
 /// `url` fetched into `folder/file_name` (the caller checked `file_name` is a plain name), checked against and bounded
-/// by what the hub states (`expected`), within `deadline_for` its size. `seen` is told the bytes so far and the total
-/// when the host declares it.
-pub fn fetch(url: &str, tls: &Tls, folder: &Path, file_name: &str, expected: Expected, seen: &mut dyn FnMut(u64, Option<u64>))
-             -> Result<Fetched, String> {
+/// by what the hub states (`expected`), within `deadline_for` its size, until `stop` says to stop (looked at before
+/// each connection and each read). `seen` is told the bytes so far and the total when the host declares it.
+pub fn fetch(url: &str, tls: &Tls, folder: &Path, file_name: &str, expected: Expected, stop: &dyn Fn() -> bool,
+             seen: &mut dyn FnMut(u64, Option<u64>)) -> Result<Fetched, Unfetched> {
     let allowed = deadline_for(expected.bytes);
     let far = || Instant::now() + Duration::from_secs(365 * 24 * 3600);
-    let limits = Limits { most: expected.bytes, deadline: Instant::now().checked_add(allowed).unwrap_or_else(far), allowed };
+    let deadline = Instant::now().checked_add(allowed).unwrap_or_else(far);
+    let limits = Limits { most: expected.bytes, deadline, allowed, stop };
     let address = https(url, "the hub's link")?;
     let part = folder.join(format!(".{file_name}.{}.part", std::process::id()));
     let mut file = File::options().write(true).create_new(true).open(&part)
         .map_err(|e| format!("{} could not be created: {e}", part.display()))?;
-    let kept = (|| {
+    let kept = (|| -> Result<Fetched, Unfetched> {
         let mut hashed = Hashed { file: &mut file, digest: Context::new(&SHA256), written: 0, most: limits.most };
         let bytes = follow(address, tls, &limits, &mut hashed, seen)?;
         let got = hex(hashed.digest.finish().as_ref());
@@ -75,7 +92,7 @@ pub fn fetch(url: &str, tls: &Tls, folder: &Path, file_name: &str, expected: Exp
         drop(file);
         if !expected.sha256.eq_ignore_ascii_case(&got) {
             return Err(format!("the file fetched for {file_name} has the sha256 {got}, and the hub states {}: it is not the hub's \
-                                file, and was removed", expected.sha256.to_ascii_lowercase()));
+                                file, and was removed", expected.sha256.to_ascii_lowercase()).into());
         }
         let path = folder.join(file_name);
         std::fs::rename(&part, &path).map_err(|e| format!("{} could not be renamed to {}: {e}", part.display(), path.display()))?;
@@ -87,12 +104,13 @@ pub fn fetch(url: &str, tls: &Tls, folder: &Path, file_name: &str, expected: Exp
     kept
 }
 
-/// What bounds one fetch: the most bytes, and the instant the whole transfer must be done by (`allowed` after its
-/// start).
-struct Limits {
+/// What bounds one fetch: the most bytes, the instant the whole transfer must be done by (`allowed` after its start),
+/// and the caller's word to stop.
+struct Limits<'a> {
     most: u64,
     deadline: Instant,
     allowed: Duration,
+    stop: &'a dyn Fn() -> bool,
 }
 
 /// Why a fetch was ended by its bounds rather than by the host or the disk.
@@ -102,6 +120,8 @@ enum Halt {
     Larger { most: u64 },
     /// The deadline came first.
     Late { allowed: Duration },
+    /// The caller said to stop.
+    Stopped,
 }
 
 impl std::fmt::Display for Halt {
@@ -113,6 +133,7 @@ impl std::fmt::Display for Halt {
                                                  least {} min, and {} KiB/s on average): nibux stopped, and the partial file was \
                                                  removed", allowed.as_secs().div_ceil(60), DEADLINE_FLOOR.as_secs() / 60,
                                              SLOWEST_RATE >> 10),
+            Halt::Stopped => write!(f, "stopped"),
         }
     }
 }
@@ -124,11 +145,12 @@ fn halt(error: &std::io::Error) -> Option<&Halt> {
     error.get_ref().and_then(|inner| inner.downcast_ref::<Halt>())
 }
 
-/// An error of the host's connection in words: a halt by its own, else what failed and when.
-fn failed(host: &str, error: &std::io::Error, when: &str) -> String {
+/// An error of the host's connection: a stop as it is; a halt by its own words, else what failed and when.
+fn failed(host: &str, error: &std::io::Error, when: &str) -> Unfetched {
     match halt(error) {
-        Some(halt) => format!("the file host {host}: {halt}"),
-        None => format!("the file host {host}: {}", http::said(error, when)),
+        Some(Halt::Stopped) => Unfetched::Stopped,
+        Some(halt) => Unfetched::Failed(format!("the file host {host}: {halt}")),
+        None => Unfetched::Failed(format!("the file host {host}: {}", http::said(error, when))),
     }
 }
 
@@ -145,12 +167,15 @@ fn https(url: &str, what: &str) -> Result<Address, String> {
 /// The GET of `address` and of each redirection after it (at most `MOST_REDIRECTIONS`), the body of the last copied
 /// to `out` within `limits`; the bytes copied. A body declared larger than the most is refused before it is read.
 fn follow(mut address: Address, tls: &Tls, limits: &Limits, out: &mut dyn Write, seen: &mut dyn FnMut(u64, Option<u64>))
-          -> Result<u64, String> {
+          -> Result<u64, Unfetched> {
     for _ in 0..=MOST_REDIRECTIONS {
         let host = address.authority();
         let left = limits.deadline.saturating_duration_since(Instant::now());
+        if (limits.stop)() {
+            return Err(Unfetched::Stopped);
+        }
         if left.is_zero() {
-            return Err(Halt::Late { allowed: limits.allowed }.to_string());
+            return Err(Halt::Late { allowed: limits.allowed }.to_string().into());
         }
         let mut connection = nibux_tls::connect(&address, CONNECT.min(left), tls)
             .map_err(|e| format!("the file host {host} could not be reached: {e}"))?;
@@ -160,38 +185,43 @@ fn follow(mut address: Address, tls: &Tls, limits: &Limits, out: &mut dyn Write,
         let head = format!("GET {target} HTTP/1.1\r\nHost: {}\r\nAccept: */*\r\nConnection: close\r\nUser-Agent: nibux/{}\r\n\r\n",
                            host_header(&address), crate::index::version());
         http::send(&mut connection, head.as_bytes(), &[]).map_err(|e| format!("the file host {host}: {}", http::said(&e, "while the request was sent")))?;
-        let mut reader = BufReader::new(Watched { from: connection, deadline: limits.deadline, allowed: limits.allowed });
+        let mut reader = BufReader::new(Watched { from: connection, deadline: limits.deadline, allowed: limits.allowed, stop: limits.stop });
         let answer = http::read_head(&mut reader).map_err(|e| failed(&host, &e, "before its answer"))?;
         match (answer.status, answer.location.as_deref()) {
             (200, _) => {
                 if let Some(declared) = answer.length.filter(|&declared| declared > limits.most) {
                     return Err(format!("the file host {host} declares {declared} bytes for the model's file, more than the {} bytes the \
-                                        hub publishes for it: nothing is read, and the partial file was removed", limits.most));
+                                        hub publishes for it: nothing is read, and the partial file was removed", limits.most).into());
                 }
                 let total = answer.length;
                 return http::copy_body(&mut reader, &answer, out, &mut |n| seen(n, total))
                     .map_err(|e| failed(&host, &e, "while the file was read"));
             }
             (301 | 302 | 303 | 307 | 308, Some(location)) => address = redirected(&address, location)?,
-            (status, _) => return Err(format!("the file host {host} answered {status} for the model's file")),
+            (status, _) => return Err(format!("the file host {host} answered {status} for the model's file").into()),
         }
     }
-    Err(format!("the model's file was redirected more than {MOST_REDIRECTIONS} times: nibux stopped following"))
+    Err(format!("the model's file was redirected more than {MOST_REDIRECTIONS} times: nibux stopped following").into())
 }
 
-/// A connection read within the transfer's deadline: each read waits for the host at most `WAIT` (then the usual
-/// timeout), looking at the clock every `GLANCE` (the connection's own read timeout) and ending with `Halt::Late` once
-/// the deadline is past — also while the host keeps sending, a byte at a time.
-struct Watched<R> {
+/// A connection read within the transfer's deadline and until the caller's stop: each read waits for the host at most
+/// `WAIT` (then the usual timeout), looking every `GLANCE` (the connection's own read timeout) at the stop
+/// (`Halt::Stopped`) and at the clock (`Halt::Late` once the deadline is past) — also while the host keeps sending, a
+/// byte at a time.
+struct Watched<'a, R> {
     from: R,
     deadline: Instant,
     allowed: Duration,
+    stop: &'a dyn Fn() -> bool,
 }
 
-impl<R: Read> Read for Watched<R> {
+impl<R: Read> Read for Watched<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let since = Instant::now();
         loop {
+            if (self.stop)() {
+                return Err(std::io::Error::other(Halt::Stopped));
+            }
             if Instant::now() >= self.deadline {
                 return Err(std::io::Error::other(Halt::Late { allowed: self.allowed }));
             }
@@ -300,13 +330,31 @@ mod tests {
     #[test]
     fn a_host_that_trickles_is_ended_by_the_deadline_and_said_so() {
         let allowed = Duration::from_millis(300);
-        let mut reader = BufReader::new(Watched { from: Trickle, deadline: Instant::now() + allowed, allowed });
+        let mut reader = BufReader::new(Watched { from: Trickle, deadline: Instant::now() + allowed, allowed, stop: &|| false });
         let head = http::Head { status: 200, chunked: false, length: Some(1_000_000), location: None };
         let started = Instant::now();
         let e = http::copy_body(&mut reader, &head, &mut std::io::sink(), &mut |_| {}).unwrap_err();
         assert!(started.elapsed() < Duration::from_secs(5), "ended near its deadline: {:?}", started.elapsed());
         assert!(matches!(halt(&e), Some(Halt::Late { .. })), "{e}");
-        assert!(failed("cdn.example", &e, "while the file was read").contains("not fetched within"), "{e}");
+        assert!(matches!(failed("cdn.example", &e, "while the file was read"), Unfetched::Failed(why) if why.contains("not fetched within")), "{e}");
+    }
+
+    #[test]
+    fn the_callers_stop_ends_a_read_and_is_told_apart_from_a_failure() {
+        let pressed = std::sync::atomic::AtomicBool::new(false);
+        let stop = || pressed.load(std::sync::atomic::Ordering::SeqCst);
+        let far = Instant::now() + Duration::from_secs(3600);
+        let mut reader = BufReader::new(Watched { from: Trickle, deadline: far, allowed: Duration::from_secs(3600), stop: &stop });
+        let head = http::Head { status: 200, chunked: false, length: Some(1_000_000), location: None };
+        let mut copied = 0;
+        let e = http::copy_body(&mut reader, &head, &mut std::io::sink(), &mut |n| {
+            copied = n;
+            if n == 5 {
+                pressed.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }).unwrap_err();
+        assert_eq!(copied, 5, "no read after the stop");
+        assert_eq!(failed("cdn.example", &e, "while the file was read"), Unfetched::Stopped);
     }
 
     #[test]
@@ -318,7 +366,7 @@ mod tests {
         hashed.write_all(b"0123456789").unwrap();
         let e = hashed.write(b"x").unwrap_err();
         assert!(matches!(halt(&e), Some(Halt::Larger { most: 10 })), "{e}");
-        assert!(failed("cdn.example", &e, "while the file was read").contains("more than the 10 bytes"), "{e}");
+        assert!(matches!(failed("cdn.example", &e, "while the file was read"), Unfetched::Failed(why) if why.contains("more than the 10 bytes")), "{e}");
         drop(file);
         assert_eq!(std::fs::read(dir.join("f.part")).unwrap(), b"0123456789", "nothing past the size is written");
         let _ = std::fs::remove_dir_all(&dir);
