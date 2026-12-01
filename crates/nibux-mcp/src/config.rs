@@ -36,6 +36,8 @@ pub struct Config {
     pub overridden: Vec<Override>,
     /// A plugin's server not used, its composed name already taken: (server, why).
     pub refused: Vec<(String, String)>,
+    /// The names that are the person's (their `mcp.json`, their plugins'): a project's server never takes one.
+    pub persons: std::collections::BTreeSet<String>,
 }
 
 impl Config {
@@ -67,20 +69,41 @@ impl Config {
         self
     }
 
+    /// The person's own servers (`~/.nibux/mcp.json`): as `then`, each name recorded as the person's.
+    pub fn then_persons(mut self, entries: Vec<Entry>) -> Config {
+        self.persons.extend(entries.iter().map(|e| e.name.clone()));
+        self.then(entries)
+    }
+
     /// These servers, then a plugin's (design page §28), each named `<plugin>-<server>`. A composed name already
     /// taken (by a server of an `mcp.json` or of another plugin: `a` + `b-c` and `a-b` + `c` are both `a-b-c`) is
     /// refused by name, the earlier kept: never an override, or the person's rules on `mcp__a-b-c__*` would apply to
-    /// another server (review finding M11-2).
-    pub fn then_plugin(mut self, plugin: &str, entries: Vec<Entry>) -> Config {
+    /// another server (review finding M11-2). One exception, the same rule seen from the person (MIN review F2): a
+    /// person's plugin (`by_person`) takes its name back from a project's server, which is refused by name.
+    pub fn then_plugin(mut self, plugin: &str, by_person: bool, entries: Vec<Entry>) -> Config {
         for mut entry in entries {
             entry.name = format!("{plugin}-{}", entry.name);
-            match self.servers.iter().find(|e| e.name == entry.name) {
-                Some(taken) => {
+            let taken = self.servers.iter().position(|e| e.name == entry.name);
+            match taken {
+                Some(at) if by_person && !self.persons.contains(&entry.name) => {
+                    let project = self.servers.remove(at);
+                    let why = format!("mcp server {} of {} not started: the name is yours, the server of {}; a project's \
+                                       server never takes the name of one of yours", project.name, project.source, entry.source);
+                    self.refused.push((project.name, why));
+                    self.persons.insert(entry.name.clone());
+                    self.servers.push(entry);
+                }
+                Some(at) => {
                     let why = format!("mcp server {} of {} not started: the name is already the server of {}; a plugin's \
-                                       server never replaces another", entry.name, entry.source, taken.source);
+                                       server never replaces another", entry.name, entry.source, self.servers[at].source);
                     self.refused.push((entry.name, why));
                 }
-                None => self.servers.push(entry),
+                None => {
+                    if by_person {
+                        self.persons.insert(entry.name.clone());
+                    }
+                    self.servers.push(entry);
+                }
             }
         }
         self
