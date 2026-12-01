@@ -17,6 +17,7 @@
 //!   `rules.json` / `network.json` widen what is allowed) (review finding M13-1).
 //! - `sha256(bytes)`: our own (rule 4), checked against the standard's vectors.
 
+mod bounded;
 mod sha256;
 mod shown;
 mod walk;
@@ -88,7 +89,8 @@ pub fn read_inside(project: &Path, file: &Path) -> Result<Option<String>, String
         Resolved::Missing if std::fs::metadata(file).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) => return Ok(None),
         Resolved::Missing => return Err(format!("{}: cannot be resolved", safe_path(file))),
     };
-    std::fs::read_to_string(&real).map(Some).map_err(|e| format!("{}: {e}", safe_path(file)))
+    let bytes = bounded::read_regular(&real, file)?;
+    String::from_utf8(bytes).map(Some).map_err(|_| format!("{}: not UTF-8 text", safe_path(file)))
 }
 
 /// What the person decided before about this project.

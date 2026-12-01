@@ -2,6 +2,7 @@
 //! followed as they follow it: its entry holds the path it resolves to (relative to the project) and what it reaches,
 //! a file's bytes or a folder walked like any. Each folder is walked once, so a loop of links ends. A link that leaves
 //! the project is not fingerprinted: it is named, and the inventory refused with it.
+use crate::bounded::{read_regular, MOST_ENTRIES, MOST_TOTAL};
 use crate::shown::{safe, safe_path};
 use crate::{persons_own, sha256_hex};
 use std::collections::HashSet;
@@ -43,12 +44,15 @@ pub(crate) struct Walk {
     pub(crate) links: Vec<(String, String)>,
     /// The links that leave, as written under the project (`.nibux/...`).
     pub(crate) outside: Vec<String>,
+    /// What the walk read so far: bytes, and entries looked at (`bounded`).
+    read: u64,
+    entries: usize,
 }
 
 impl Walk {
     pub(crate) fn new(project: &Path) -> Result<Walk, String> {
         let project = project.canonicalize().map_err(|e| format!("{}: {e}", project.display()))?;
-        Ok(Walk { project, visited: HashSet::new(), found: Vec::new(), links: Vec::new(), outside: Vec::new() })
+        Ok(Walk { project, visited: HashSet::new(), found: Vec::new(), links: Vec::new(), outside: Vec::new(), read: 0, entries: 0 })
     }
 
     /// `<project>/.nibux` itself: a folder, or a link followed as any.
@@ -76,6 +80,11 @@ impl Walk {
         }
         entries.sort_by(|a, b| a.0.cmp(&b.0));
         for (name, kind) in entries {
+            self.entries += 1;
+            if self.entries > MOST_ENTRIES {
+                return Err(format!("this project's .nibux/ reaches more than {MOST_ENTRIES} entries (a link to a large \
+                                    folder?): nibux does not fingerprint it and the session does not start"));
+            }
             let relative = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
             let path = real.join(&name);
             if persons_own(&relative) {
@@ -85,11 +94,22 @@ impl Walk {
             } else if kind.is_dir() {
                 self.folder(&path, &relative)?;
             } else {
-                let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", safe_path(&path)))?;
+                let bytes = self.read(&path, &path)?;
                 self.found.push((relative, format!("F{}", sha256_hex(&bytes))));
             }
         }
         Ok(())
+    }
+
+    /// The bytes of the regular file `real` (`shown` in a refusal), counted against the walk's bound.
+    fn read(&mut self, real: &Path, shown: &Path) -> Result<Vec<u8>, String> {
+        let bytes = read_regular(real, shown)?;
+        self.read += bytes.len() as u64;
+        if self.read > MOST_TOTAL {
+            return Err(format!("this project's .nibux/ reaches more than {} MiB of files (a link to a large folder?): \
+                                nibux does not fingerprint it and the session does not start", MOST_TOTAL / (1024 * 1024)));
+        }
+        Ok(bytes)
     }
 
     /// A link at `path`: refused when it leaves, else its target path and what it reaches.
@@ -112,7 +132,7 @@ impl Walk {
             self.found.push((relative.to_string(), format!("D{}", sha256_hex(target.as_bytes()))));
             return self.folder(&real, relative);
         }
-        let bytes = std::fs::read(&real).map_err(|e| format!("{}: {e}", safe_path(path)))?;
+        let bytes = self.read(&real, path)?;
         let reached = format!("{target}\0{}", sha256_hex(&bytes));
         self.found.push((relative.to_string(), format!("L{}", sha256_hex(reached.as_bytes()))));
         Ok(())

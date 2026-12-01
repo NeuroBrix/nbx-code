@@ -39,6 +39,10 @@ remove a file, and you are asked again, with what changed.
 to changes, you are asked again. A link that leads outside the project refuses the session by name, even with
 `--trust-project`.
 
+**Bounds.** What is fingerprinted is bounded: only regular files are read (a FIFO, a device or a socket under
+`.nibux/` refuses the session by name, and is never waited on), each at most 16 MiB, and at most 64 MiB and 4096
+entries in all (a link to a large folder, such as `.nibux/x -> ..`, refuses the session by name).
+
 ## What needs no trust
 
 - `nibux.md` and `nibux.local.md`: plain text the model reads, which you can read in the repository. (They are still
