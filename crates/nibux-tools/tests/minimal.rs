@@ -1,11 +1,61 @@
 //! The minimal tool set (a shell whose working directory persists, and an editor), run through the real sandbox.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+//! The same contract on every system: what differs is said in `system` (the shell's own words, the PATH given).
 use nibux_sandbox::{Level, Network, Policy};
 use nibux_tools::{Effect, ToolSet};
 use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
+use system::*;
+
+/// The command lines this contract runs, in the language of this system's shell (POSIX `sh`), and the PATH given.
+#[cfg(unix)]
+mod system {
+    pub const WHERE: &str = "pwd";
+    pub const WHERE_THEN_INTO_SRC: &str = "pwd && cd src && pwd";
+    pub const WHERE_THEN_FIRST_LINE: &str = "pwd; cat lib.txt | head -1";
+    pub const SAY_THE_TOKEN: &str = "printf '%s' \"$API_TOKEN\"";
+    pub const LONG_OUTPUT: &str = "yes 0123456789 | head -c 200000";
+    pub const FLOOD_FROM_SRC: &str = "cd src && head -c 20000000 /dev/zero | tr '\\0' a";
+
+    pub fn path() -> String {
+        "/usr/bin:/bin".to_string()
+    }
+
+    /// `path` as the file system names it.
+    pub fn real(path: &std::path::Path) -> std::path::PathBuf {
+        path.canonicalize().unwrap()
+    }
+}
+
+/// Windows: the shell is Windows PowerShell 5.1, its location on the `Project:` drive (docs/sandbox.md): where it
+/// stands is `(Get-Location).ProviderPath`, the real folder.
+#[cfg(windows)]
+mod system {
+    pub const WHERE: &str = r"(Get-Location).ProviderPath.TrimEnd('\')";
+    pub const WHERE_THEN_INTO_SRC: &str = r"(Get-Location).ProviderPath.TrimEnd('\'); cd src; (Get-Location).ProviderPath.TrimEnd('\')";
+    pub const WHERE_THEN_FIRST_LINE: &str = r"(Get-Location).ProviderPath.TrimEnd('\'); Get-Content lib.txt -TotalCount 1";
+    pub const SAY_THE_TOKEN: &str = "[Console]::Out.Write($env:API_TOKEN)";
+    pub const LONG_OUTPUT: &str = "[Console]::Out.Write('0123456789' * 20000)";
+    pub const FLOOD_FROM_SRC: &str = "cd src; [Console]::Out.Write('a' * 20000000)";
+
+    pub fn path() -> String {
+        let root = std::env::var("SystemRoot").unwrap();
+        format!(r"{root}\System32;{root};{root}\System32\WindowsPowerShell\v1.0")
+    }
+
+    /// `path` as the file system names it, without the `\\?\` prefix `canonicalize` gives: as a command reads it.
+    pub fn real(path: &std::path::Path) -> std::path::PathBuf {
+        let real = path.canonicalize().unwrap();
+        let text = real.to_str().unwrap();
+        std::path::PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text))
+    }
+}
+
+/// A command's output with its lines ended by LF (PowerShell ends them with CR LF).
+fn lf(output: &str) -> String {
+    output.replace("\r\n", "\n")
+}
 
 struct World {
     project: PathBuf,
@@ -22,9 +72,9 @@ fn world(name: &str) -> (World, ToolSet) {
     fs::write(w.project.join("src/lib.txt"), "alpha\nbeta\ngamma\nbeta again\n").unwrap();
     fs::write(w.project.join(".env"), "PASSWORD=in-a-file\n").unwrap();
     let policy = Policy::new(&w.project, &root.join("home"), Level::Project, Network::Isolated);
-    let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string()), ("API_TOKEN".to_string(), "sk-test-abcdef123456".to_string())];
+    let env = vec![("PATH".to_string(), path()), ("API_TOKEN".to_string(), "sk-test-abcdef123456".to_string())];
     let tools = ToolSet::minimal(policy, env, Duration::from_secs(20));
-    let w = World { project: w.project.canonicalize().unwrap(), outside: w.outside.canonicalize().unwrap() };
+    let w = World { project: real(&w.project), outside: real(&w.outside) };
     (w, tools)
 }
 
@@ -45,11 +95,11 @@ fn the_minimal_set_is_two_tools_each_with_a_schema_and_its_effect() {
 #[test]
 fn the_shell_runs_in_the_project_and_its_working_directory_persists() {
     let (w, mut tools) = world("shell");
-    let first = tools.run("shell", &json!({"command": "pwd && cd src && pwd"}));
+    let first = tools.run("shell", &json!({"command": WHERE_THEN_INTO_SRC}));
     assert!(!first.is_error, "{}", first.output);
-    assert_eq!(first.output.trim(), format!("{}\n{}/src", w.project.display(), w.project.display()));
-    let second = tools.run("shell", &json!({"command": "pwd; cat lib.txt | head -1"}));
-    assert_eq!(second.output.trim(), format!("{}/src\nalpha", w.project.display()), "the directory of the last call is kept");
+    assert_eq!(lf(&first.output).trim(), format!("{}\n{}", w.project.display(), w.project.join("src").display()));
+    let second = tools.run("shell", &json!({"command": WHERE_THEN_FIRST_LINE}));
+    assert_eq!(lf(&second.output).trim(), format!("{}\nalpha", w.project.join("src").display()), "the directory of the last call is kept");
 }
 
 #[test]
@@ -65,7 +115,7 @@ fn the_shell_is_confined_like_any_command() {
     let (w, mut tools) = world("confined");
     let r = tools.run("shell", &json!({"command": format!("echo x > {}/pwned", w.outside.display())}));
     assert!(r.is_error && !w.outside.join("pwned").exists(), "{}", r.output);
-    let r = tools.run("shell", &json!({"command": "printf '%s' \"$API_TOKEN\""}));
+    let r = tools.run("shell", &json!({"command": SAY_THE_TOKEN}));
     assert!(!r.output.contains("sk-test"), "the secret variable reached the command: {}", r.output);
     assert_eq!(r.stripped, vec![("API_TOKEN".to_string(), "sk-test-abcdef123456".to_string())], "the stripped values go back for the journal");
 }
@@ -156,7 +206,7 @@ fn what_is_not_a_tool_or_not_its_arguments_is_refused_by_name() {
 #[test]
 fn a_long_output_is_cut_and_says_so() {
     let (_, mut tools) = world("long");
-    let r = tools.run("shell", &json!({"command": "yes 0123456789 | head -c 200000"}));
+    let r = tools.run("shell", &json!({"command": LONG_OUTPUT}));
     assert!(r.output.len() < 40_000, "{}", r.output.len());
     assert!(r.output.contains("bytes of output cut"), "{}", &r.output[r.output.len() - 200..]);
 }
@@ -172,10 +222,10 @@ const FORCEABLE: [&str; 13] = ["type", "properties", "required", "additionalProp
 #[test]
 fn after_a_flood_of_output_the_shells_working_directory_still_persists() {
     let (w, mut tools) = world("flood");
-    let flood = tools.run("shell", &json!({"command": "cd src && head -c 20000000 /dev/zero | tr '\\0' a"}));
+    let flood = tools.run("shell", &json!({"command": FLOOD_FROM_SRC}));
     assert!(!flood.is_error && flood.output.contains("bytes of output cut"), "{}", &flood.output[flood.output.len() - 200..]);
-    let next = tools.run("shell", &json!({"command": "pwd"}));
-    assert_eq!(next.output.trim(), format!("{}/src", w.project.display()), "the directory of the flooding call is kept");
+    let next = tools.run("shell", &json!({"command": WHERE}));
+    assert_eq!(lf(&next.output).trim(), w.project.join("src").display().to_string(), "the directory of the flooding call is kept");
 }
 
 /// The editor reads a file whole and writes it back whole: a file larger than what nibux keeps of a command's output
