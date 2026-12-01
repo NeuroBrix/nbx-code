@@ -18,6 +18,8 @@ use std::thread;
 mod skip;
 pub use skip::skipped;
 
+pub mod stdio_server;
+
 /// Whether this test can have a `~/.nibux` of its own here; when not, it is said skipped by name.
 pub fn test_home(test: &str) -> bool {
     let (present, need, why) = home::available();
@@ -30,6 +32,60 @@ pub fn test_home(test: &str) -> bool {
 /// The person's home, as the system names it.
 pub fn home() -> PathBuf {
     home::person()
+}
+
+/// The variable a person's environment names the home with (nibux refuses one that disagrees with the system's
+/// record of the account).
+pub const HOME_VARIABLE: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+/// `path` as the file system names it: canonical, and on Windows without the `\\?\` prefix `canonicalize` gives (a
+/// person's path, as nibux and the commands it runs read it).
+pub fn real(path: &Path) -> PathBuf {
+    let real = path.canonicalize().unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    match real.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(plain) if cfg!(windows) && plain.as_bytes().get(1) == Some(&b':') => PathBuf::from(plain),
+        _ => real,
+    }
+}
+
+/// `text` with each `\` written `/`, on Windows only: a path nibux joined from its parts holds the system's own
+/// separator, and the file it names is compared whichever separator it was written with.
+pub fn slashed(text: &str) -> String {
+    if cfg!(windows) { text.replace('\\', "/") } else { text.to_string() }
+}
+
+/// The chat `command` will start, made ready for `interrupt`: on Windows it gets a console of its own (a console
+/// control event reaches every process of a console, and the test's own must not get it); nothing elsewhere.
+pub fn interruptible(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        command.creation_flags(CREATE_NEW_CONSOLE);
+    }
+    command
+}
+
+/// Ctrl-C, as a person presses it, to the nibux a `nibux_at_home` command started (made `interruptible`):
+/// - Unix: SIGINT to nibux itself (bubblewrap, on Linux, forwards no signal);
+/// - Windows: CTRL_C_EVENT on nibux's own console, sent by a helper attached to that console alone
+///   (`examples/console_ctrl_c.rs`): the same event a person's Ctrl-C raises there.
+pub fn interrupt(started: &std::process::Child) {
+    let pid = nibux_pid(started.id()).to_string();
+    #[cfg(unix)]
+    let sent = Command::new("/bin/kill").args(["-INT", &pid]).output().unwrap();
+    #[cfg(windows)]
+    let sent = Command::new(example("console_ctrl_c")).arg(&pid).output().unwrap();
+    assert!(sent.status.success(), "Ctrl-C to {pid}: {}", String::from_utf8_lossy(&sent.stderr));
+}
+
+/// An example of this package, built by cargo with the tests (`cargo build --examples` before the tests alone).
+pub fn example(name: &str) -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    let examples = exe.parent().unwrap().parent().unwrap().join("examples");
+    let built = examples.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    assert!(built.exists(), "{} is not built: run `cargo build --examples` first", built.display());
+    built
 }
 
 /// `nibux` started in `project` with `user` (a test folder) as its `~/.nibux`; arguments follow.
@@ -162,7 +218,7 @@ mod home {
             }
         });
         empty(&nibux);
-        link(&user.canonicalize().unwrap(), &nibux);
+        link(&super::real(user), &nibux);
         let mut command = Command::new(env!("CARGO_BIN_EXE_nibux"));
         command.current_dir(project);
         command

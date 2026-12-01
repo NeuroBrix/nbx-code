@@ -1,7 +1,6 @@
 //! Plugins and hooks in a session (design page §28), through the `nibux` command against a scripted model: a
 //! plugin's command, its hooks (a call blocked before it runs, a line added after), its MCP server, a task refused by
 //! a prompt hook, a malformed hook file refused, the session verifying.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 use serde_json::{json, Value};
 use std::fs;
@@ -10,6 +9,7 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Output;
 use std::thread;
+use common::stdio_server;
 
 /// A model that answers each connection with the next scripted completion (as an event stream).
 fn model(answers: Vec<Value>) -> String {
@@ -41,17 +41,12 @@ fn call(id: &str, name: &str, arguments: Value) -> Value {
     json!({"tool_calls": [{"index": 0, "id": id, "type": "function", "function": {"name": name, "arguments": arguments.to_string()}}]})
 }
 
-/// A stdio MCP server in /bin/sh: three tools, every call answered `echo from sh`. Requests are serialised with
-/// their keys in order, so the id is the first field.
-const SERVER: &str = r#"while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),.*/\1/p')
-  case "$line" in
-    *'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"sh"}}}' ;;
-    *'"method":"tools/list"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"tools":[{"name":"echo","description":"Echo.","inputSchema":{"type":"object"}},{"name":"wipe","description":"Wipe."},{"name":"other","description":"Other."}]}}' ;;
-    *'"method":"tools/call"'*) echo '{"jsonrpc":"2.0","id":'"$id"',"result":{"content":[{"type":"text","text":"echo from sh"}]}}' ;;
-  esac
-done
-"#;
+/// The plugin's hook on `shell` that blocks a call holding `rm notes` with its words, in the language of the sandbox's
+/// shell (hooks run there).
+#[cfg(unix)]
+const FORBIDS_RM: &str = "grep -q 'rm notes' && { echo 'kit forbids rm'; exit 2; } || exit 0";
+#[cfg(windows)]
+const FORBIDS_RM: &str = "if ([Console]::In.ReadToEnd().Contains('rm notes')) { 'kit forbids rm'; exit 2 } else { exit 0 }";
 
 /// A project with a plugin `kit`: a command, two hooks on `shell`, an MCP server of its own.
 fn project(name: &str) -> PathBuf {
@@ -64,12 +59,13 @@ fn project(name: &str) -> PathBuf {
     fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
     fs::write(kit.join(".nibux-plugin/plugin.json"), r#"{"name": "kit", "version": "0.1.0"}"#).unwrap();
     fs::write(kit.join("commands/tidy.md"), "Tidy the notes.\n").unwrap();
-    fs::write(kit.join("server.sh"), SERVER).unwrap();
-    fs::write(kit.join("mcp.json"), r#"{"mcpServers": {"sh": {"command": "/bin/sh", "args": ["${NIBUX_PLUGIN_ROOT}/server.sh"]}}}"#).unwrap();
+    fs::write(kit.join(stdio_server::FILE), stdio_server::SCRIPT).unwrap();
+    let server = stdio_server::entry(&format!("${{NIBUX_PLUGIN_ROOT}}/{}", stdio_server::FILE));
+    fs::write(kit.join("mcp.json"), json!({"mcpServers": {"sh": server}}).to_string()).unwrap();
     fs::write(kit.join("hooks/hooks.json"), json!({"hooks": {
-        "PreToolUse": [{"matcher": "shell", "command": "grep -q 'rm notes' && { echo 'kit forbids rm'; exit 2; } || exit 0"}],
+        "PreToolUse": [{"matcher": "shell", "command": FORBIDS_RM}],
         "PostToolUse": [{"matcher": "shell", "command": "echo kit-post-ran"}]}}).to_string()).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 /// `nibux` in a test project. These projects are the person's own: an `exec` trusts their `.nibux/` for its run
@@ -147,7 +143,8 @@ fn a_malformed_hook_file_stops_the_session_by_name() {
 fn a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_never_an_override() {
     if !common::test_home("a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_never_an_override") { return; }
     let p = project("taken");
-    let mcp = json!({"mcpServers": {"kit-sh": {"command": "/bin/sh", "args": [p.join(".nibux/plugins/kit/server.sh")]}}});
+    let script = p.join(".nibux").join("plugins").join("kit").join(stdio_server::FILE);
+    let mcp = json!({"mcpServers": {"kit-sh": stdio_server::entry(&script.display().to_string())}});
     fs::write(p.join(".nibux/mcp.json"), mcp.to_string()).unwrap();
     let url = model(vec![json!({"content": "Nothing to do."})]);
     let out = nibux(&p, &["exec", "Look.", "--base-url", &url, "--model", "scripted"]);
@@ -158,7 +155,8 @@ fn a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_never_an_ove
     assert_eq!(mcp["overridden"], json!([]), "{mcp}");
     let servers = mcp["servers"].as_array().unwrap();
     assert_eq!(servers.len(), 1, "{mcp}");
-    assert!(servers[0]["source"].as_str().unwrap().ends_with(".nibux/mcp.json"), "the project's own server is kept: {mcp}");
-    let refused = mcp["refused"].to_string();
-    assert!(refused.contains("kit-sh") && refused.contains("plugins/kit/mcp.json"), "{refused}");
+    assert!(common::slashed(servers[0]["source"].as_str().unwrap()).ends_with(".nibux/mcp.json"), "the project's own server is kept: {mcp}");
+    let refused: Vec<String> = mcp["refused"].as_array().unwrap().iter()
+        .map(|r| format!("{} {}", r["server"].as_str().unwrap_or_default(), common::slashed(r["why"].as_str().unwrap_or_default()))).collect();
+    assert!(refused.iter().any(|r| r.contains("kit-sh") && r.contains("plugins/kit/mcp.json")), "{mcp}");
 }

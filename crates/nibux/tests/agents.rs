@@ -2,7 +2,7 @@
 //! parent's and the child's turns in order: the child's own turns, tools and journal; one result back; both journals
 //! verifying; a worktree kept with the child's change, an unchanged one removed, one outside a repository refused; the
 //! `agent` call asking in the default mode; a child under the parent's level and network.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+//! The same contract on every system: the commands the model runs are in the language of the sandbox's shell (`system`).
 mod common;
 use serde_json::{json, Value};
 use std::fs;
@@ -11,6 +11,47 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::thread;
+use system::{write_then_connect, WRITE_MADE};
+
+/// The commands this contract runs, in POSIX `sh`.
+#[cfg(unix)]
+mod system {
+    /// Writes made.txt holding `made` and a line end.
+    pub const WRITE_MADE: &str = "echo made > made.txt";
+
+    /// Writes `file`, then tries to connect to 127.0.0.1:`port`.
+    pub fn write_then_connect(file: &str, port: u16) -> String {
+        format!("echo x > {file}; /usr/bin/nc -z -w 2 127.0.0.1 {port}")
+    }
+
+    /// Whether the probe of `write_then_connect` connects, run by the test itself (nothing confines it).
+    pub fn connects_unconfined(port: u16) -> bool {
+        let probe = std::process::Command::new("/usr/bin/nc").args(["-z", "-w", "2", "127.0.0.1", &port.to_string()]).status();
+        probe.unwrap().success()
+    }
+}
+
+/// The same in Windows PowerShell 5.1 (docs/sandbox.md), whose `>` would write UTF-16: `Set-Content` writes the text.
+#[cfg(windows)]
+mod system {
+    pub const WRITE_MADE: &str = "Set-Content -NoNewline made.txt \"made`n\"";
+
+    pub fn write_then_connect(file: &str, port: u16) -> String {
+        format!("Set-Content {file} x; \
+                 try {{ {PROBE} }} catch {{ 'not connected' }}", PROBE = probe(port))
+    }
+
+    fn probe(port: u16) -> String {
+        format!("$c = New-Object Net.Sockets.TcpClient; if (-not $c.ConnectAsync('127.0.0.1', {port}).Wait(2000)) {{ exit 1 }}")
+    }
+
+    pub fn connects_unconfined(port: u16) -> bool {
+        let root = std::env::var("SystemRoot").unwrap();
+        let powershell = format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe");
+        let probe = std::process::Command::new(powershell).args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &probe(port)]).status();
+        probe.unwrap().success()
+    }
+}
 
 /// A model that answers each connection with the next scripted completion (as an event stream).
 fn model(answers: Vec<Value>) -> String {
@@ -53,7 +94,7 @@ fn project(name: &str, agent: &str) -> PathBuf {
     fs::create_dir_all(dir.join(".nibux/agents")).unwrap();
     fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
     fs::write(dir.join(".nibux/agents/helper.md"), agent).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 /// The same, as a git repository with one commit (the subagent's definition stays out of it).
@@ -133,7 +174,7 @@ fn a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_
     if !common::test_home("a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_result_names_it") { return; }
     let p = repository("kept", WRITER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Write made.txt."})),
-                         call("k1", "shell", json!({"command": "echo made > made.txt"})),
+                         call("k1", "shell", json!({"command": WRITE_MADE})),
                          says("made.txt written."), says("Done.")]);
     let out = run(&p, &url, "free");
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
@@ -188,7 +229,7 @@ const SHELLER: &str = "---\nname: helper\ndescription: Runs commands\ntools: she
 /// Parent and child each try to write a file and to reach `port`, at `level`; which files were written.
 fn write_and_connect(name: &str, level: &str, port: u16) -> (PathBuf, Vec<&'static str>) {
     let p = project(name, SHELLER);
-    let attempt = |file: &str| json!({"command": format!("echo x > {file}; /usr/bin/nc -z -w 2 127.0.0.1 {port}")});
+    let attempt = |file: &str| json!({"command": write_then_connect(file, port)});
     let url = model(vec![call("c0", "shell", attempt("parent.txt")),
                          call("c1", "agent", json!({"name": "helper", "task": "Write and connect."})),
                          call("k1", "shell", attempt("child.txt")),
@@ -217,6 +258,5 @@ fn a_child_keeps_the_parents_read_only_level_and_isolated_network() {
     // RED control: at the project level, parent and child both write; the probe connects when nothing confines it.
     let (_, written) = write_and_connect("level-project", "project", port);
     assert_eq!(written, ["parent.txt", "child.txt"], "control: the project level writes in the project");
-    let plain = Command::new("/usr/bin/nc").args(["-z", "-w", "2", "127.0.0.1", &port.to_string()]).status().unwrap();
-    assert!(plain.success() && listener.accept().is_ok(), "control: unconfined, the probe connects");
+    assert!(system::connects_unconfined(port) && listener.accept().is_ok(), "control: unconfined, the probe connects");
 }

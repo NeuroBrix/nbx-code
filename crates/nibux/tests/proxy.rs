@@ -2,7 +2,7 @@
 //! with credentials (sent as `Proxy-Authorization`, recorded and shown nowhere: the header keeps the proxy's
 //! host:port), `NO_PROXY` reached directly, the setting `proxy` above the variables (`none` turns it off), a variable
 //! that is not a proxy refused by name.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 mod common;
 #[path = "../../nibux-tls/tests/support/mod.rs"]
 mod support;
@@ -30,7 +30,7 @@ fn project(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nibux-proxy-{}-{}", name, std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 /// `nibux exec` with exactly the proxy variables `vars` (the person's own are never inherited).
