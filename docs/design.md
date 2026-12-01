@@ -811,7 +811,10 @@ refused by name with its file and line, and the file is not used (the header say
 
 **Every instruction file is read by nibux, not by a sandboxed command** (memory, nested memory, imports, rules,
 skills, commands, subagents, plugin manifests). So the sandbox's read rules cannot protect them; one guard holds them
-instead (review findings B8-1 and B8-2): the file, as the file system names it (links resolved), lies inside the project or the user's `~/.nibux/`, is never a secret's (the sandbox's own list of §20, home secrets
+instead (review findings B8-1 and B8-2): the file, as the file system names it (links resolved), lies inside the root it was found in (review finding NB-1: the project's files and every import they make
+inside the project, the user's inside `~/.nibux/`; an import is judged by the root of the file its chain started from, the
+most specific root wins when the project is the home), is never a secret's (the sandbox's own list of §20, home secrets
+— nibux's own `~/.nibux/{mcp,hooks,trusted}.json` among them —
 and project secret names, asked of `nibux-sandbox`: no second list), is opened without following a link and is a
 regular file of at most 256 KiB. A link that stays inside is read (`nibux.md -> docs/team.md`). Any other file is
 refused as `[refused: <path as written> is not a file nibux reads]`, one text whether the target is missing, outside or

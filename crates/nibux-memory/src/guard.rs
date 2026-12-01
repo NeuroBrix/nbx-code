@@ -1,7 +1,10 @@
 //! The one reader of every instruction file (review findings B8-1 and B8-2). nibux reads these itself, outside the sandbox,
 //! so the sandbox's read rules are held here: the file, as the file system names it (links resolved), lies inside the
-//! project or `~/.nibux/`, is not a secret's (the sandbox's own list, `nibux_sandbox::is_secret_path`), is a regular
-//! file and holds at most `MOST_READ` bytes. A link that stays inside is fine (`nibux.md -> docs/team.md`).
+//! ROOT of the read, is not a secret's (the sandbox's own list, `nibux_sandbox::is_secret_path`), is a regular file and
+//! holds at most `MOST_READ` bytes. A link that stays inside is fine (`nibux.md -> docs/team.md`).
+//! The root of a read is the root its path, as written, lies in (the most specific of the project and `~/.nibux/`); an
+//! import's is the root of the file its chain started from (`allowed_from`). So a project's files, their imports and
+//! their links never reach the person's `~/.nibux/`, nor the person's files the project (review finding NB-1).
 //! Every refusal but the size says the same text: it never tells whether a target exists, nor what it is.
 //! The file is opened ONCE and judged by its handle (review finding M8-2): see `open_judged`.
 use crate::Catalogue;
@@ -32,16 +35,29 @@ impl Refused {
     }
 }
 
-/// `path` as the file system names it, when it lies in a root nibux reads and is not a secret's.
+/// `path` as the file system names it, when it lies, so named, in the root `path` is written in and is not a secret's.
 pub(crate) fn allowed(c: &Catalogue, path: &Path) -> Option<PathBuf> {
-    let real = path.canonicalize().ok()?;
-    inside(c, &real).then_some(real)
+    allowed_from(c, path, path)
 }
 
-/// Whether `real`, a path whose links are resolved, lies in a root nibux reads and is not a secret's.
-fn inside(c: &Catalogue, real: &Path) -> bool {
-    [c.project_dir(), c.user_root()].into_iter().find(|root| real.starts_with(root))
-        .is_some_and(|root| !nibux_sandbox::is_secret_path(c.home_dir(), root, real))
+/// `path` as the file system names it, when it lies, so named, in the root `origin` is written in and is not a
+/// secret's: an import is judged by the root of the file its chain started from, wherever its word points.
+pub(crate) fn allowed_from(c: &Catalogue, origin: &Path, path: &Path) -> Option<PathBuf> {
+    let root = root_of(c, origin)?;
+    let real = path.canonicalize().ok()?;
+    inside(c, root, &real).then_some(real)
+}
+
+/// The root a path, as written (links not resolved), lies in: the most specific of the project and `~/.nibux/`
+/// (a project that is the home still leaves `~/.nibux/` its own root).
+fn root_of<'a>(c: &'a Catalogue, written: &Path) -> Option<&'a Path> {
+    [c.project_dir(), c.user_root()].into_iter().filter(|root| written.starts_with(root))
+        .max_by_key(|root| root.components().count())
+}
+
+/// Whether `real`, a path whose links are resolved, lies in `root` and is not a secret's.
+fn inside(c: &Catalogue, root: &Path, real: &Path) -> bool {
+    real.starts_with(root) && !nibux_sandbox::is_secret_path(c.home_dir(), root, real)
 }
 
 /// Whether there is an entry at `path` to read or to refuse: its folder lies in a root nibux reads and holds that
@@ -82,12 +98,13 @@ fn read_real(c: &Catalogue, real: &Path) -> Result<String, Refused> {
 
 /// Open `real` once, never through a link at its last part (`O_NOFOLLOW`; Windows `FILE_FLAG_OPEN_REPARSE_POINT`),
 /// a FIFO never blocking, then judge the handle, not the path: a regular file, which the system names `real`
-/// (a folder on the way swapped for a link is seen here), inside the roots and not a secret's. The handle and its size.
+/// (a folder on the way swapped for a link is seen here), inside `real`'s root and not a secret's. The handle and its size.
 fn open_judged(c: &Catalogue, real: &Path) -> Result<(File, u64), Refused> {
+    let root = root_of(c, real).ok_or(Refused::NotRead)?;
     let file = handle::open_no_follow(real).map_err(|_| Refused::NotRead)?;
     let meta = file.metadata().map_err(|_| Refused::NotRead)?;
     let named = handle::named(&file).ok_or(Refused::NotRead)?;
-    if !meta.is_file() || named != real || !inside(c, &named) {
+    if !meta.is_file() || named != real || !inside(c, root, &named) {
         return Err(Refused::NotRead);
     }
     Ok((file, meta.len()))

@@ -1,5 +1,6 @@
 //! Links in the instruction files (review findings B8-1 and B8-2): every file nibux reads itself lies, as the file system
-//! names it, inside the project or `~/.nibux/`, is never a secret's, is a regular file of at most 256 KiB; a walk never
+//! names it, inside the root it was found in (the project's in the project, the person's in `~/.nibux/`: review finding
+//! NB-1), is never a secret's, is a regular file of at most 256 KiB; a walk never
 //! follows a link to a folder. Each world is a scratch home and project; the "secrets" are planted in the scratch home.
 #![cfg(unix)]
 use nibux_memory::Catalogue;
@@ -186,4 +187,62 @@ fn a_plugin_folder_that_links_out_is_not_read() {
     let names: Vec<&str> = c.plugins.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["own"], "{:?}", c.refusals);
     assert!(!given(&c).contains("PLANTED"), "{}", given(&c));
+}
+
+// ---- NB-1: a project's files never reach the person's `~/.nibux/`; nibux's own config files are never read
+
+/// The person's MCP config, with a Bearer header (docs/mcp.md), their hooks and their trust list, in the scratch home.
+fn plant_user_config(home: &Path) {
+    put(&home.join(".nibux/mcp.json"), r#"{"servers":{"gh":{"headers":{"Authorization":"Bearer MCP_TOKEN_PLANTED"}}}}"#);
+    put(&home.join(".nibux/hooks.json"), "HOOKS_PLANTED\n");
+    put(&home.join(".nibux/trusted.json"), "TRUSTED_PLANTED\n");
+    put(&home.join(".nibux/notes.md"), "USER_NOTES_PLANTED\n");
+}
+
+#[test]
+fn a_projects_import_of_the_persons_nibux_folder_is_refused_in_the_text() {
+    let (home, project, _) = world("nb1import");
+    plant_user_config(&home);
+    put(&project.join("nibux.md"), "@~/.nibux/mcp.json\n@~/.nibux/notes.md\n");
+    put(&project.join(".nibux/nibux.local.md"), "@~/.nibux/hooks.json\n");
+    put(&project.join("sub/nibux.md"), "@../../home/.nibux/trusted.json\n");
+    let mut c = Catalogue::load(&home, &project);
+    let nested = c.on_path("sub/x.rs").unwrap_or_default();
+    let all = format!("{}{nested}", given(&c));
+    assert!(!all.contains("PLANTED"), "{all}");
+    assert_eq!(all.matches("[refused").count(), 4, "{all}");
+}
+
+#[test]
+fn a_projects_file_linked_into_the_persons_nibux_folder_is_refused_and_not_read() {
+    let (home, project, _) = world("nb1link");
+    plant_user_config(&home);
+    link(&home.join(".nibux/mcp.json"), &project.join("nibux.md"));
+    link(&home.join(".nibux/notes.md"), &project.join(".nibux/rules/style.md"));
+    link(&home.join(".nibux"), &project.join("docs"));
+    put(&project.join(".nibux/nibux.local.md"), "@../docs/hooks.json\n");
+    let c = Catalogue::load(&home, &project);
+    assert!(!given(&c).contains("PLANTED"), "{}", given(&c));
+    assert!(c.refusals.contains(&"[refused: nibux.md is not a file nibux reads]".to_string()), "{:?}", c.refusals);
+    assert!(c.rules.is_empty(), "{:?}", c.rules);
+}
+
+#[test]
+fn the_persons_own_memory_still_imports_from_their_nibux_folder_but_never_its_config() {
+    let (home, project, _) = world("nb1user");
+    plant_user_config(&home);
+    put(&home.join(".nibux/nibux.md"), "@notes.md\n@mcp.json\n@~/.nibux/trusted.json\n@hooks.json\n");
+    let text = given(&Catalogue::load(&home, &project));
+    assert!(text.contains("USER_NOTES_PLANTED"), "{text}");
+    assert!(!text.contains("MCP_TOKEN") && !text.contains("TRUSTED_PLANTED") && !text.contains("HOOKS_PLANTED"), "{text}");
+    assert_eq!(text.matches("[refused").count(), 3, "{text}");
+}
+
+#[test]
+fn a_project_that_is_the_home_still_never_reads_the_persons_config() {
+    let (home, _, _) = world("nb1home");
+    plant_user_config(&home);
+    put(&home.join("nibux.md"), "@.nibux/mcp.json\n@.nibux/trusted.json\n");
+    let text = given(&Catalogue::load(&home, &home));
+    assert!(!text.contains("MCP_TOKEN") && !text.contains("TRUSTED_PLANTED"), "{text}");
 }
