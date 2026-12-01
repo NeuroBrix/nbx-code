@@ -138,6 +138,8 @@ fn a_write_in_the_project_is_refused_read_only_and_allowed_at_the_project_level(
     assert!(!w.project.join("made").exists() && code != 0, "a refused write must fail the command, not pass in silence ({code:#x}): {text}");
     let (code, text) = under(&p, r#"Set-Content "$env:TEMP\scratch" c; Get-Content "$env:TEMP\scratch""#);
     assert_eq!((code, text.trim()), (0, "c"), "the private temporary directory is writable at the read-only level");
+    let (_, temporary) = under(&p, "Write-Output $env:TEMP");
+    assert!(!Path::new(temporary.trim()).exists(), "the private temporary directory is removed after the command: {temporary}");
     release(&p.project);
 }
 
@@ -146,8 +148,14 @@ fn controls_the_project_and_the_private_temporary_directory_are_writable_at_the_
     let w = world("controls");
     let p = policy(&w, Level::Project);
     let (code, text) = under(&p, r#"Set-Content made a; New-Item -ItemType Directory sub | Out-Null; Set-Content sub\made b; Set-Content gone c
-Rename-Item sub\made moved; Remove-Item gone; Set-Content "$env:TMP\scratch" c; Get-Content "$env:TMPDIR\scratch""#);
-    assert_eq!((code, text.trim()), (0, "c"), "writes in the project and in the private temporary directory are allowed");
+Rename-Item sub\made moved; Remove-Item gone; Set-Content "$env:TMP\scratch" c; Get-Content "$env:TMPDIR\scratch"
+Set-Content "$env:LOCALAPPDATA\kept" d; Write-Output "temporary=$env:TEMP|$env:TMP|$env:TMPDIR|$env:LOCALAPPDATA""#);
+    let said: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    assert_eq!((code, said[0]), (0, "c"), "writes in the project and in the private temporary directory are allowed: {text}");
+    let places: Vec<&str> = said[1].trim_start_matches("temporary=").split('|').collect();
+    assert!(places[0] == places[1] && places[1] == places[2] && places[0].starts_with(places[3].trim_end_matches(r"\AC")
+            .trim_end_matches("nibux.sandbox.project").trim_end_matches(r"\Packages\")),
+            "one temporary directory under its three names, inside the private directory: {text}");
     assert!(w.project.join("made").exists() && w.project.join("sub").join("moved").exists() && !w.project.join("gone").exists(),
             "made, renamed and removed in the project: {text}");
     let (code, text) = under(&p, r#"& "$env:SystemRoot\System32\cmd.exe" /c "echo from-cmd"; Get-Content .git\HEAD"#);
@@ -319,7 +327,8 @@ fn only_the_environment_given_reaches_the_command() {
     assert_eq!(out.stripped, [("API_TOKEN".to_string(), TOKEN.to_string())]);
     // what was given, the private temporary directory, the variables no Windows program starts without (the
     // library's `SYSTEM_VARS`), and the one PowerShell sets for itself when it starts
-    let allowed = ["PATH", "KEPT", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "PSMODULEPATH"];
+    let allowed = ["PATH", "KEPT", "TMPDIR", "TEMP", "TMP", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT",
+                   "PSMODULEPATH"];
     let seen = names(&out.output);
     assert!(seen.contains(&"KEPT".to_string()) && seen.contains(&"SYSTEMROOT".to_string()), "control: what is given arrives: {seen:?}");
     let more: Vec<&String> = seen.iter().filter(|n| !allowed.contains(&n.as_str())).collect();

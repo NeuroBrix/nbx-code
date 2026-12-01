@@ -139,6 +139,15 @@ pub(crate) fn environment_block(env: &[(String, String)]) -> Result<Vec<u16>, St
     Ok(block)
 }
 
+/// The temporary directory of a process in the container `container` whose `LOCALAPPDATA` is `local`. Windows itself
+/// rewrites three variables of a process it creates in an AppContainer: `LOCALAPPDATA` becomes
+/// `<LOCALAPPDATA>\Packages\<container>\AC`, and `TEMP` and `TMP` its `Temp` folder (and it refuses to create the
+/// process when no `LOCALAPPDATA` is given). So the private directory is given as `LOCALAPPDATA`, and this folder,
+/// made in it beforehand, is where the three names of the temporary directory point.
+pub(crate) fn temporary(local: &str, container: &str) -> String {
+    format!(r"{}\Packages\{container}\AC\Temp", local.trim_end_matches('\\'))
+}
+
 /// `path` without the `\\?\` prefix `canonicalize` gives on Windows: a program's directory and PowerShell's
 /// location do not take that form. A path that needs the prefix (not a drive's nor a share's) is left as it is.
 pub(crate) fn plain(path: &Path) -> PathBuf {
@@ -215,6 +224,11 @@ mod tests {
         assert_eq!(String::from_utf16(&block).unwrap(), "A=1\0b=2\0PATH=new\0\0");
         assert_eq!(environment_block(&[]).unwrap(), [0, 0]);
         assert!(environment_block(&pairs(&[("A=B", "x")])).is_err() && environment_block(&pairs(&[("A", "x\0y")])).is_err());
+    }
+
+    #[test]
+    fn the_temporary_directory_is_where_windows_puts_a_containers() {
+        assert_eq!(temporary(r"C:\s\", "nibux.sandbox.project"), r"C:\s\Packages\nibux.sandbox.project\AC\Temp");
     }
 
     #[test]

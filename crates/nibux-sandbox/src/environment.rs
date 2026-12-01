@@ -14,7 +14,8 @@ pub(crate) fn for_child(parent: &[(String, String)], policy: &Policy, scratch: &
     kept.retain(|(name, _)| name != "TMPDIR");
     kept.push(("TMPDIR".to_string(), scratch.display().to_string()));
     #[cfg(windows)]
-    let mut kept = with_system(kept, &crate::windows::shell::plain(scratch).display().to_string(), &|name| std::env::var(name).ok());
+    let mut kept = with_system(kept, &crate::windows::shell::plain(scratch).display().to_string(),
+                               crate::windows::container_name(policy.level), &|name| std::env::var(name).ok());
     // The person's own proxy settings never reach a command (they may carry credentials, and they name a way out the
     // sandbox does not grant): with the network isolated there is no way out; with the proxy, only nibux's local one.
     kept.retain(|(name, _)| !PROXY_VARS.contains(&name.as_str()) && name != "NO_PROXY" && name != "no_proxy");
@@ -36,14 +37,21 @@ pub(crate) fn for_child(parent: &[(String, String)], policy: &Policy, scratch: &
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const SYSTEM_VARS: [&str; 5] = ["SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT"];
 
-/// Windows: `kept` with the private temporary directory under the three names programs read there (`TEMP`, `TMP`,
-/// and `TMPDIR` as elsewhere; names compared in any case, as Windows does) and with the system's variables
-/// (`SYSTEM_VARS`) the caller did not give, as `own` has them.
+/// Windows: `kept` as a process in the container `container` needs it.
+/// - `LOCALAPPDATA` is the private directory `scratch`: Windows creates no process in an AppContainer without that
+///   variable, and rewrites it, with `TEMP` and `TMP`, to folders under the value given (`shell::temporary`). The
+///   person's own value never reaches the command: what it writes there is removed with the private directory.
+/// - The temporary directory has its three names (`TEMP`, `TMP`, and `TMPDIR` as elsewhere), all that folder.
+/// - The system's variables (`SYSTEM_VARS`) the caller did not give are added, as `own` has them.
+///
+/// Names are compared in any case, as Windows does.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn with_system(mut kept: Pairs, scratch: &str, own: &dyn Fn(&str) -> Option<String>) -> Pairs {
+pub(crate) fn with_system(mut kept: Pairs, scratch: &str, container: &str, own: &dyn Fn(&str) -> Option<String>) -> Pairs {
     const TEMPORARY: [&str; 3] = ["TMPDIR", "TEMP", "TMP"];
-    kept.retain(|(name, _)| !TEMPORARY.iter().any(|t| name.eq_ignore_ascii_case(t)));
-    kept.extend(TEMPORARY.iter().map(|t| (t.to_string(), scratch.to_string())));
+    kept.retain(|(name, _)| !TEMPORARY.iter().any(|t| name.eq_ignore_ascii_case(t)) && !name.eq_ignore_ascii_case("LOCALAPPDATA"));
+    let temporary = crate::windows::shell::temporary(scratch, container);
+    kept.extend(TEMPORARY.iter().map(|t| (t.to_string(), temporary.clone())));
+    kept.push(("LOCALAPPDATA".to_string(), scratch.to_string()));
     for name in SYSTEM_VARS {
         if !kept.iter().any(|(given, _)| given.eq_ignore_ascii_case(name)) {
             kept.extend(own(name).map(|value| (name.to_string(), value)));
@@ -59,15 +67,17 @@ mod tests {
     #[test]
     fn on_windows_the_temporary_directory_has_its_three_names_and_the_systems_variables_are_added_when_missing() {
         let given = vec![("Path".to_string(), "p".to_string()), ("Temp".to_string(), "theirs".to_string()),
-                         ("SYSTEMROOT".to_string(), "given".to_string())];
+                         ("LocalAppData".to_string(), "theirs".to_string()), ("SYSTEMROOT".to_string(), "given".to_string())];
         let own = |name: &str| match name {
             "SystemRoot" => Some("ours".to_string()),
             "windir" => Some(r"C:\Windows".to_string()),
             _ => None,
         };
-        let got = with_system(given, r"C:\scratch", &own);
+        let got = with_system(given, r"C:\scratch", "nibux.sandbox.project", &own);
         let value = |name: &str| got.iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
-        assert_eq!((value("TEMP"), value("TMP"), value("TMPDIR")), (vec![r"C:\scratch"], vec![r"C:\scratch"], vec![r"C:\scratch"]));
+        let temporary = r"C:\scratch\Packages\nibux.sandbox.project\AC\Temp";
+        assert_eq!((value("TEMP"), value("TMP"), value("TMPDIR")), (vec![temporary], vec![temporary], vec![temporary]));
+        assert_eq!(value("LOCALAPPDATA"), [r"C:\scratch"], "the private directory, never the person's own");
         assert_eq!(value("SystemRoot"), ["given"], "what the caller gave is kept, whatever its case");
         assert_eq!(value("windir"), [r"C:\Windows"], "a missing one comes from nibux's own environment");
         assert!(value("ComSpec").is_empty() && value("Path") == ["p"], "nothing is invented: {got:?}");

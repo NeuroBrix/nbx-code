@@ -11,6 +11,14 @@
 //! with an administrator's loopback exemption) and the opened one.
 pub(crate) mod shell;
 
+/// The name of the container of `level`: fixed, one per level, per person.
+pub(crate) fn container_name(level: crate::Level) -> &'static str {
+    match level {
+        crate::Level::ReadOnly => "nibux.sandbox.read-only",
+        crate::Level::Project => "nibux.sandbox.project",
+    }
+}
+
 #[cfg(windows)]
 mod acl;
 #[cfg(windows)]
@@ -58,6 +66,9 @@ mod driver {
         };
         shell::command_line(&argv).map_err(SandboxError::Spawn)?;   // refused here, before anything is given on disk
         let container = container::of(policy.level).map_err(SandboxError::Spawn)?;
+        // where Windows points the container's TEMP and TMP, under the LOCALAPPDATA given to it (`environment`)
+        let temporary = shell::temporary(&shell::plain(scratch).to_string_lossy(), super::container_name(policy.level));
+        std::fs::create_dir_all(&temporary).map_err(|why| SandboxError::Access { path: temporary.into(), why })?;
         let hold = grants::prepare(policy, container, scratch)?;
         Ok((argv, Confinement { container, _hold: hold }))
     }

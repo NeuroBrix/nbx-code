@@ -29,11 +29,11 @@ impl Container {
 
 /// The container of `level`, made at its first use.
 pub(crate) fn of(level: Level) -> Result<&'static Container, String> {
-    let (cell, name) = match level {
-        Level::ReadOnly => (&READ_ONLY, "nibux.sandbox.read-only"),
-        Level::Project => (&PROJECT, "nibux.sandbox.project"),
+    let cell = match level {
+        Level::ReadOnly => &READ_ONLY,
+        Level::Project => &PROJECT,
     };
-    cell.get_or_init(|| made(name)).as_ref().map_err(String::clone)
+    cell.get_or_init(|| made(super::container_name(level))).as_ref().map_err(String::clone)
 }
 
 /// Every container of the sandbox that could be had: what an access list is cleaned of.
