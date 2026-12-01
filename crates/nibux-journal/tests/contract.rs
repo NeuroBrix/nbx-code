@@ -140,3 +140,25 @@ fn a_session_name_cannot_leave_the_sessions_directory() {
         assert!(matches!(Journal::create(&dir, bad, json!({}), Redactor::none()), Err(JournalError::BadName(_))), "{bad:?}");
     }
 }
+
+/// Review finding M-a: nibux never writes its own files through a link. A `.nibux`, `.nibux/sessions` or `.nibux/.gitignore`
+/// that is a link (even to nothing) is refused by name, and nothing is created where it points.
+#[cfg(unix)]
+#[test]
+fn nibuxs_own_folder_files_are_never_written_through_a_link() {
+    use std::os::unix::fs::symlink;
+    for (case, at) in [("top", ".nibux"), ("sessions", ".nibux/sessions"), ("ignore", ".nibux/.gitignore")] {
+        let p = project(&format!("own-{case}"));
+        let outside = p.with_extension("outside");
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(p.join(Path::new(at).parent().unwrap())).unwrap();
+        let target = outside.join("made");
+        symlink(&target, p.join(at)).unwrap();                 // a link to nothing yet
+        let refused = Journal::make_dir(&p).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(!target.exists(), "{at}: nibux created what the link points to, outside the project");
+        assert!(refused.contains(at) && refused.contains("is a link"), "{at}: refused by name: {refused:?}");
+        let create = Journal::create(&p, "s1", json!({}), Redactor::default());
+        assert!(create.is_err() && !target.exists(), "{at}: a session's journal is not written through it either");
+    }
+}
