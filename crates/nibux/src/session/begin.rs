@@ -33,7 +33,7 @@ pub(super) struct Base {
 impl Base {
     pub(super) fn start(options: &Options, consent: &mut dyn FnMut(&str) -> bool) -> Result<Base, String> {
         let home = home::from_user_database()?;
-        let project = std::env::current_dir().and_then(|d| d.canonicalize()).map_err(|e| format!("the project directory: {e}"))?;
+        let project = crate::paths::project()?;
         let trust = trusted(&project, &home, options, consent)?;
         let tls = tls_for(options)?;
         let transport = transport(options)?.with_tls(tls.clone());

@@ -1,7 +1,7 @@
 //! The model's API and an HTTP MCP server over https, through the `nibux` command (design page §34): scripted https
 //! servers (rustls's server side, a certificate for `localhost` made at test time) reached with their CA added by
 //! `--ca-file`; without it, or with an expired certificate, refused by name with the server's host.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 mod common;
 #[path = "../../nibux-tls/tests/support/mod.rs"]
 mod support;
@@ -42,7 +42,7 @@ fn project(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nibux-https-{}-{}", name, std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 /// `nibux exec` in `p`, a test folder as its `~/.nibux` (`common`), `SSL_CERT_FILE` as `ssl_cert_file` says (the

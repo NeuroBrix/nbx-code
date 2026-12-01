@@ -1,7 +1,6 @@
 //! The settings (design page §36): `~/.nibux/settings.json` < `<project>/.nibux/settings.json` <
 //! `<project>/.nibux/settings.local.json` < `NIBUX_<KEY>` < the command line; each value's origin in the header.
 //! Each run has the test's own `~/.nibux` (`common`): the person's real files are never read or written.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
 use common::{header_of, model, session_of};
@@ -17,7 +16,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(dir.with_extension("user-nibux"));
     fs::create_dir_all(&dir).unwrap();
     fs::create_dir_all(dir.with_extension("user-nibux")).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 fn user(p: &Path) -> PathBuf {
@@ -55,9 +54,10 @@ fn the_layers_give_the_options_in_order_and_the_header_says_where_each_came_from
     let h = header_of(&session_of(&out));
     assert_eq!((h["model"].as_str(), h["approve"].as_str()), (Some("from-local"), Some("free")), "{h}");
     let origins = &h["settings"];
-    assert!(origins["base_url"].as_str().is_some_and(|o| o.starts_with("user ") && o.ends_with(".nibux/settings.json")), "{origins}");
-    assert_eq!(origins["approve"].as_str(), Some(format!("project {}", p.join(".nibux/settings.json").display()).as_str()), "{origins}");
-    assert_eq!(origins["model"].as_str(), Some(format!("local {}", p.join(".nibux/settings.local.json").display()).as_str()), "{origins}");
+    assert!(origins["base_url"].as_str().is_some_and(|o| o.starts_with("user ") && common::slashed(o).ends_with(".nibux/settings.json")), "{origins}");
+    let dot = p.join(".nibux");
+    assert_eq!(origins["approve"].as_str(), Some(format!("project {}", dot.join("settings.json").display()).as_str()), "{origins}");
+    assert_eq!(origins["model"].as_str(), Some(format!("local {}", dot.join("settings.local.json").display()).as_str()), "{origins}");
     assert_eq!(origins["max_turns"], "flag --max-turns", "the command line beats the environment: {origins}");
     assert!(origins.get("level").is_none(), "a default has no origin: {origins}");
     let out = nibux(&p).args(["exec", "Do it.", "--trust-project"]).env("NIBUX_MODEL", "from-env").output().unwrap();
@@ -90,7 +90,7 @@ fn an_unknown_key_or_a_wrong_type_is_refused_by_name_with_its_file() {
         put(&file, text);
         let out = nibux(&p).args(["exec", "Do it.", "--base-url", "http://127.0.0.1:9/v1", "--model", "m"]).output().unwrap();
         assert_eq!(out.status.code(), Some(64), "{text}: {}", said(&out));
-        assert!(said(&out).contains(".nibux/settings.json") && said(&out).contains(named), "{text}: {}", said(&out));
+        assert!(common::slashed(&said(&out)).contains(".nibux/settings.json") && said(&out).contains(named), "{text}: {}", said(&out));
     }
     assert!(!p.join(".nibux").exists(), "a refused setting starts no session");
 }

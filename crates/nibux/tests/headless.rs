@@ -1,13 +1,35 @@
 //! The `nibux` command, headless, against a scripted server: a task run end to end in a real sandbox.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+//! The same contract on every system: the commands the model runs are in the language of the sandbox's shell, said in
+//! `system`; the proxied network, refused by name on Windows in this version, is tested as that refusal there.
 mod common;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 use std::thread;
+use system::{MADE, READ_THEN_WRITE, WRITE_MADE};
+
+/// The commands this contract runs, in POSIX `sh`.
+#[cfg(unix)]
+mod system {
+    /// Prints notes.txt, then writes made.txt holding `made` and a line end.
+    pub const READ_THEN_WRITE: &str = "cat notes.txt && echo made > made.txt";
+    /// Writes made.txt holding `made` and a line end.
+    pub const WRITE_MADE: &str = "echo made > made.txt";
+    /// What `WRITE_MADE` writes.
+    pub const MADE: &str = "made\n";
+}
+
+/// The same in Windows PowerShell 5.1 (docs/sandbox.md), whose `>` would write UTF-16: `Set-Content` writes the text,
+/// its line ended as Windows ends one.
+#[cfg(windows)]
+mod system {
+    pub const READ_THEN_WRITE: &str = "Get-Content notes.txt; Set-Content made.txt made";
+    pub const WRITE_MADE: &str = "Set-Content made.txt made";
+    pub const MADE: &str = "made\r\n";
+}
 
 /// A server that answers each connection with the next scripted completion (as an event stream).
 fn server(answers: Vec<Value>) -> String {
@@ -51,7 +73,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 /// `nibux` in a test project. These projects are the person's own: an `exec` trusts their `.nibux/` for its run
@@ -69,12 +91,12 @@ fn lines(out: &Output) -> Vec<Value> {
 fn a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verifies() {
     if !common::test_home("a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verifies") { return; }
     let p = project("task");
-    let url = server(vec![call("c1", "shell", json!({"command": "cat notes.txt && echo made > made.txt"})),
+    let url = server(vec![call("c1", "shell", json!({"command": READ_THEN_WRITE})),
                           call("c2", "edit", json!({"action": "replace", "path": "notes.txt", "old": "alpha", "new": "beta"})),
                           json!({"content": "Done: made.txt written, notes.txt changed."})]);
     let out = nibux(&p, &["exec", "Write made.txt and change notes.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--tools", "minimal"]);
     assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), "made\n");
+    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), MADE);
     assert_eq!(fs::read_to_string(p.join("notes.txt")).unwrap(), "beta\n");
     let events = lines(&out);
     let last = events.last().unwrap();
@@ -83,12 +105,12 @@ fn a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verif
     assert!(events.iter().all(|e| e["level"] == "project"), "every line says the level the session runs at");
     assert!(events.iter().any(|e| e["event"] == "result" && e["tool"] == "shell" && e["output"].as_str().unwrap().contains("alpha")));
     let session = last["session"].as_str().unwrap().to_string();
-    assert!(session.starts_with(p.join(".nibux/sessions").to_str().unwrap()), "{session}");
+    assert!(session.starts_with(p.join(".nibux").join("sessions").to_str().unwrap()), "{session}");
     assert_eq!(fs::read_to_string(p.join(".nibux/.gitignore")).unwrap(), "sessions/\n*.local.*\nhistory\n");
     let verified = nibux(&p, &["verify", &session, "--approve", "free"]);
     assert_eq!(verified.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&verified.stdout), String::from_utf8_lossy(&verified.stderr));
     assert_eq!(lines(&verified).last().unwrap()["verified"], true, "the record says minimal: verify replays with the minimal set");
-    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), "made\n", "verify runs nothing");
+    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), MADE, "verify runs nothing");
     let other = nibux(&p, &["verify", &session, "--approve", "all"]);
     assert_eq!(other.status.code(), Some(1), "a session recorded under one mode does not verify under another");
 }
@@ -122,10 +144,10 @@ fn a_home_that_disagrees_with_the_user_database_is_refused_by_name() {
     if !common::test_home("a_home_that_disagrees_with_the_user_database_is_refused_by_name") { return; }
     let p = project("home");
     let out = common::nibux_in(&p).args(["exec", "anything", "--base-url", "http://127.0.0.1:9/v1", "--model", "m"])
-        .env("HOME", p.join("forged-home")).output().unwrap();
+        .env(common::HOME_VARIABLE, p.join("forged-home")).output().unwrap();
     assert_eq!(out.status.code(), Some(64));
     let said = String::from_utf8_lossy(&out.stderr).to_string();
-    assert!(said.contains("HOME") && said.contains("user database"), "{said}");
+    assert!(said.contains(common::HOME_VARIABLE) && said.contains("user database"), "{said}");
 }
 
 #[test]
@@ -194,16 +216,16 @@ fn nibux_typing(project: &std::path::Path, args: &[&str], typed: &str) -> Output
 fn a_human_watches_a_session_answers_a_call_that_asks_and_continues_it() {
     if !common::test_home("a_human_watches_a_session_answers_a_call_that_asks_and_continues_it") { return; }
     let p = project("chat");
-    let url = server(vec![call("c1", "shell", json!({"command": "echo made > made.txt"})), json!({"content": "Written."}),
+    let url = server(vec![call("c1", "shell", json!({"command": WRITE_MADE})), json!({"content": "Written."}),
                           call("c2", "shell", json!({"command": "echo no > refused.txt"})), json!({"content": "I did not write it."})]);
     let out = nibux_typing(&p, &["chat", "--base-url", &url, "--model", "scripted"],
                            "Write made.txt.\ny\n\nNow write refused.txt.\nn\n/quit\n");
     let shown = String::from_utf8_lossy(&out.stdout).to_string();
     assert_eq!(out.status.code(), Some(0), "{shown}{}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), "made\n", "allowed on y");
+    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), MADE, "allowed on y");
     assert!(!p.join("refused.txt").exists(), "refused on n");
-    assert!(shown.contains("▸ shell  echo made > made.txt") && shown.contains("Written.") && shown.contains("I did not write it."), "{shown}");
-    assert!(shown.contains("? allow shell  echo made > made.txt\n") && shown.contains("· sandbox project"), "{shown}");
+    assert!(shown.contains(&format!("▸ shell  {WRITE_MADE}")) && shown.contains("Written.") && shown.contains("I did not write it."), "{shown}");
+    assert!(shown.contains(&format!("? allow shell  {WRITE_MADE}\n")) && shown.contains("· sandbox project"), "{shown}");
     assert!(!shown.contains("allow shell  {"), "the question shows the command, not the arguments' JSON: {shown}");
     assert!(!shown.contains("{\"event\""), "a person reads text, not JSON lines: {shown}");
     let session = shown.lines().rev().find_map(|l| l.strip_prefix("session: ")).unwrap().to_string();
@@ -278,17 +300,15 @@ fn a_project_rule_lets_the_tests_run_without_a_human_and_a_malformed_rules_file_
     let out = nibux(&p, &["exec", "Say made.", "--base-url", &url, "--model", "scripted"]);
     let decision = lines(&out).into_iter().find(|e| e["event"] == "decision").unwrap();
     assert_eq!(decision["verdict"], "allow", "{decision}");
-    assert!(decision["rule"].as_str().unwrap().contains(".nibux/rules.json"), "{decision}");
+    assert!(common::slashed(decision["rule"].as_str().unwrap()).contains(".nibux/rules.json"), "{decision}");
     fs::write(p.join(".nibux/rules.json"), r#"{"rules": [{"tool": "shell", "verdict": "allow"}]}"#).unwrap();
     let out = nibux(&p, &["exec", "x", "--base-url", &url, "--model", "m"]);
     assert_eq!(out.status.code(), Some(64), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(String::from_utf8_lossy(&out.stderr).contains("rule 0 has no string `pattern`"));
 }
 
-#[test]
-fn ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits() {
-    if !common::test_home("ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits") { return; }
-    let p = project("interrupt");
+/// A model that reads each request and never answers (a task that waits on it): its URL.
+fn silent_model() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
     thread::spawn(move || {
@@ -296,13 +316,48 @@ fn ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits() {
         thread::sleep(std::time::Duration::from_secs(30));
         drop(held);
     });
-    let mut child = common::nibux_in(&p).args(["chat", "--base-url", &url, "--model", "m"])
-        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    url
+}
+
+/// `nibux chat` in `p` against `url`, its input and output piped, ready for a Ctrl-C (`common::interrupt`).
+fn chat_to_interrupt(p: &std::path::Path, url: &str) -> std::process::Child {
+    let mut command = common::nibux_in(p);
+    command.args(["chat", "--base-url", url, "--model", "m"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+    common::interruptible(&mut command).spawn().unwrap()
+}
+
+/// Design page §21: a second Ctrl-C pressed while one task runs quits the chat as one at the prompt does, the journal's
+/// path said: handling the first leaves the second handled too, never the system's default (which ends the process
+/// before anything is said or stopped).
+#[test]
+fn a_second_ctrl_c_in_one_task_quits_and_says_where_the_journal_is() {
+    if !common::test_home("a_second_ctrl_c_in_one_task_quits_and_says_where_the_journal_is") { return; }
+    let p = project("interrupt-twice");
+    let mut child = chat_to_interrupt(&p, &silent_model());
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"Take your time.\n").unwrap();                // then no end of input
+    thread::sleep(std::time::Duration::from_millis(1500));
+    common::interrupt(&child);
+    thread::sleep(std::time::Duration::from_millis(300));
+    common::interrupt(&child);
+    thread::sleep(std::time::Duration::from_millis(500));
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    let shown = String::from_utf8_lossy(&out.stdout).to_string();
+    assert_eq!(out.status.code(), Some(130), "the second Ctrl-C quits as Ctrl-C does: {shown}");
+    assert!(shown.contains("interrupted: the task stops") && shown.contains("session: "), "{shown}");
+}
+
+#[test]
+fn ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits() {
+    if !common::test_home("ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits") { return; }
+    let p = project("interrupt");
+    let url = silent_model();
+    let mut child = chat_to_interrupt(&p, &url);
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(b"Take your time.\n").unwrap();
     thread::sleep(std::time::Duration::from_millis(1500));
-    let interrupt = |pid: u32| Command::new("/bin/kill").args(["-INT", &pid.to_string()]).status().unwrap();
-    interrupt(common::nibux_pid(child.id()));
+    common::interrupt(&child);
     thread::sleep(std::time::Duration::from_millis(800));
     stdin.write_all(b"/quit\n").unwrap();
     drop(stdin);
@@ -313,11 +368,10 @@ fn ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits() {
     let session = shown.lines().rev().find_map(|l| l.strip_prefix("session: ")).unwrap().to_string();
     assert!(fs::read_to_string(&session).unwrap().contains("\"what\":\"cancelled\""), "the journal holds the cancellation");
 
-    let mut idle = common::nibux_in(&p).args(["chat", "--base-url", &url, "--model", "m"])
-        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut idle = chat_to_interrupt(&p, &url);
     let held = idle.stdin.take();                                   // the prompt waits: no end of input
     thread::sleep(std::time::Duration::from_millis(800));
-    interrupt(common::nibux_pid(idle.id()));
+    common::interrupt(&idle);
     thread::sleep(std::time::Duration::from_millis(500));
     drop(held);
     let out = idle.wait_with_output().unwrap();
@@ -337,6 +391,7 @@ fn the_version_is_said_and_nothing_else_is_done() {
     assert!(!p.join(".nibux").exists(), "no session was opened");
 }
 
+#[cfg(unix)]
 #[test]
 fn with_network_proxy_an_allowed_host_is_reached_and_recorded_and_an_unlisted_one_refused() {
     if !common::test_home("with_network_proxy_an_allowed_host_is_reached_and_recorded_and_an_unlisted_one_refused") { return; }
@@ -364,6 +419,30 @@ fn with_network_proxy_an_allowed_host_is_reached_and_recorded_and_an_unlisted_on
     let result = lines(&out).into_iter().find(|e| e["event"] == "result").unwrap();
     let said = result["output"].as_str().unwrap();
     assert!(said.contains(&format!("[network] localhost:{up} allowed")) && said.contains("[network] example.invalid:80 REFUSED"), "{said}");
+    let session = lines(&out).last().unwrap()["session"].as_str().unwrap().to_string();
+    let header: Value = serde_json::from_str(fs::read_to_string(&session).unwrap().lines().next().unwrap()).unwrap();
+    assert_eq!((header["data"]["header"]["network"].clone(), header["data"]["header"]["allow"].clone()), (json!("proxy"), json!(["localhost"])));
+    let bad = nibux(&p, &["exec", "x", "--base-url", &url, "--model", "m", "--network", "open"]);
+    assert_eq!(bad.status.code(), Some(64), "only none or proxy: there is no open network");
+}
+
+/// Windows: the proxied network is not available to a command in this version (docs/sandbox.md): the session runs
+/// and records `proxy`, each command is refused by name with the way out, and runs not at all.
+#[cfg(windows)]
+#[test]
+fn with_network_proxy_a_command_is_refused_by_name_on_windows_and_does_not_run() {
+    if !common::test_home("with_network_proxy_a_command_is_refused_by_name_on_windows_and_does_not_run") { return; }
+    let p = project("netproxy");
+    fs::create_dir_all(p.join(".nibux")).unwrap();
+    fs::write(p.join(".nibux/network.json"), r#"{"allow": ["localhost"]}"#).unwrap();
+    let url = server(vec![call("c1", "shell", json!({"command": WRITE_MADE})), json!({"content": "Refused."})]);
+    let out = nibux(&p, &["exec", "Write it.", "--base-url", &url, "--model", "m", "--approve", "free", "--network", "proxy"]);
+    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let result = lines(&out).into_iter().find(|e| e["event"] == "result").unwrap();
+    let said = result["output"].as_str().unwrap();
+    assert!(result["is_error"] == true && said.contains("the proxied network is not available on Windows in this version")
+            && said.contains("--network none"), "{result}");
+    assert!(!p.join("made.txt").exists(), "the command did not run");
     let session = lines(&out).last().unwrap()["session"].as_str().unwrap().to_string();
     let header: Value = serde_json::from_str(fs::read_to_string(&session).unwrap().lines().next().unwrap()).unwrap();
     assert_eq!((header["data"]["header"]["network"].clone(), header["data"]["header"]["allow"].clone()), (json!("proxy"), json!(["localhost"])));

@@ -1,7 +1,6 @@
 //! What a request asks of the server beyond its messages (design page §36): the sampling, the reasoning
 //! effort, when to compact. Each is set by a flag or a setting, recorded in the header, and replayed by `verify`; a
 //! header without it (an older nibux's) is today's behaviour. Each run has the test's own `~/.nibux` (`common`).
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
 use common::{header_of, model, says, session_of, verified, verified_with, with_header};
@@ -14,7 +13,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(dir.with_extension("user-nibux"));
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 fn nibux(project: &Path) -> Command {

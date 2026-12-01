@@ -2,8 +2,10 @@
 //! something runs nothing of it until the person accepts it; `exec` refuses by name unless `--trust-project` (this run
 //! only); `chat` asks; a changed `.nibux/` is asked again; `nibux.md` alone needs nothing. Each run has the test's own
 //! `~/.nibux` (`common`): the person's real `trusted.json` is never read or written.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
+#[path = "../../../testing/symlink.rs"]
+mod symlink;
+use symlink::symlink;
 
 use serde_json::{json, Value};
 use std::fs;
@@ -47,7 +49,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(dir.with_extension("user-nibux"));
     fs::create_dir_all(dir.join(".nibux")).unwrap();
     fs::write(dir.join(".nibux/hooks.json"), r#"{"hooks": {"UserPromptSubmit": [{"command": "echo ran > marker"}]}}"#).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 /// The test's own `~/.nibux` for the project `p`.
@@ -83,7 +85,7 @@ fn exec_refuses_an_untrusted_project_by_name_and_runs_nothing_of_it() {
     let p = project("refused");
     let out = nibux(&p, &["exec", "Do it.", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted"]);
     assert_eq!(out.status.code(), Some(64), "{}", said(&out));
-    let text = said(&out);
+    let text = common::slashed(&said(&out));
     assert!(text.contains(".nibux/hooks.json") && text.contains("--trust-project"), "the list and the way: {text}");
     assert!(text.contains("--trust-project to `nibux exec` or `nibux chat` for that run only"), "both take the flag: {text}");
     // exec asks nobody: no question shown, and a refusal of the session is not a usage error (found writing the docs)
@@ -151,7 +153,7 @@ fn chat_asks_and_a_no_refuses_the_session() {
     let p = project("chatno");
     let out = typing(&p, &["chat", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted"], "n\n");
     assert_eq!(out.status.code(), Some(64), "{}", said(&out));
-    let text = said(&out);
+    let text = common::slashed(&said(&out));
     assert!(text.contains("Trust this project's .nibux/? [y/N]") && text.contains(".nibux/hooks.json"), "{text}");
     assert!(text.contains("hooks.json: hooks run programs (in the sandbox)"), "what the kind can do: {text}");
     assert!(!p.join("marker").exists());
@@ -170,7 +172,7 @@ fn chat_asks_a_yes_is_kept_then_exec_needs_nothing_until_the_nibux_folder_change
     fs::write(p.join(".nibux/hooks.json"), r#"{"hooks": {"UserPromptSubmit": [{"command": "echo changed > marker2"}]}}"#).unwrap();
     let changed = nibux(&p, &["exec", "Do it.", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted"]);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
-    assert!(store(&p).contains(&p.display().to_string()), "the yes is kept in the test's own ~/.nibux: {:?}", store(&p));
+    assert!(store(&p).contains(&json!(p.display().to_string()).to_string()), "the yes is kept in the test's own ~/.nibux: {:?}", store(&p));
     assert!(p.join("marker").exists(), "trusted in chat, the hook ran");
     assert_eq!(kept.status.code(), Some(0), "the yes is kept for this content: {}", said(&kept));
     assert_eq!(changed.status.code(), Some(64), "{}", said(&changed));
@@ -190,10 +192,10 @@ fn a_link_that_leaves_the_project_refuses_the_session_even_with_the_flag() {
     let _ = fs::remove_dir_all(&outside);
     fs::create_dir_all(&outside).unwrap();
     fs::write(outside.join("rules.json"), r#"{"rules": []}"#).unwrap();
-    std::os::unix::fs::symlink(outside.join("rules.json"), p.join(".nibux/rules.json")).unwrap();
+    symlink(outside.join("rules.json"), p.join(".nibux/rules.json")).unwrap();
     let out = nibux(&p, &["exec", "Do it.", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted", "--trust-project"]);
     assert_eq!(out.status.code(), Some(64), "{}", said(&out));
-    let text = said(&out);
+    let text = common::slashed(&said(&out));
     assert!(text.contains(".nibux/rules.json") && text.contains("leave the project"), "{text}");
     assert!(!p.join("marker").exists(), "nothing of the project's .nibux/ ran");
 }

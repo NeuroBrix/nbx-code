@@ -73,9 +73,8 @@ impl HttpTransport {
     /// One GET under the API's prefix: the body of a 200, the server's refusal otherwise.
     fn get(&self, path: &str) -> Result<Vec<u8>, ApiError> {
         let mut connection = self.connect()?;
-        let socket = connection.socket().try_clone().map_err(|e| ApiError::Connect(e.to_string()))?;
-        let _ = socket.set_write_timeout(Some(self.timeouts.connect));
-        let _ = socket.set_read_timeout(Some(self.timeouts.connect));
+        let _ = connection.set_write_timeout(Some(self.timeouts.connect));
+        let _ = connection.set_read_timeout(Some(self.timeouts.connect));
         let mut head = format!("GET {}/{path} HTTP/1.1\r\nHost: {}\r\nAccept: application/json\r\nConnection: close\r\n",
                                self.prefix, self.address.authority());
         if let Some(key) = &self.api_key {
@@ -137,13 +136,13 @@ impl Transport for HttpTransport {
 
 impl HttpTransport {
     fn exchange(&self, connection: &mut Connection, request: &Request, on_delta: &mut dyn FnMut(&Delta)) -> Result<Completion, ApiError> {
-        let socket = connection.socket().try_clone().map_err(|e| ApiError::Connect(e.to_string()))?;
-        let _ = socket.set_write_timeout(Some(self.timeouts.first_byte));       // a server that stops reading
+        // the bounds are set on the connection's own handle: on Windows a second handle's would not bound its reads
+        let _ = connection.set_write_timeout(Some(self.timeouts.first_byte));   // a server that stops reading
         self.send(connection, &wire::body(request)).map_err(|e| waited(e, "while the request was sent"))?;
-        let _ = socket.set_read_timeout(Some(self.timeouts.first_byte));
+        let _ = connection.set_read_timeout(Some(self.timeouts.first_byte));
         let mut reader = BufReader::new(connection);
         let (status, chunked, length) = read_head(&mut reader).map_err(|e| waited(e, "before the first byte of the answer"))?;
-        let _ = socket.set_read_timeout(Some(self.timeouts.between_bytes));
+        let _ = reader.get_ref().set_read_timeout(Some(self.timeouts.between_bytes));
         if status != 200 {
             let mut body = Vec::new();
             let _ = match length {

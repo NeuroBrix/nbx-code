@@ -2,7 +2,6 @@
 //! <journal>` go on ON THE SAME journal, with the settings its header recorded; a model or an effort given on the
 //! command line is a switch recorded in each task's event, so `verify` still replays the whole journal. Each run has
 //! the test's own `~/.nibux` (`common`).
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
 use common::{header_of, model, model_with, says, session_of, verified, verified_with};
@@ -18,7 +17,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(dir.with_extension("user-nibux"));
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 fn said(out: &Output) -> String {

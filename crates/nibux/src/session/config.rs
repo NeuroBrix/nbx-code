@@ -116,7 +116,7 @@ pub(super) fn extensions(project: &Path, home: &Path, trusted: bool) -> Result<(
             mcp = mcp.then_plugin(&plugin.name, plugin.found_in == Scope::User, plugin_servers(project, plugin, file)?);
         }
         if let Some(file) = &plugin.hooks {
-            hook_files.push((file.clone(), Some(plugin.root.clone())));
+            hook_files.push((file.clone(), Some(crate::paths::plain(&plugin.root))));
         }
     }
     let hooks = hooks_from(project, &hook_files)?;
@@ -127,7 +127,7 @@ pub(super) fn extensions(project: &Path, home: &Path, trusted: bool) -> Result<(
 /// replaced by its folder.
 pub(super) fn plugin_servers(project: &Path, plugin: &Plugin, file: &Path) -> Result<Vec<McpEntry>, String> {
     let text = config_text(project, file)?.ok_or_else(|| format!("{}: no longer there", file.display()))?;
-    let root = plugin.root.display().to_string();
+    let root = crate::paths::plain(&plugin.root).display().to_string();      // as a program takes it
     let fill = |s: &mut String| *s = s.replace("${NIBUX_PLUGIN_ROOT}", &root);
     Ok(McpConfig::parse(&text, &file.display().to_string())?.into_iter().map(|mut entry| {
         if let McpSpec::Stdio { command, args, .. } = &mut entry.spec {

@@ -1,7 +1,6 @@
 //! `exec --output-format text|json|stream-json` (design page §36): `stream-json` the JSON lines (the default),
 //! `text` the screen of `chat`, `json` ONE object at the end; `--view text|json` an alias. Each run has the test's own
 //! `~/.nibux` (`common`).
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
 use common::{model, says};
@@ -16,7 +15,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(dir.with_extension("user-nibux"));
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 fn exec(p: &Path, url: &str, more: &[&str]) -> Output {

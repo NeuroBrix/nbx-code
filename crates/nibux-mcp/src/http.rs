@@ -57,8 +57,8 @@ fn waited(error: std::io::Error, method: &str, wait: Duration) -> McpError {
 impl Http {
     fn post(&mut self, message: &Value, method: &str, wait: Duration) -> Result<Answer, McpError> {
         let mut stream = self.connect(wait.min(CONNECT))?;
-        let _ = stream.socket().set_read_timeout(Some(wait));
-        let _ = stream.socket().set_write_timeout(Some(wait));    // a server that stops reading meets the same bound
+        let _ = stream.set_read_timeout(Some(wait));
+        let _ = stream.set_write_timeout(Some(wait));             // a server that stops reading meets the same bound
         let body = message.to_string();
         let mut head = format!("POST {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
                                 Accept: application/json, text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n",

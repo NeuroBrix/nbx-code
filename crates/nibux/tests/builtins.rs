@@ -2,7 +2,6 @@
 //! `/config`, `/status`, `/init`, `/memory`, `/resume`, `/tokens`, `/quit`. A built-in is never replaced by a
 //! project's command of its name (refused by name in the header). A switch of model or effort is recorded in each
 //! task's event and replayed by `verify`. Each run has the test's own `~/.nibux` (`common`).
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
 use common::{header_of, model, model_with, says, session_of, verified};
@@ -18,7 +17,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(dir.with_extension("user-nibux"));
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 fn said(out: &Output) -> String {
