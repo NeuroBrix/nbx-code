@@ -506,3 +506,33 @@ fn a_model_going_round_two_calls_is_stuck_at_the_sixth_result_and_the_header_rec
     assert_eq!(old.status.code(), Some(1), "{}", String::from_utf8_lossy(&old.stdout));
     assert!(lines(&old).last().unwrap()["first_difference"].as_str().unwrap().contains("Request"), "{}", String::from_utf8_lossy(&old.stdout));
 }
+
+/// Review finding C1: `verify` takes `repeat_cycle` only as a build writes it (absent: 1; or 1 to 3); any other value — 0
+/// (the rule off), larger, huge, not a number — is refused by name, before anything is replayed.
+#[test]
+fn verify_refuses_a_repeat_cycle_no_build_writes_by_name() {
+    let p = project("cyclebad");
+    let replace = json!({"path": "notes.txt", "old": "gamma", "new": "delta"});
+    let answers: Vec<Value> = (1..=7).map(|n| if n % 2 == 1 { call(&format!("c{n}"), "replace", replace.clone()) }
+                                              else { call(&format!("c{n}"), "read", json!({"path": "notes.txt"})) }).collect();
+    let url = server(answers);
+    let out = nibux(&p, &["exec", "Change gamma to delta.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--plan", "off"]);
+    let session = lines(&out).last().unwrap()["session"].as_str().unwrap().to_string();
+    let journal = fs::read_to_string(&session).unwrap();
+    let rest: Vec<&str> = journal.lines().skip(1).collect();
+    let with = |value: Value| {
+        let mut header: Value = serde_json::from_str(journal.lines().next().unwrap()).unwrap();
+        header["data"]["header"]["repeat_cycle"] = value;
+        fs::write(&session, format!("{header}\n{}\n", rest.join("\n"))).unwrap();
+        nibux(&p, &["verify", &session, "--approve", "free", "--plan", "off"])
+    };
+    for bad in [json!(0), json!(4), json!(u64::MAX), json!("3"), json!(-1)] {
+        let refused = with(bad.clone());
+        let said = String::from_utf8_lossy(&refused.stderr).to_string();
+        assert_eq!(refused.status.code(), Some(64), "{bad}: {said}{}", String::from_utf8_lossy(&refused.stdout));
+        assert!(said.contains("repeat_cycle") && said.contains(&bad.to_string()), "{bad}: refused by name: {said}");
+    }
+    for good in [json!(1), json!(2), json!(3)] {
+        assert_ne!(with(good.clone()).status.code(), Some(64), "{good} is a value a build writes");
+    }
+}

@@ -666,7 +666,7 @@ pub(crate) fn verify(options: &Options) -> Result<u8, String> {
     tools.catalogue = Some(catalogue.clone());                  // the skill tool is in the specs the session ran with
     let specs: Vec<ToolSpecView> = tools.specs().into_iter().chain(recorded_mcp(header)).collect();
     let started: Vec<String> = header["session_start"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-    let (specs, setup) = replayed_as(header, specs, with_started(setup(options, &catalogue, shown, recorded_repeat(header)), &started), &catalogue);
+    let (specs, setup) = replayed_as(header, specs, with_started(setup(options, &catalogue, shown, recorded_repeat(header)?), &started), &catalogue);
     let report = verify_journal(&journal, &specs, &setup, options.mode, options.calls, &model, limits(options))?;
     println!("{}", json!({"event": "verify", "events": report.events, "verified": report.first_difference.is_none(),
                           "first_difference": report.first_difference}));
@@ -674,11 +674,17 @@ pub(crate) fn verify(options: &Options) -> Result<u8, String> {
 }
 
 /// The repeat rule a recorded session ran with: a header without `repeat_by` compared arguments as written (before
-/// 2026-11-30); one without `repeat_cycle` caught only the same call in a row (before 2026-12-01).
-fn recorded_repeat(header: &Value) -> RepeatRule {
+/// 2026-11-30); one without `repeat_cycle` caught only the same call in a row (before 2026-12-01). A `repeat_cycle` no
+/// build writes (0 turns the rule off; larger than today's; not a number) is refused by name (review finding C1).
+fn recorded_repeat(header: &Value) -> Result<RepeatRule, String> {
     let by = if header["repeat_by"] == "value" { RepeatBy::Value } else { RepeatBy::AsWritten };
-    let longest_cycle = header["repeat_cycle"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(1);
-    RepeatRule { by, longest_cycle }
+    let most = RepeatRule::NEW.longest_cycle;
+    let longest_cycle = match &header["repeat_cycle"] {
+        Value::Null => 1,
+        value => value.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| (1..=most).contains(n)).ok_or_else(|| format!(
+            "header: repeat_cycle {value} is not a value nibux writes (absent, or 1 to {most}): the journal is not replayed"))?,
+    };
+    Ok(RepeatRule { by, longest_cycle })
 }
 
 /// What a recorded session replays with (design page §30): a subagent's child, its recorded prompt as the instructions
