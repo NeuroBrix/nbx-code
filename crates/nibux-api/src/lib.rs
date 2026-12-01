@@ -1,13 +1,15 @@
 //! One chat completion against an OpenAI-compatible server.
 //!
 //! CONTRACT (brick 2 of NBX Code; it EXECUTES one request, it knows no tool and no dialect).
-//! - Takes: a `Request` (model, messages, tools, bounds) — JSON values it does not interpret — a callback for the
+//! - Takes: a `Request` (model, messages, tools, bounds, the sampling and the thinking asked, written in the words of
+//!   the way the caller names: `reasoning_effort` or `chat_template_kwargs`) — JSON values it does not interpret — a callback for the
 //!   deltas, and a `Cancel` handle.
 //! - Gives: `Completion` — the whole text, the tool calls (each whole: name and its arguments as JSON text), why the
 //!   turn ended (`stop`, `tool_calls`, `length`), the usage when the server states it. A tool call is announced to
 //!   the callback ONCE, whole — whether the server sent it in one delta or in fragments.
 //! - A refusal of the server comes back as the server said it (`ApiError::Refused`: its status, message, param,
 //!   code); nothing is retried in silence.
+//! - `HttpTransport::owned_by(model)`: who the server's `/v1/models` says serves the model (its `owned_by`).
 //! - `Cancel`: another thread ends the read NOW (the connection is closed, so the server sees it); timeouts are data.
 //! - A stream that ends without its end marker and without a stop reason is not a completion: refused by name.
 //! - `Transport` is the seam: this crate's transport speaks HTTP/1.1 to `http://` or `https://` over one connection
@@ -15,10 +17,12 @@
 //!   name); any other address is refused by name.
 
 mod http;
+mod sampling;
 mod stream;
 mod wire;
 
 pub use http::HttpTransport;
+pub use sampling::{Effort, EffortParam, Sampling, Thinking};
 
 use serde_json::Value;
 use std::fmt;
@@ -35,7 +39,7 @@ pub struct Request {
     /// OpenAI tool declarations; empty = no `tools` field.
     pub tools: Vec<Value>,
     pub max_tokens: Option<u32>,
-    pub temperature: Option<f64>,
+    pub sampling: Sampling,
     /// `required`: the server forces the turn to be a tool call (its grammar engine); None = the model chooses.
     pub tool_choice: Option<String>,
     /// Ask the server for at most one call in the turn.

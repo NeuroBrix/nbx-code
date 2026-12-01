@@ -16,11 +16,16 @@
 //! - It stops by name: the model's answer (`Done`), a cut turn (`Cut`), the turn limit (`TurnLimit`), a refusal of
 //!   the server or a journal that cannot be continued (`Failed`), a cancel (`Cancelled`), the same call with the
 //!   same result three times in a row (`Stuck`).
+//! - Every request carries the setup's sampling; its event records it only when it is not the reproducible one, so a
+//!   journal written before lot L14 replays unchanged.
 //! - Calls of one turn run in the order the model wrote them. (Each tool states its effect as data; running the
 //!   independent ones together is for the set that has some — the minimal set has none.)
 //! - `verify` (in `replay`): the recorded answers fed back, the decisions compared with the journal's, nothing run; a
 //!   task a command made (`run_invoked`) is replayed with the rules and model its event records. Every result the
-//!   runner gave is fed back in its place: an allowed call's, and a call to a name no spec declares (§30).
+//!   runner gave is fed back in its place: an allowed call's, and a call to a name no spec declares (§30). A task's
+//!   event may record a switch of model or effort (`invoked`): the task replays with it.
+//! - `compact_now`: a compaction the person asked for, outside any task; its request event says `asked`, and
+//!   `verify` replays it in its place between the tasks.
 
 mod replay;
 mod turn;
@@ -128,4 +133,11 @@ pub fn run(task: &str, parts: &mut Parts, on_event: &mut dyn FnMut(&LoopEvent)) 
 /// with the task's event, so a replay runs it with the same rules and model. `parts` already carry them.
 pub fn run_invoked(task: &str, invoked: &serde_json::Value, parts: &mut Parts, on_event: &mut dyn FnMut(&LoopEvent)) -> Outcome {
     turn::run(task, invoked, parts, on_event)
+}
+
+/// Compact the conversation now, outside any task (`/compact`, lot L14): the compaction the context would ask for,
+/// its request event marked `asked` with `invoked` (a switch in force); `Done` when the summary is recorded, `Failed`
+/// by name when there is nothing to compact (nothing is written then).
+pub fn compact_now(invoked: &serde_json::Value, parts: &mut Parts, on_event: &mut dyn FnMut(&LoopEvent)) -> Outcome {
+    turn::compact_now(invoked, parts, on_event)
 }

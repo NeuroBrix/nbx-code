@@ -76,7 +76,9 @@ session: /tmp/demo/trust/.nibux/sessions/s1796078246-2439135.jsonl
 ```
 
 Exit code 4, as a failed task. A first word with a `/` inside it (`/usr/bin/python is slow`) is a path, not a
-command: that line is an ordinary task. `/quit` ends a chat.
+command: that line is an ordinary task. The built-in commands (`/help`, `/model`, `/compact`, `/quit`…: see
+[exec-and-chat.md](exec-and-chat.md#built-in-commands)) come first: a command or skill named like one is refused by
+name at the start and never runs in its place.
 
 ## Skills
 

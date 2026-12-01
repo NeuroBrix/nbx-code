@@ -85,6 +85,22 @@ Every connection is shown with its result and kept in the journal. Any other hos
 would allow it. (A project's `network.json` widens what may be reached, so it is asked about first: see
 [trust.md](trust.md).)
 
+## Two proxies
+
+Two different proxies can be at work in a session, and they do not meet:
+- **The commands' proxy** (`--network proxy`, above): one NBX Code runs for the session, the only way out of the
+  sandbox for the commands the model runs, the hooks and the stdio MCP servers, with your allow-list. Inside the
+  sandbox, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (and lower case) name it and `NO_PROXY` is emptied, whatever your
+  own variables say. It connects to the allowed hosts directly: it does not go through your own proxy. Your own
+  proxy variables never reach a command, at any level (they may carry credentials).
+- **The proxy of NBX Code's own connections** (your `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`, or the setting
+  `proxy`): the way NBX Code itself reaches the model's server and the HTTP MCP servers
+  ([exec-and-chat.md](exec-and-chat.md#behind-a-proxy)). No command goes through it. An HTTP MCP server's host still
+  obeys the network level and its allow-list when it is reached through it.
+
+So behind a company proxy, the model's server and HTTP MCP servers are reached through it; the commands reach only
+the hosts the session's own proxy can reach directly.
+
 ## On each system
 
 | system | how |

@@ -14,4 +14,9 @@ Every example in these pages was run for real, and its output is pasted as it ca
 9. [The journal and `nibux verify`](verify.md).
 10. [Third-party crates](third-party.md): the TLS brick's crates and their licences.
 
+**No telemetry.** NBX Code sends nothing on its own: its only connections are the requests to the model server and
+to the HTTP MCP servers you name. Everything else that touches the network (a command, a hook, a stdio MCP server) runs
+in the sandbox, closed unless you open it ([the sandbox](sandbox.md#the-network)). A later version will add an update
+check, shown and switchable off.
+
 The design of NBX Code, brick by brick, is in [design.md](design.md).

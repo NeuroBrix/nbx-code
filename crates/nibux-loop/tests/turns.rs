@@ -1,6 +1,6 @@
 //! The loop over a scripted model and scripted tools: what it asks, decides, runs and records.
 use nibux_api::{ApiError, Cancel, Completion, Delta, Finish, Request, ToolCall, Transport, Usage};
-use nibux_context::{PlanShown, RepeatRule, Setup};
+use nibux_context::{PlanShown, RepeatRule, Sampling, Setup};
 use nibux_journal::{Journal, Kind, Redactor};
 use nibux_loop::{run, verify, Asker, Calls, Limits, Outcome, Parts, ToolRunner, ToolSpecView};
 use nibux_permissions::{Effect, Mode, Rules};
@@ -93,7 +93,7 @@ fn go_with(s: &mut Session, mode: Mode, max_turns: u32, calls: Calls) -> Outcome
 /// A session's setup with room for anything and a plan kept.
 fn roomy() -> Setup {
     Setup { instructions: "You are a coding agent.".to_string(), memory: None, tools: vec![], budget_tokens: 100_000, reply_tokens: 0, keeps_plan: true,
-            plan_shown: PlanShown::InSystem, repeat: RepeatRule::NEW }
+            plan_shown: PlanShown::InSystem, repeat: RepeatRule::NEW, sampling: Sampling::REPRODUCIBLE, compact_at: None }
 }
 
 fn go_in(s: &mut Session, mode: Mode, max_turns: u32, calls: Calls, setup: Setup) -> Outcome {
@@ -225,7 +225,7 @@ fn verify_feeds_the_recorded_answers_back_and_finds_the_same_decisions_and_runs_
     go(&mut s, Mode::Default, 8);
     let path = s.journal.path().to_path_buf();
     let setup = Setup { instructions: "You are a coding agent.".to_string(), memory: None, tools: vec![], budget_tokens: 100_000, reply_tokens: 0, keeps_plan: true,
-            plan_shown: PlanShown::InSystem, repeat: RepeatRule::NEW };
+            plan_shown: PlanShown::InSystem, repeat: RepeatRule::NEW, sampling: Sampling::REPRODUCIBLE, compact_at: None };
     let specs = Tools::default().specs();
     let report = verify(&path, &specs, &setup, Mode::Default, Calls::Auto, "m", Limits { max_tokens: 256, max_turns: 8 }).unwrap();
     assert_eq!((report.events, report.first_difference.clone()), (10, None), "{report:?}");
@@ -285,7 +285,7 @@ fn a_session_that_ended_on_a_refusal_verifies_as_what_it_was() {
     let mut s = session("verify-refusal", vec![refusal], vec![]);
     go(&mut s, Mode::Free, 8);
     let setup = Setup { instructions: "You are a coding agent.".to_string(), memory: None, tools: vec![], budget_tokens: 100_000, reply_tokens: 0, keeps_plan: true,
-            plan_shown: PlanShown::InSystem, repeat: RepeatRule::NEW };
+            plan_shown: PlanShown::InSystem, repeat: RepeatRule::NEW, sampling: Sampling::REPRODUCIBLE, compact_at: None };
     let report = verify(s.journal.path(), &Tools::default().specs(), &setup, Mode::Free, Calls::Auto, "m", Limits { max_tokens: 256, max_turns: 8 }).unwrap();
     assert_eq!(report.first_difference, None, "{report:?}");
 }
@@ -505,4 +505,23 @@ fn a_cut_turn_in_auto_mode_or_with_a_call_says_nothing_of_forcing() {
     let mut call = session("cutcall", vec![calls(&[("c1", "shell", "{\"command\":\"ls")], Finish::Length)], vec![]);
     let Outcome::Cut(why) = go_in(&mut call, Mode::Free, 8, Calls::Required, roomy()) else { panic!("a cut") };
     assert!(!why.contains("force"), "a call came, cut: the server did force it: {why}");
+}
+
+/// Lot L14: the session's sampling goes with every request and, when it is not the reproducible one, its request
+/// event records it, so a replay under another sampling departs from the record.
+#[test]
+fn a_sampling_other_than_the_reproducible_one_is_sent_recorded_and_replayed() {
+    let mut s = session("sampling", vec![says("Done.")], vec![]);
+    let setup = Setup { sampling: Sampling { temperature: 0.7, top_p: Some(0.9), thinking: None }, ..roomy() };
+    go_in(&mut s, Mode::Free, 8, Calls::Auto, setup.clone());
+    assert_eq!(s.script.requests.borrow()[0].sampling, setup.sampling);
+    let request = Journal::read(s.journal.path()).unwrap().into_iter().find(|e| e.kind == Kind::Request).unwrap();
+    assert_eq!(request.data["sampling"], json!({"temperature": 0.7, "top_p": 0.9}));
+    let specs = Tools::default().specs();
+    assert_eq!(verify(s.journal.path(), &specs, &setup, Mode::Free, Calls::Auto, "m", LIMITS).unwrap().first_difference, None);
+    assert!(verify(s.journal.path(), &specs, &roomy(), Mode::Free, Calls::Auto, "m", LIMITS).unwrap().first_difference.is_some());
+    let mut plain = session("reproducible", vec![says("Done.")], vec![]);
+    go(&mut plain, Mode::Free, 8);
+    let request = Journal::read(plain.journal.path()).unwrap().into_iter().find(|e| e.kind == Kind::Request).unwrap();
+    assert!(request.data.get("sampling").is_none(), "a reproducible request is recorded as before L14: {}", request.data);
 }

@@ -1,5 +1,5 @@
 //! The trust anchors and the client's TLS settings: made once, on the first `https://` connection.
-use crate::TlsError;
+use crate::{Address, Proxies, Proxy, TlsError};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
@@ -43,17 +43,30 @@ pub struct Settings {
     pub ca_files: Vec<PathBuf>,
 }
 
-/// The client's TLS, shared by every connection of a session; cloned handles share one made config.
+/// The client's TLS, shared by every connection of a session; cloned handles share one made config. It carries the
+/// session's proxies too (`with_proxies`): every connection of the model's client and the MCP client is given it.
 #[derive(Debug, Clone, Default)]
 pub struct Tls {
     settings: Settings,
     made: Arc<OnceLock<Result<Arc<ClientConfig>, TlsError>>>,
+    proxies: Proxies,
 }
 
 impl Tls {
     /// The anchors are read on the first `https://` connection, never before: an `http://` session needs none.
     pub fn new(settings: Settings) -> Tls {
-        Tls { settings, made: Arc::default() }
+        Tls { settings, made: Arc::default(), proxies: Proxies::default() }
+    }
+
+    /// The proxies nibux's own connections go through (none unless given).
+    pub fn with_proxies(mut self, proxies: Proxies) -> Tls {
+        self.proxies = proxies;
+        self
+    }
+
+    /// The proxy `address` is reached through, if any (`Proxies::for_address`).
+    pub fn proxy_for(&self, address: &Address) -> Option<&Proxy> {
+        self.proxies.for_address(address)
     }
 
     pub fn settings(&self) -> &Settings {

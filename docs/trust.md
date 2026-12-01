@@ -1,7 +1,7 @@
 # Trusting a project on first use
 
 A project you clone can bring its own `.nibux/`: plugins, hooks, MCP servers, skills, commands, subagents, rules,
-and permission or network files that allow more than your defaults. Everything there runs inside the sandbox, but
+settings, and permission or network files that allow more than your defaults. Everything there runs inside the sandbox, but
 running inside the sandbox is not the same as your consent. So none of it is used until you have accepted it.
 
 ## What happens
@@ -10,7 +10,8 @@ The first time, and whenever that content changes:
 
 - `nibux chat` shows the list of what would be used (each kind with one line of what it can do: commands may
   pre-approve tools for their task, hooks and MCP servers run programs in the sandbox, `rules.json` and
-  `network.json` widen what is allowed; a control character in a name is shown escaped, as `\x1b` or `\n`) and asks `Trust this project's .nibux/? [y/N]`. Yes is kept in
+  `network.json` widen what is allowed, `settings.json` and `settings.local.json` may change the server, the model,
+  the proxy, and widen the approval mode; a control character in a name is shown escaped, as `\x1b` or `\n`) and asks `Trust this project's .nibux/? [y/N]`. Yes is kept in
   `~/.nibux/trusted.json` for that exact content. Any other answer: the session does not start.
 - `nibux exec` asks nobody. It refuses by name and says how to proceed:
 
@@ -29,8 +30,9 @@ The first time, and whenever that content changes:
 
 ## What counts
 
-Every file under `.nibux/`, except three that are yours or nibux's own: `nibux.local.md`, `sessions/` (the
-journals) and `.gitignore`, at the top of `.nibux/`. Any other file counts, whatever its name.
+Every file under `.nibux/`, except four that are yours or nibux's own: `nibux.local.md`, `sessions/` (the
+journals), `history` (the chat's lines) and `.gitignore`, at the top of `.nibux/`. Any other file counts, whatever its name, `settings.local.json`
+included: git ignores it, but a repository can still force-add it and an archive carries it.
 
 The decision is tied to the project's path and to a fingerprint (SHA-256) of that content. Change one byte, add or
 remove a file, and you are asked again, with what changed.

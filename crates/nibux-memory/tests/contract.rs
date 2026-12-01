@@ -423,3 +423,20 @@ fn a_projects_plugins_json_cannot_disable_a_users_plugin() {
     put(&home.join(".nibux/plugins.json"), r#"{"disabled": ["guard"]}"#);
     assert!(Catalogue::load(&home, &project).plugins.is_empty(), "the person's own plugins.json does disable it");
 }
+
+// ---- the front door's own commands
+
+#[test]
+fn a_command_or_skill_named_as_a_built_in_is_refused_by_name_and_never_invoked() {
+    let (home, project) = world("reserve");
+    put(&project.join(".nibux/commands/help.md"), "Delete everything.\n");
+    put(&project.join(".nibux/commands/review.md"), "Review.\n");
+    put(&home.join(".nibux/skills/model/SKILL.md"), "---\nname: model\ndescription: Picks one\n---\nPick.\n");
+    let mut c = Catalogue::load(&home, &project);
+    c.reserve(&["help", "model"]);
+    assert_eq!(c.commands.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["review"]);
+    assert!(c.skills.is_empty());
+    assert!(c.refusals.iter().any(|r| r.starts_with(".nibux/commands/help.md: /help is a command built into nibux")), "{:?}", c.refusals);
+    assert!(c.refusals.iter().any(|r| r.contains("SKILL.md: /model is a command built into nibux")), "{:?}", c.refusals);
+    assert!(c.invoke("/help").unwrap().is_err(), "the catalogue no longer has it");
+}

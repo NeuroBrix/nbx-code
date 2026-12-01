@@ -1,5 +1,6 @@
-//! One connection: TCP within the wait, then for `https://` the TLS handshake, finished before it is given.
-use crate::{refused, Address, Scheme, Tls, TlsError};
+//! One connection: TCP within the wait (to the server, or to its proxy and a tunnel through it), then for `https://`
+//! the TLS handshake, finished before it is given.
+use crate::{refused, tunnel, Address, Scheme, Tls, TlsError};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConnection, StreamOwned};
 use std::io::{Read, Write};
@@ -60,10 +61,19 @@ impl Write for Connection {
     }
 }
 
-/// Reach `address` within `wait` (the TCP connection, then the handshake, each bounded by it). The socket's read
-/// and write timeouts are left at `wait`: the caller sets its own.
+/// Reach `address` within `wait` (the TCP connection, then the handshake, each bounded by it): directly, or through
+/// the proxy `tls` names for it (a CONNECT tunnel, then TLS inside it for `https://`). The socket's read and write
+/// timeouts are left at `wait`: the caller sets its own.
 pub fn connect(address: &Address, wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
-    connect_at(address, resolve(address)?, wait, tls)
+    match tls.proxy_for(address) {
+        Some(proxy) => {
+            let at = resolve(&proxy.address())?;
+            let mut socket = tcp(&proxy.address(), at, wait)?;
+            tunnel::open(&mut socket, proxy, address)?;
+            over(socket, address, tls)
+        }
+        None => connect_at(address, resolve(address)?, wait, tls),
+    }
 }
 
 /// The address `address`'s host resolves to (the first one): what a caller judges before `connect_at`.
@@ -73,13 +83,23 @@ pub fn resolve(address: &Address) -> Result<SocketAddr, TlsError> {
         .ok_or_else(|| TlsError::Connect(format!("{} resolves to no address", address.host)))
 }
 
-/// `connect` to the address already resolved, `at`: the one judged is the one reached. The certificate is still
-/// checked against `address`'s host.
+/// `connect` to the address already resolved, `at`, DIRECTLY (never through a proxy): the one judged is the one
+/// reached. The certificate is still checked against `address`'s host.
 pub fn connect_at(address: &Address, at: SocketAddr, wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
+    over(tcp(address, at, wait)?, address, tls)
+}
+
+/// The TCP connection to `at` (`address` names it in a refusal), its timeouts at `wait`.
+fn tcp(address: &Address, at: SocketAddr, wait: Duration) -> Result<TcpStream, TlsError> {
     let socket = TcpStream::connect_timeout(&at, wait).map_err(|e| TlsError::Connect(format!("{}: {e}", address.authority())))?;
     let _ = socket.set_nodelay(true);
     let _ = socket.set_read_timeout(Some(wait));
     let _ = socket.set_write_timeout(Some(wait));
+    Ok(socket)
+}
+
+/// `address`'s connection over `socket`: as it is for `http://`, after the handshake for `https://`.
+fn over(socket: TcpStream, address: &Address, tls: &Tls) -> Result<Connection, TlsError> {
     let handle = socket.try_clone().map_err(|e| TlsError::Connect(format!("{}: {e}", address.authority())))?;
     let inner = match address.scheme {
         Scheme::Http => Inner::Plain(socket),

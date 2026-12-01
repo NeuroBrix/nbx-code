@@ -17,8 +17,9 @@ pub(crate) fn body(request: &Request) -> Vec<u8> {
     if let Some(n) = request.max_tokens {
         body["max_tokens"] = json!(n);
     }
-    if let Some(t) = request.temperature {
-        body["temperature"] = json!(t);
+    body["temperature"] = json!(request.sampling.temperature);
+    for (key, value) in request.sampling.extra_fields() {
+        body[key] = value;
     }
     body.to_string().into_bytes()
 }

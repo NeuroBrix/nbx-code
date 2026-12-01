@@ -116,3 +116,16 @@ fn a_name_subject_is_matched_whole_by_the_pattern_and_star_names_every_one() {
     let all = rules(r#"{"rules": [{"tool": "agent", "pattern": "*", "verdict": "allow"}]}"#, "p");
     assert_eq!(decide_call(agent("kit:critic"), &all, Mode::Default).verdict, Verdict::Allow);
 }
+
+/// Lot L14: under `edits` the rules decide first, as under `default`: a deny rule still refuses a file write, an allow
+/// rule still runs its command.
+#[test]
+fn under_the_edits_mode_the_rules_still_decide_first() {
+    let r = rules(r#"{"rules": [{"tool": "replace", "pattern": "*.lock", "verdict": "deny"},
+                               {"tool": "shell", "pattern": "python3 -m unittest*", "verdict": "allow"}]}"#, "rules");
+    let write = |path| Call { tool: "replace", subject: Subject::Path(path), effect: Effect::Writes };
+    assert_eq!(decide_call(write("Cargo.lock"), &r, Mode::Edits).verdict, Verdict::Deny);
+    assert_eq!(decide_call(write("src/a.rs"), &r, Mode::Edits).verdict, Verdict::Allow);
+    assert_eq!(decide_call(shell("python3 -m unittest"), &r, Mode::Edits).verdict, Verdict::Allow);
+    assert_eq!(decide_call(shell("make"), &r, Mode::Edits).verdict, Verdict::Ask);
+}

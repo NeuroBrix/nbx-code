@@ -8,6 +8,10 @@
 //!   caller's read and write timeouts, and a cancel that closes it from another thread). An `https://` connection
 //!   has finished its handshake when it is given: a refused certificate is never a later read error.
 //!   `resolve(address)` then `connect_at(address, at, …)`: the address a caller judged is the one reached.
+//! - Proxies: `Tls::with_proxies(Proxies)` (the person's `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`, or one proxy for
+//!   both schemes); `connect` then reaches a proxied address through a CONNECT tunnel (TLS inside it for `https://`),
+//!   this machine never proxied; `connect_at` is always direct. A proxy's credentials go to it as
+//!   `Proxy-Authorization` and are never shown (`Proxy::authority` is `host:port`).
 //! - TLS: rustls with the `ring` provider, TLS 1.2 at least, the host's name always checked against the certificate.
 //!   There is no way to turn the verification off: no option, no variable, no setting.
 //! - Refuses by name: an address that is not `http://` or `https://`; a host that resolves to nothing or cannot be
@@ -17,11 +21,14 @@
 
 mod address;
 mod connect;
+mod proxy;
 mod refused;
 mod trust;
+mod tunnel;
 
 pub use address::{Address, Scheme};
 pub use connect::{connect, connect_at, resolve, Connection};
+pub use proxy::{entries as no_proxy_entries, Proxies, Proxy};
 pub use trust::{Roots, Settings, Tls};
 
 use std::fmt;

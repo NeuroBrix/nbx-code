@@ -187,3 +187,58 @@ pub fn non_loopback_ip() -> Option<std::net::IpAddr> {
     let ip = probe.local_addr().ok()?.ip();
     (!ip.is_loopback() && !ip.is_unspecified() && TcpListener::bind((ip, 0)).is_ok()).then_some(ip)
 }
+
+/// What a test proxy was asked: each request's head, in order.
+pub type Asked = Arc<Mutex<Vec<String>>>;
+
+/// A tiny HTTP CONNECT proxy on 127.0.0.1: each request's head is kept; a `CONNECT host:port` is tunnelled to
+/// host:port when the host is an address, else to 127.0.0.1:port (it stands for the proxy's own name resolution), or
+/// answered `refuse` (`"403 Forbidden"`) when given. Gives its port and what it was asked.
+pub fn connect_proxy(refuse: Option<&'static str>) -> (u16, Asked) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked: Asked = Arc::default();
+    let kept = asked.clone();
+    thread::spawn(move || {
+        for client in listener.incoming().flatten() {
+            let kept = kept.clone();
+            thread::spawn(move || tunnel(client, &kept, refuse));
+        }
+    });
+    (port, asked)
+}
+
+fn tunnel(mut client: TcpStream, asked: &Mutex<Vec<String>>, refuse: Option<&str>) {
+    let head = proxy_head(&mut client);
+    asked.lock().unwrap().push(head.clone());
+    if let Some(status) = refuse {
+        let _ = write!(client, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
+        return;
+    }
+    let target = head.split_whitespace().nth(1).unwrap_or("");
+    let (host, port) = target.rsplit_once(':').unwrap_or((target, "0"));
+    let ip = host.trim_matches(['[', ']']).parse().unwrap_or(std::net::IpAddr::from([127, 0, 0, 1]));
+    let Ok(upstream) = TcpStream::connect((ip, port.parse().unwrap_or(0))) else {
+        let _ = write!(client, "HTTP/1.1 502 Bad Gateway\r\n\r\n");
+        return;
+    };
+    let _ = write!(client, "HTTP/1.1 200 Connection established\r\n\r\n");
+    let (mut up_read, mut client_write) = (upstream.try_clone().unwrap(), client.try_clone().unwrap());
+    thread::spawn(move || {
+        let _ = std::io::copy(&mut up_read, &mut client_write);
+        let _ = client_write.shutdown(std::net::Shutdown::Write);
+    });
+    let mut up_write = upstream;
+    let _ = std::io::copy(&mut client, &mut up_write);
+    let _ = up_write.shutdown(std::net::Shutdown::Write);
+}
+
+/// A request's head read byte by byte (nothing after it is taken from the stream).
+fn proxy_head(stream: &mut TcpStream) -> String {
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+        head.push(byte[0]);
+    }
+    String::from_utf8_lossy(&head).into_owned()
+}

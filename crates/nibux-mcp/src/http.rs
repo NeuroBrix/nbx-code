@@ -89,21 +89,33 @@ impl Http {
 
 impl Http {
     /// One connection: its host resolved, judged by the session's network (a host not on this machine recorded,
-    /// refused by name when the network does not open it), then reached at the address judged.
+    /// refused by name when the network does not open it), then reached at the address judged. A host the person's
+    /// proxy reaches is judged by its name (the proxy resolves it) and reached through the proxy.
     fn connect(&mut self, wait: Duration) -> Result<Connection, McpError> {
         let unreached = |e: TlsError, origin: String| match e {
             TlsError::Connect(why) => McpError::Start(format!("{origin} could not be reached: {why}")),
             other => McpError::Start(other.to_string()),
         };
+        if self.tls.proxy_for(&self.address).is_some() {
+            self.judged(None)?;
+            return nibux_tls::connect(&self.address, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()));
+        }
         let at = nibux_tls::resolve(&self.address).map_err(|e| unreached(e, self.address.origin()))?;
-        if let Some(allowed) = self.gate.judge(&self.address.host, at.ip()) {
+        self.judged(Some(at.ip()))?;
+        nibux_tls::connect_at(&self.address, at, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()))
+    }
+
+    /// The network's verdict on this server's host (`at`: where it resolved, None through the proxy), recorded when
+    /// it is not this machine; a refusal, by name.
+    fn judged(&mut self, at: Option<std::net::IpAddr>) -> Result<(), McpError> {
+        if let Some(allowed) = self.gate.judge(&self.address.host, at) {
             let contact = Contact { server: self.server.clone(), host: self.address.host.clone(), port: self.address.port, allowed };
             self.contacts.push(contact.clone());
             if !allowed {
-                return Err(McpError::Network(contact, self.gate.refusal(&self.address.host, self.address.port, at.ip())));
+                return Err(McpError::Network(contact, self.gate.refusal(&self.address.host, self.address.port, at)));
             }
         }
-        nibux_tls::connect_at(&self.address, at, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()))
+        Ok(())
     }
 }
 

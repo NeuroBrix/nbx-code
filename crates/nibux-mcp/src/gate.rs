@@ -35,9 +35,10 @@ impl Contact {
 
 impl Gate {
     /// None for this machine's own address (a loopback one: always reached, not recorded); otherwise whether the
-    /// network lets `host` be reached.
-    pub(crate) fn judge(&self, host: &str, at: IpAddr) -> Option<bool> {
-        if at.is_loopback() {
+    /// network lets `host` be reached. `at` is None for a host reached through the person's proxy: it resolves the
+    /// name, so the name alone is judged (this machine is never proxied).
+    pub(crate) fn judge(&self, host: &str, at: Option<IpAddr>) -> Option<bool> {
+        if at.is_some_and(|ip| ip.is_loopback()) {
             return None;
         }
         Some(match self {
@@ -47,8 +48,9 @@ impl Gate {
         })
     }
 
-    /// Why `host:port` (at `at`) is refused, and the way to reach it.
-    pub(crate) fn refusal(&self, host: &str, port: u16, at: IpAddr) -> String {
+    /// Why `host:port` (at `at`, or through the proxy) is refused, and the way to reach it.
+    pub(crate) fn refusal(&self, host: &str, port: u16, at: Option<IpAddr>) -> String {
+        let at = at.map_or("through the proxy".to_string(), |ip| ip.to_string());
         let place = format!("{host}:{port} ({at}) is not on this machine");
         match self {
             Gate::Proxy(_) => format!("{place}, and {host:?} is not in the network's allow-list; to reach it, add it to \
@@ -63,8 +65,8 @@ impl Gate {
 mod tests {
     use super::*;
 
-    fn ip(text: &str) -> IpAddr {
-        text.parse().unwrap()
+    fn ip(text: &str) -> Option<IpAddr> {
+        Some(text.parse().unwrap())
     }
 
     #[test]
@@ -91,5 +93,14 @@ mod tests {
                 && closed.contains("network.json"), "{closed}");
         let listed = Gate::Proxy(AllowList::none()).refusal("mcp.example.com", 443, ip("192.0.2.7"));
         assert!(listed.contains("not in the network's allow-list") && listed.contains("~/.nibux/network.json"), "{listed}");
+        assert!(Gate::Isolated.refusal("mcp.example.com", 443, None).contains("mcp.example.com:443 (through the proxy)"));
+    }
+
+    #[test]
+    fn a_host_reached_through_the_proxy_is_judged_by_its_name() {
+        let allow = AllowList::parse(r#"{"allow": ["mcp.example.com"]}"#, "test").unwrap();
+        assert_eq!(Gate::Isolated.judge("mcp.example.com", None), Some(false));
+        assert_eq!(Gate::Proxy(allow.clone()).judge("mcp.example.com", None), Some(true));
+        assert_eq!(Gate::Proxy(allow).judge("evilmcp.example.com", None), Some(false));
     }
 }

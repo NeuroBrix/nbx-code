@@ -58,6 +58,65 @@ impl HttpTransport {
     }
 }
 
+impl HttpTransport {
+    /// Who the server says serves `model`: the `owned_by` of its entry in `/v1/models` (`vllm`, `llamacpp`,
+    /// `neurobrix`…), else of the list's first entry; `None` when the list names nobody. The wait is the connect's: a
+    /// list is not generated.
+    pub fn owned_by(&self, model: &str) -> Result<Option<String>, ApiError> {
+        let body = self.get("models")?;
+        let list: serde_json::Value = serde_json::from_slice(&body).map_err(|e| ApiError::Protocol(format!("/models is not JSON: {e}")))?;
+        let entries = list["data"].as_array().cloned().unwrap_or_default();
+        let entry = entries.iter().find(|e| e["id"] == model).or(entries.first());
+        Ok(entry.and_then(|e| e["owned_by"].as_str()).map(str::to_string))
+    }
+
+    /// One GET under the API's prefix: the body of a 200, the server's refusal otherwise.
+    fn get(&self, path: &str) -> Result<Vec<u8>, ApiError> {
+        let mut connection = self.connect()?;
+        let socket = connection.socket().try_clone().map_err(|e| ApiError::Connect(e.to_string()))?;
+        let _ = socket.set_write_timeout(Some(self.timeouts.connect));
+        let _ = socket.set_read_timeout(Some(self.timeouts.connect));
+        let mut head = format!("GET {}/{path} HTTP/1.1\r\nHost: {}\r\nAccept: application/json\r\nConnection: close\r\n",
+                               self.prefix, self.address.authority());
+        if let Some(key) = &self.api_key {
+            head.push_str(&format!("Authorization: Bearer {key}\r\n"));
+        }
+        head.push_str("\r\n");
+        connection.write_all(head.as_bytes()).and_then(|()| connection.flush()).map_err(|e| waited(e, "while the request was sent"))?;
+        let mut reader = BufReader::new(&mut connection);
+        let (status, chunked, length) = read_head(&mut reader).map_err(|e| waited(e, "before the first byte of the answer"))?;
+        let body = read_body(&mut reader, chunked, length).map_err(|e| waited(e, "while the answer was read"))?;
+        if status != 200 {
+            return Err(wire::refusal(status, &body));
+        }
+        Ok(body)
+    }
+}
+
+/// A whole body: chunked, of a declared length, or to the end of the connection.
+fn read_body(reader: &mut impl BufRead, chunked: bool, length: Option<usize>) -> std::io::Result<Vec<u8>> {
+    let mut body = Vec::new();
+    if !chunked {
+        match length {
+            Some(n) => reader.take(n as u64).read_to_end(&mut body)?,
+            None => reader.read_to_end(&mut body)?,
+        };
+        return Ok(body);
+    }
+    loop {
+        let mut size_line = String::new();
+        reader.read_line(&mut size_line)?;
+        let size = usize::from_str_radix(size_line.trim().split(';').next().unwrap_or(""), 16)
+            .map_err(|_| std::io::Error::new(ErrorKind::InvalidData, format!("not a chunk size: {size_line:?}")))?;
+        if size == 0 {
+            return Ok(body);
+        }
+        let mut chunk = vec![0u8; size + 2];
+        reader.read_exact(&mut chunk)?;
+        body.extend_from_slice(&chunk[..size]);
+    }
+}
+
 impl Transport for HttpTransport {
     fn complete(&self, request: &Request, on_delta: &mut dyn FnMut(&Delta), cancel: &Cancel) -> Result<Completion, ApiError> {
         if cancel.is_cancelled() {

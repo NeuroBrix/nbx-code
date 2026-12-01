@@ -1,7 +1,7 @@
 //! Verify a recorded session: its answers are fed back to the loop, the loop's decisions are compared with the
 //! journal's, and NOTHING is executed (the tools' results and the human's answers come from the record).
 use crate::{Asker, Calls, Limits, Outcome, Parts, ToolRunner, ToolSpecView};
-use nibux_api::{ApiError, Cancel, Completion, Delta, Finish, Request, ToolCall, Transport, Usage};
+use nibux_api::{ApiError, Cancel, Completion, Delta, Effort, EffortParam, Finish, Request, Thinking, ToolCall, Transport, Usage};
 use nibux_context::Setup;
 use nibux_journal::{Event, Journal, Kind, Redactor};
 use nibux_permissions::{Mode, Rules};
@@ -9,6 +9,10 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Each replay's own scratch journal: two replays of one process (threads of a test run) never share one.
+static REPLAYS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
@@ -22,12 +26,11 @@ pub struct Report {
 pub fn verify(journal: &Path, specs: &[ToolSpecView], setup: &Setup, mode: Mode, calls: Calls, model: &str, limits: Limits)
               -> Result<Report, String> {
     let recorded = Journal::read(journal).map_err(|e| e.to_string())?;
-    let tasks: Vec<(String, Value)> = recorded.iter().filter(|e| e.kind == Kind::User)
-        .filter_map(|e| e.data["text"].as_str().map(|t| (t.to_string(), e.data["invoked"].clone()))).collect();
-    if tasks.is_empty() {
+    let steps: Vec<Step> = recorded.iter().filter_map(step_of).collect();
+    if !steps.iter().any(|s| matches!(s, Step::Task(..))) {
         return Err("the journal holds no task".to_string());
     }
-    let scratch = std::env::temp_dir().join(format!("nibux-verify-{}-{}", std::process::id(), recorded.len()));
+    let scratch = std::env::temp_dir().join(format!("nibux-verify-{}-{}", std::process::id(), REPLAYS.fetch_add(1, Ordering::SeqCst)));
     let _ = std::fs::remove_dir_all(&scratch);
     let mut replayed = Journal::create(&scratch, "verify", recorded[0].data["header"].clone(), Redactor::none()).map_err(|e| e.to_string())?;
     let answers = Recorded { answers: RefCell::new(recorded.iter().filter_map(answer_of).collect()) };
@@ -35,15 +38,43 @@ pub fn verify(journal: &Path, specs: &[ToolSpecView], setup: &Setup, mode: Mode,
     let mut asker = RecordedAnswers(recorded.iter().filter(|e| e.kind == Kind::Permission).filter_map(|e| e.data["answer"].as_bool()).collect());
     let rules = Rules::from_json(&recorded[0].data["header"]["rules"])?;
     let mut outcome = Outcome::Cancelled;
-    for (task, invoked) in &tasks {
+    for step in &steps {
+        let invoked = step.invoked();
         let (rules, model) = invoked_parts(invoked, &rules, model)?;
-        let mut parts = Parts { journal: &mut replayed, transport: &answers, tools: &mut tools, asker: &mut asker, setup: setup.clone(),
+        let mut setup = setup.clone();
+        setup.sampling.thinking = invoked_thinking(invoked, setup.sampling.thinking);
+        let mut parts = Parts { journal: &mut replayed, transport: &answers, tools: &mut tools, asker: &mut asker, setup,
                                 mode, rules, model, limits, calls, cancel: Cancel::new() };
-        outcome = crate::run_invoked(task, invoked, &mut parts, &mut |_| {});
+        outcome = match step {
+            Step::Task(task, invoked) => crate::run_invoked(task, invoked, &mut parts, &mut |_| {}),
+            Step::Compact(invoked) => crate::compact_now(invoked, &mut parts, &mut |_| {}),
+        };
     }
     let again = Journal::read(replayed.path()).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(&scratch);
     Ok(Report { events: recorded.len(), first_difference: first_difference(&recorded, &again, &outcome) })
+}
+
+/// What the replay runs, in the journal's order: each task of the human, and each compaction the person asked for.
+enum Step {
+    Task(String, Value),
+    Compact(Value),
+}
+
+impl Step {
+    fn invoked(&self) -> &Value {
+        match self {
+            Step::Task(_, invoked) | Step::Compact(invoked) => invoked,
+        }
+    }
+}
+
+fn step_of(event: &Event) -> Option<Step> {
+    match event.kind {
+        Kind::User => event.data["text"].as_str().map(|t| Step::Task(t.to_string(), event.data["invoked"].clone())),
+        Kind::Request if event.data["asked"] == "/compact" => Some(Step::Compact(event.data["invoked"].clone())),
+        _ => None,
+    }
 }
 
 /// The rules and model of one task: the session's, with what a command added for it (its task's event records it).
@@ -53,6 +84,15 @@ fn invoked_parts(invoked: &Value, rules: &Rules, model: &str) -> Result<(Rules, 
     }
     let added = Rules::from_json(&invoked["rules"])?;
     Ok((rules.clone().then(added), invoked["model"].as_str().unwrap_or(model).to_string()))
+}
+
+/// The thinking of one task: the session's, unless its event records a switch (`effort`, and `effort_param` unless
+/// it is `server`: nothing asked).
+fn invoked_thinking(invoked: &Value, session: Option<Thinking>) -> Option<Thinking> {
+    let Some(effort) = invoked.get("effort").and_then(Value::as_str) else { return session };
+    let effort = Effort::from_name(effort).ok().flatten()?;
+    let param = EffortParam::from_name(invoked["effort_param"].as_str()?).ok()?;
+    Some(Thinking { effort, param })
 }
 
 /// The first event (after the session's start) that differs between the record and the replay.

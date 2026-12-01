@@ -1,7 +1,7 @@
 //! One task as turns; one turn as a request, an answer, and its calls.
 use crate::{Calls, LoopEvent, Outcome, Parts, ToolSpecView};
 use nibux_api::{ApiError, Completion, Delta, Finish, Request, ToolCall};
-use nibux_context::{events, next_request, plan_tool, read_plan, rendered_plan, standing_repeat, Next, PlanShown, Repeat, RequestParts};
+use nibux_context::{compaction_now, events, next_request, plan_tool, read_plan, rendered_plan, standing_repeat, Next, PlanShown, Repeat, RequestParts};
 use nibux_journal::{Journal, JournalError, Kind};
 use nibux_permissions::{decide_call, Call, Subject, SubjectKind, Verdict};
 use serde_json::{json, Value};
@@ -56,6 +56,15 @@ fn declarations(specs: &[ToolSpecView], calls: Calls, keeps_plan: bool) -> Vec<V
     tools
 }
 
+/// A request's event with what it asks of the server beyond today's (`Sampling::recorded`): a replay under another
+/// sampling departs from the record; a reproducible request is recorded as before lot L14.
+fn with_sampling(mut event: Value, request: &Request) -> Value {
+    if let Some(sampling) = request.sampling.recorded() {
+        event["sampling"] = sampling;
+    }
+    event
+}
+
 /// The names of the tools a request declares: what the journal keeps of them (the model saw them).
 fn declared(tools: &[Value]) -> Vec<&str> {
     tools.iter().filter_map(|t| t["function"]["name"].as_str()).collect()
@@ -68,18 +77,18 @@ fn turn(parts: &mut Parts, specs: &[ToolSpecView], writing: &mut Option<(std::ti
     let asked = loop {
         match next_request(&Journal::read(parts.journal.path())?, &parts.setup) {
             Ok(Next::Ask(asked)) => break asked,
-            Ok(Next::Compact { request, covers, summary_tokens }) => if let Some(ended) = compaction(parts, request, covers, summary_tokens, on_event)? {
+            Ok(Next::Compact { request, covers, summary_tokens }) => if let Some(ended) = compaction(parts, request, covers, summary_tokens, None, on_event)? {
                 return Ok(Some(ended));
             },
             Err(e) => return Ok(Some(failed(parts, e.to_string()))),
         }
     };
     let request = Request { model: parts.model.clone(), messages: asked.messages, tools: asked.tools,
-                            max_tokens: Some(parts.limits.max_tokens), temperature: Some(0.0),
+                            max_tokens: Some(parts.limits.max_tokens), sampling: parts.setup.sampling,
                             tool_choice: (parts.calls == Calls::Required).then(|| "required".to_string()),
                             one_call_a_turn: parts.calls == Calls::Required };
-    parts.journal.append(Kind::Request, json!({"model": request.model, "messages": request.messages, "tools": declared(&request.tools),
-                                               "max_tokens": request.max_tokens}))?;
+    parts.journal.append(Kind::Request, with_sampling(json!({"model": request.model, "messages": request.messages,
+                                                             "tools": declared(&request.tools), "max_tokens": request.max_tokens}), &request))?;
     let mut show = |d: &Delta| {
         let now = std::time::Instant::now();
         *writing = Some(writing.map_or((now, now), |(first, _)| (first, now)));
@@ -122,15 +131,42 @@ fn empty_answers_of_this_task(parts: &Parts) -> Result<usize, JournalError> {
     Ok(all[since..].iter().filter(|e| e.kind == Kind::Response && events::is_empty_answer(&e.data)).count())
 }
 
+/// The compaction the person asks for now (`/compact`), outside any task: its request event says `asked` and records
+/// `invoked` (a switch of model or effort, as a task's event does), so a replay runs it in its place. Nothing to
+/// compact is refused by name, nothing written.
+pub(crate) fn compact_now(invoked: &Value, parts: &mut Parts, on_event: &mut dyn FnMut(&LoopEvent)) -> Outcome {
+    parts.setup.reply_tokens = u64::from(parts.limits.max_tokens);
+    let next = match Journal::read(parts.journal.path()) {
+        Ok(all) => compaction_now(&all, &parts.setup),
+        Err(e) => return Outcome::Failed(e.to_string()),
+    };
+    let (request, covers, summary_tokens) = match next {
+        Ok(Next::Compact { request, covers, summary_tokens }) => (request, covers, summary_tokens),
+        Ok(Next::Ask(_)) => return Outcome::Failed("the context gave no compaction".to_string()),
+        Err(e) => return Outcome::Failed(e.to_string()),
+    };
+    let asked = json!({"asked": "/compact", "invoked": invoked});
+    match compaction(parts, request, covers, summary_tokens, Some(asked), on_event) {
+        Ok(None) => Outcome::Done("compacted".to_string()),
+        Ok(Some(ended)) => ended,
+        Err(e) => failed(parts, e.to_string()),
+    }
+}
+
 /// A compaction: the model is asked for the summary of its work, and the summary is recorded as ONE event the
 /// context builds every later request from. It is not a turn of the task; `Some` ends the task.
-fn compaction(parts: &mut Parts, asked: RequestParts, covers: u64, summary_tokens: u64,
+/// `by`: the keys a compaction the person asked for adds to its request event.
+fn compaction(parts: &mut Parts, asked: RequestParts, covers: u64, summary_tokens: u64, by: Option<Value>,
               on_event: &mut dyn FnMut(&LoopEvent)) -> Result<Option<Outcome>, JournalError> {
     let bound = u32::try_from(summary_tokens).unwrap_or(u32::MAX);
     let request = Request { model: parts.model.clone(), messages: asked.messages, tools: asked.tools,
-                            max_tokens: Some(bound), temperature: Some(0.0), tool_choice: None, one_call_a_turn: false };
-    parts.journal.append(Kind::Request, json!({"purpose": "compaction", "model": request.model, "messages": request.messages,
-                                               "tools": declared(&request.tools), "max_tokens": request.max_tokens}))?;
+                            max_tokens: Some(bound), sampling: parts.setup.sampling, tool_choice: None, one_call_a_turn: false };
+    let mut event = json!({"purpose": "compaction", "model": request.model, "messages": request.messages,
+                           "tools": declared(&request.tools), "max_tokens": request.max_tokens});
+    if let (Some(Value::Object(by)), Some(event)) = (by, event.as_object_mut()) {
+        event.extend(by.into_iter().filter(|(_, v)| !v.is_null()));
+    }
+    parts.journal.append(Kind::Request, with_sampling(event, &request))?;
     let summary = match parts.transport.complete(&request, &mut |_| {}, &parts.cancel) {
         Ok(summary) => summary,
         Err(ApiError::Cancelled) => {

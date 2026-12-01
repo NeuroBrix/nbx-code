@@ -20,7 +20,7 @@ are never in the same crate.
 | 5 | `nibux-tools` | the tool set: what each tool is and how it runs | `spec() -> name + JSON schema`; `run(args, sandbox) -> result`; two sets: minimal (persistent shell + editor) and full (read, write, edit by diff, grep, glob, shell, web, git); every effect goes through brick 3 | tools | 1 (minimal), 2 (full) |
 | 6 | `nibux-context` | DECIDES what the next request contains | `next_request(journal, budget) -> messages + tools`; the plan the model keeps (as tools: goal, plan); the project memory file read at start (`NEUROBRIX.md`); compaction when the budget overflows (a journal event, never a silent cut); pure: reads the journal, returns data | loop and plan | 1 (plan, memory), 2 (compaction) |
 | 7 | `nibux-loop` | one turn: completion, tool calls, reinjection, until the model stops | `run(task, parts) -> outcome`; asks 6 for the request, 2 for the completion, 4 for each call, 5 to run it, writes each step to 1; independent calls run in parallel; it holds no format and no policy | loop | 1 |
-| 8 | `nibux` (binary) | the command: arguments in, events out | `nibux exec "<task>"` headless, one JSON object per line on stdout, exit code = outcome; `nibux resume / fork / replay <session>` | interface (headless) | 1 |
+| 8 | `nibux` (binary) | the command: arguments in, events out | `nibux exec "<task>"` headless, one JSON object per line on stdout, exit code = outcome; `nibux resume / fork / replay <session>`; every option also a setting, in layers (§36) | interface (headless) | 1 |
 | 9 | `nibux-tui` | the terminal interface | renders the loop's events; decides nothing | interface (TUI) | 3 |
 | 10 | `nibux-codemode` | a program written by the model against generated bindings of the tools | `bindings(specs) -> source`; `run(program, sandbox) -> result` | code mode | 3 |
 | 11 | `nibux-mcp`, `nibux-skills`, `nibux-acp` | extensions: MCP client; skills (folders of instructions); ACP for an IDE | each adds tools or a front door through one plugin interface of brick 5 / brick 8 | extensions | 4 |
@@ -371,6 +371,66 @@ journal, and the whole record must come out the same.
 Not in this lot: a full-screen interface (panes, scrollback, keys), editing a line with history, interrupting a
 turn from the keyboard, the full tool set and the fine permission rules (next).
 
+**Continued on the same journal (lot L14).** `--continue` (the project's most recent session: the
+`.nibux/sessions/*.jsonl` written last, a subagent's left out) and `--resume <journal>`, for `chat` and `exec`
+(`exec --continue "task"`: one more task). `resume.rs` reads the journal (`Journal::read`: a torn or corrupt one is
+refused by name, nothing appended) and makes the options from its header: every key the header fixes (`base_url`,
+`level`, `approve`, `calls`, `plan`, `context_tokens`, `tools`, `network`, `read`, the sampling, `compact_at`, the
+effort) is applied through `args::set`, the same checks as a flag; one of them given as a flag is REFUSED by name,
+never dropped in silence; `origins` says `the header of <journal>`. `session/begin.rs`: every session starts the
+same (trust asked again — the content may have changed —, transport, the roots' files, the sandboxed tools); a new
+one writes its header, a continued one opens its journal (`Journal::open`, appended) and takes the header's rules,
+its SessionStart words (the hooks are not run again) and `Fixed::recorded`; its children are numbered after the ones
+already in the sessions folder. A `--model` or `--effort` given then is a switch (`session/switch.rs`): the header is
+never rewritten; while the model or the thinking in force differs from the header's, each task's `user` event
+records it in `invoked` (`{"rules": [], "model", "effort", "effort_param"}`, or added to a command's), a child's
+header carries it, and `verify` (`nibux-loop` `replay`) runs each task with its own model and thinking. An event
+without the switch is a task as before: old journals replay unchanged. Tests (seen red first):
+through the binary, `exec --continue` appends to the same journal with the header's mode and the conversation goes
+on, and verifies; `--resume --model --effort` sends and records the switch, verifies; `--level` with `--continue`
+refused by name; `chat --resume` appends and verifies; no session, a torn journal (nothing appended) refused by name;
+a changed `.nibux/` refused again without `--trust-project`. Unit: the flags (the task after `--continue`), a
+child's number from its journal's name, the switch recorded only when there is one.
+
+**Built-in commands (lot L14).** One table
+(`builtins/mod.rs`: name, usage, what it does, whether `exec` takes it, one function each), dispatched by the front
+door BEFORE the catalogue: `/help`, `/config`, `/status`, `/memory`, `/tokens` (`builtins/show.rs`: they read the
+options, the header, the journal through `usage.rs`); `/model`, `/effort`, `/clear`, `/compact`, `/init`, `/resume`,
+`/quit` (`builtins/change.rs`). A built-in answers at once (`Act::Say`) or asks the front door for what needs its
+screen and its Ctrl-C (`Act::Compact`, `Act::Init`, `Act::Resume`, `Act::Quit`); `chat/mod.rs` keeps the session,
+its options, the board (`chat/board.rs`) and what a Ctrl-C acts on (the journal and the servers, followed after
+`/clear` and `/resume`). The names are RESERVED: `Catalogue::reserve` (brick 16) refuses a command or skill of one
+of them, by name, in `refusals` (the header records it), so a project's `help.md` never runs for `/help` — in the
+session and in `verify` alike (the skills are in the system message).
+- `/model`, `/effort`: the switch of §14 above (`Session.current` against the header's `recorded`); `/effort` takes
+  the session's way to send it, else resolves it as at a start (`effort.rs`).
+- `/clear`: a new journal (`Session::clear`) whose header is the old one's with the model and effort in force and
+  `follows: <old session>`; the nested instruction files are given again; the old path is said.
+- `/compact`: `nibux-context` `compaction_now` (the compaction request a due one would be, saying it was asked;
+  `NothingToCompact` by name when nothing was answered since the start or the last compaction) and `nibux-loop`
+  `compact_now`: one more request outside any task, marked `"asked": "/compact"` with the switch in force
+  (`invoked`), then the compaction event. `replay` runs the journal as STEPS — each task and each asked compaction,
+  in order. A journal without one replays as before.
+- `/init`: one task of nibux's own (`Session::run_reading`) whose rules deny every tool that writes or runs a process
+  (the `agent` tool and MCP tools included) — rules, not a mode, so they hold under `--approve free` and are recorded
+  in the task's `invoked` (`name: "/init"`) for the replay. nibux writes the answer (`create_new`, a whole-file code
+  fence taken off); an existing `nibux.md` is refused by name before the task and again at the write. `verify`
+  reads the instruction files as they are now (§25): the session of `/init` verifies with the draft moved aside.
+- `/resume`: `resume::sessions` (newest first, a subagent's and a journal without a task left out, one that cannot
+  be read listed with why); `/resume <n|journal>` opens that session in this one's place with its header's
+  settings (this chat's flags are not a switch there); trust is asked again.
+- In `exec`, an informative built-in's text is the outcome's answer (no model asked); `/compact` and `/init` run as
+  a task; `/model`, `/effort`, `/clear`, `/resume`, `/quit` are refused by name before any session (64).
+Tests (seen red first): through the binary, `/help` lists the built-ins then the project's command
+and skill and asks no model; a project `help.md` refused by name in the header and the built-in answering; `/model`
+and `/effort` sent, recorded per task, nothing recorded once back, the session verifies; `/clear` names the old
+journal, both verify; `/compact` refused before any answer, recorded as asked, the next request from the summary,
+verifies; `/config` with a flag, a user setting and a default; `/status`, `/tokens`, `/memory`; `/init` reads only
+under `--approve free`, writes the draft, verifies, never overwrites; `/resume` newest first and continuing the older;
+in `exec` the chat-only ones refused (64, no session) and `/tokens --output-format json` answering. Unit: the line's
+first word, the exec refusals, `compaction_now` and its refusal (`nibux-context`), `reserve` (`nibux-memory`), the
+switch record, the unfenced draft.
+
 ## 15. Slice 2, third lot — fine permission rules (brick 4 grows; data, never a branch in the loop)
 
 Why: a mode is one answer for every call of a kind. A person wants "run the tests without asking me, ask for any
@@ -498,6 +558,12 @@ generated, and whether the call was shaped by the server's grammar (calls requir
 `── turn 3 · 4.2 s · 6.1 tok/s · grammar ✓ ──`. While a task runs, `nibux chat` keeps one status line at the bottom
 (model · elapsed · last tok/s · sandbox level · `grammar ✓` under calls required), redrawn every second and cleared
 before anything else is printed; it is never written when the output is not a terminal.
+
+**The prompt** (lot L14, §36). On a terminal the chat's prompt is a line editor of ours: ← →, Home/End (Ctrl-A/E),
+Backspace/Delete, Ctrl-U (to the start), Ctrl-K (to the end), Ctrl-W (the word before), ↑ ↓ through the project's
+history (`.nibux/history`), Enter, Ctrl-D (an empty line: the end). It draws the prompt and the line on one row
+(`\r`, the prompt, what fits of the line around the cursor, `ESC[K`, the cursor put back), so the typed line is then
+redrawn as the request's band as before. A pipe reads plain lines.
 
 **Theme.** Colours are ROLES (accent, agent, tool, dim, code, keyword, string, comment, number, added, removed, bands,
 warning, error) in one file, `theme.rs`, with a dark table (the default) and a light one (`--theme light`). `NO_COLOR`
@@ -999,7 +1065,8 @@ confined (§20, §26, §28), but confined is not consented: none of it is used u
 **Brick 18, `nibux-trust`** (it READS the project's `.nibux/` and the person's decisions, and writes a decision the
 person took; it decides nothing else; std, serde_json).
 - `Inventory::of(project)`: every file under `<project>/.nibux/` except nibux's own and the person's own — exactly
-  `sessions/`, `.gitignore` and `nibux.local.md` at its top (`PERSONS_OWN`, the one definition), nothing else: a loader
+  `sessions/`, `.gitignore` and `nibux.local.md` at its top (and since L14 the chat's `history`, §36) (`PERSONS_OWN`,
+  the one definition), nothing else: a loader
   takes any other name, so `plugins/kit.local.x/` or `commands/x.local.md` counts (review finding B13-1) — as (kind, path),
   the kind being its first part (`plugins`, `hooks.json`, `skills`, …). A new or unknown file counts as well: the
   inventory is not a list of kinds we thought of.
@@ -1296,7 +1363,7 @@ verifier); the tarball from 1 016 928 to 1 841 147 bytes, the wheel from 1 053 3
 
 **Limits, said:** no client certificate; revocation is not checked on Linux (no CRL or OCSP: what the system verifier
 does on macOS and Windows it does); the model's and the MCP servers' connections are nibux's own and do not go
-through the proxy of §22; a server that closes without TLS's `close_notify` ends a body read to the end of the
+through the proxy of §22 (since L14 they go through the person's own proxy when one is named: §36); a server that closes without TLS's `close_notify` ends a body read to the end of the
 connection as an error (a cut stream is never taken for a whole one); HTTP/2 is not spoken.
 
 ## 35. nibux's own MCP connections obey the session's network (review finding M9-1, lot L12)
@@ -1331,3 +1398,261 @@ carrying the `[network]` line; not listed, refused; a loopback server reached un
 recorded; the gate's own table (the levels, a lookalike, `169.254.169.254`). Through the binary: `--network none`
 refused on screen and in the header; `--network proxy` with the host in the test's `network.json`: one line on
 screen (JSON and text), the header's `mcp.remote`; not listed: refused.
+
+## 36. Settings and the session's options (lot L14)
+
+Every option of the command line can also be set once, in the industry's hierarchy. Lowest first, the last layer
+that gives a key wins:
+
+1. `~/.nibux/settings.json` — the person's;
+2. `<project>/.nibux/settings.json` — the project's, trust-gated as all of `.nibux/` (§29);
+3. `<project>/.nibux/settings.local.json` — the person's in this project (`.nibux/.gitignore` ignores `*.local.*`);
+4. `NIBUX_<KEY>` variables (`NIBUX_MODEL`, `NIBUX_MAX_TOKENS`; a list's items separated as `PATH`'s are; an empty
+   variable is not set; any other `NIBUX_` name is nibux's own, given to its children, and passed over);
+5. the command line.
+
+A file is one JSON object; its keys are the flags' names with `_` for `-` (`base_url`, `model`, `level`, `approve`,
+`calls`, `plan`, `tools`, `view`, `theme`, `network`, `read`, `max_tokens`, `max_turns`, `context_tokens`,
+`api_key_file`, `wait_first`, `wait_between`, `tls_roots`, `ca_file`, `proxy`, and the new keys below: `temperature`,
+`top_p`, `effort`, `effort_param`, `compact_at`, `output_format`), each value of the flag's own vocabulary: a
+string (`"approve": "free"`, `"plan": "off"`), a number (`"max_tokens": 2048`), or a list of strings for a repeatable
+flag (`"read": ["~/notes"]`, `"ca_file": [...]`). A list given by a higher layer replaces the lower one's; repeated
+flags add up. `--trust-project` is no setting: a file cannot trust its own project.
+
+**One module, one path.** `crates/nibux/src/settings.rs` only READS the layers into `Given` values (key, values,
+origin); `args.rs` applies every layer, the command line included, through the same `set`, so a value is checked
+the same way wherever it came from. An unknown key, a value of the wrong type, a value outside the flag's
+vocabulary, or a file that is not an object is refused by name with its file (or its variable), and the session does
+not start (exit 64).
+
+**Where each value came from.** `Options.origins` keeps, per key given, `user <file>`, `project <file>`, `local
+<file>`, `env NIBUX_<KEY>` or `flag --<key>`; a key at its default has none. The header records it as `settings`;
+`/config` shows each value with it (§14).
+
+**Trust.** The project's `settings.json` can point the session at another server and model and widen its approval
+mode, so it is in the trust list with that line (`settings.json: may change the server, the model, the proxy, and widen the
+approval mode`). `settings.local.json` counts too, with the same line: `.gitignore` keeps it out of git, but a
+repository can force-add it and an archive carries it, so it is not "never shared" (unlike `nibux.local.md`, plain
+text the model reads). The cost: editing it asks the trust again once. The project's files are read as the
+inventory follows them (`read_inside`: a link leaving the project refused by name). `verify` reads the same layers
+(it runs nothing).
+
+**Tests** (seen red first: the binary ignored every file and variable). Through the binary, with
+the test's own `~/.nibux`: the five layers in order (the local file beats the project's and the person's, a variable
+every file, a flag the variable) and the header's `settings`; a project `settings.json` asked about first with its
+line; an unknown key, a wrong type, a value outside the vocabulary, `trust_project`, another shape — each refused by
+name with the file, no session started. Unit: a file's keys and origins, the refusals, the variables (an unknown
+`NIBUX_` name and an empty one passed over), the flags as keys. In `nibux-trust`: both files counted, each with its
+line.
+
+### Sampling
+
+`--temperature T` (0 to 2) and `--top-p P` (above 0, at most 1), settings `temperature` and `top_p`. The default
+stays temperature 0 and no `top_p` sent: a run is reproducible unless asked otherwise. `nibux_api::Sampling` is
+data in the session's `Setup` (it reaches every request, a compaction's and a subagent's too), written by the wire
+(`temperature` always, `top_p` only when set). A request's journal event gains `"sampling"` only when it is not the
+reproducible one (`Sampling::recorded`), so a journal written before L14 is byte-for-byte what a replay rebuilds.
+The header records `temperature` (and `top_p` when set); `verify` takes them from it (`recorded.rs`, `Fixed`: what
+a header fixes for a session — plan placement, repeat rule, sampling — read in one place), an absent key meaning
+temperature 0, `top_p` unset.
+
+**Tests** (seen red first: `--temperature` was "no option", and the API had no `Sampling`). Through
+the binary: 0.7 / 0.9 sent, recorded, verified; the same journal with its header stripped of them no longer
+verifies (the replay takes them from the header); a default run's header stripped of them verifies (today's
+behaviour); the settings keys; out-of-range values refused by name. In `nibux-api`: sent as asked, `top_p` only when
+set. In `nibux-loop`: recorded in the request event only when not reproducible, a replay under another sampling
+departs. A latent race found on the way: two replays of one process with as many events shared one scratch journal;
+each replay now has its own.
+
+### Reasoning effort, per server
+
+`--effort off|low|medium|high|server` (default `server`: nothing is sent, the server decides) and the setting
+`effort`; `--effort-param reasoning_effort|chat_template_kwargs|none` and the setting `effort_param`. The mapping, in
+`nibux-api` (`sampling.rs`: the wire's words, data the caller fixes):
+
+| way | what is sent |
+|---|---|
+| `reasoning_effort` | `"reasoning_effort": "low" / "medium" / "high"`; off is sent `"none"` (the OpenAI word for no reasoning: `off` is no server's) |
+| `chat_template_kwargs` | `"chat_template_kwargs": {"enable_thinking": <effort != off>}` |
+| `none` | nothing; said on screen: `effort high is not sent: effort_param none (…); the server decides how long the model thinks` |
+
+**Which way.** The setting always wins. Without it, the front door (`crates/nibux/src/effort.rs`, once at the
+session's start, and only when an effort is asked) reads the server's `/v1/models` (`HttpTransport::owned_by`: the
+entry with the model's id, else the first) and chooses from its `owned_by`: `vllm`, `sglang`, `llamacpp` →
+`chat_template_kwargs`; `neurobrix` → `none` (serve 0.7.1 refuses `reasoning_effort` by name and does not take
+`chat_template_kwargs`; when a later engine accepts `chat_template_kwargs.enable_thinking`, the mapping changes
+then); anyone else, or a list that names nobody or cannot be read → `reasoning_effort`. A server that
+refuses the field is said by name, as any refusal (brick 2).
+
+**Recorded and replayed.** The thinking is part of `Sampling`, so it reaches every request; the request's event
+records the field sent (`"sampling": {"reasoning_effort": "high"}`). The header records `effort` (`server` when
+nothing is asked), `effort_param` and `effort_param_from` (`setting`, `owned_by <server>`, or why the default was
+taken); `verify` takes the effort and its way from the header (`Fixed`), never asking the server again; a header
+without them said nothing of the thinking. `/effort` in chat: §14.
+
+**Tests** (seen red first). Through the binary, against a scripted server whose `/v1/models` names
+`vllm`, `openai`, `neurobrix`: `chat_template_kwargs`, `reasoning_effort`, nothing (said on screen); the header's three
+keys; each verifies, and stripped of the effort no longer does (when something was sent). The setting wins over the
+list (`effort: off`, `effort_param: reasoning_effort` against `vllm` sends `"none"`); `server` sends nothing; an old
+header verifies; `--effort max` refused. In `nibux-api`: each way's words, recorded as sent; the models list read
+(the model's entry, else the first; a 404 is an error). Unit: the `owned_by` table.
+
+### When to compact
+
+`--compact-at P` and the setting `compact_at`: compact when the conversation reaches P% (1 to 100) of
+`--context-tokens`. The default is the rule of §13, unchanged: compact when the next request and one answer would
+overflow the budget. In `nibux-context` (`compact.rs`) the bound compared is `budget × P / 100` instead of the budget;
+the summary's room is still the whole budget's (the summary must fit the window, not the share). One guard: a
+compacted start that, with one answer, is already above the share is NOT compacted again (it would not get under
+it, and each turn would compact): the overflow rule then holds until the budget itself is reached. With no
+`compact_at` the share is the budget and the guard can never apply, so a session without it runs exactly as before.
+
+The header records `compact_at` (the percentage, or `"overflow"`); `verify` takes it from the header (`Fixed`), an
+absent key meaning on overflow. `/compact` in chat: §14.
+
+**Tests** (seen red first). In `nibux-context`: within the share, an ask; over it, a compaction
+whose summary room is the window's; a compacted start above the share asks rather than compacting in vain, until the
+window overflows. Through the binary: `--compact-at 10` of 2000 compacts after the first call, is recorded and
+verifies; stripped of `compact_at` the replay departs; the default records `"overflow"` and, stripped, verifies; 0,
+101 and `half` refused by name.
+
+### Headless formats
+
+`exec --output-format text|json|stream-json` (setting `output_format`):
+- `stream-json`, the default: the JSON lines as they were (one object per step, the last the end);
+- `text`: the screen of `chat` (§19), as `--view text` was;
+- `json`: nothing until the end, then ONE object: `outcome`, `answer` (or `why`), `session`, `level`, `usage`
+  (`prompt_tokens`, `completion_tokens`: what the server counted, summed over the session's answers and summaries;
+  `requests`: how many it counted) and `exit_code`. What an MCP server's start said goes to standard error, so
+  standard output is the one object.
+
+`--view json|text` (and the setting `view`) stays an alias of `stream-json|text`. `exec` and its formats moved out of
+`session.rs` into `headless.rs` (`Shown`: one format, its start, its events, its end), so the session module only
+assembles a session.
+
+**Tests** (seen red first: `--output-format` was "no option"). Through the binary: `json` is one
+line with the outcome, the answer, the session, the usage of two answers (100 / 20 / 2) and exit code 0; a server
+that cannot be reached gives `failed`, its why, exit code 4 in the object and the process; the default,
+`stream-json` and `--view json` are JSON lines ending with `end`; `text` and `--view text` the screen; the setting
+`output_format`; `yaml` refused with the formats named.
+
+### An "edits" approval mode
+
+`--approve edits` (setting `approve: "edits"`), as acceptEdits / auto_edit elsewhere: a call that only reads is
+allowed, a call that WRITES (the file tools `create`, `replace`, `insert`, and the minimal set's `edit`: the tools
+whose effect is `Writes`) is allowed, a call that RUNS A PROCESS (`shell`, every MCP tool, the `agent` tool: effect
+`RunsProcess`) asks. It is one more `Mode` in `nibux-permissions` — a row of `decide`'s table, data — never a branch in
+the loop; the fine rules (§15) decide first, as under `default` (a deny rule still refuses a write; an allow rule
+still runs its command). The sandbox level is unchanged: `edits` writes only where the level lets a write land. In
+`exec`, an asked call is refused and the model told `--approve free would allow it`. A project's `settings.json`
+that sets it widens the approval, so it is asked about first (§29 and above).
+
+**Tests** (seen red first). In `nibux-permissions`: the mode's three rows and its name, the
+refusal listing `all, default, edits, free`; under `edits` a deny rule refuses a write and an allow rule runs its
+command. Through the binary: a `replace` runs without a human and a `shell` is refused, the decisions say `mode
+edits`, the header records it, the session verifies under `edits` and not under `default`.
+
+### A proxy for nibux's own connections
+
+The model's API and the HTTP MCP servers are nibux's OWN connections (§34): until now always direct. Behind a
+company proxy they reached nothing. Now they go through the person's proxy, as curl's do.
+
+**Which proxy.** `HTTPS_PROXY` for `https://` addresses, `HTTP_PROXY` for `http://` ones, `NO_PROXY` for the hosts
+reached directly; the lower-case name first, as curl and wget read them; an empty variable is not set. The setting
+`proxy` (so `--proxy`, `NIBUX_PROXY`, the files of the layers) wins over both variables: one proxy for both schemes,
+or `none` for no proxy at all; `NO_PROXY` still applies under it. A proxy is `http://[user[:password]@]host[:port]`
+(port 80 by default, `host:port` alone taken as `http://`, `%XX` decoded in the credentials); an `https://` proxy
+(TLS to the proxy itself) and any other scheme are refused by name, the credentials cut from the message. A variable
+that is not a proxy stops the session at its start; a setting that is not one is refused as any setting (exit 64).
+
+**`NO_PROXY`.** Entries separated by commas: `*` (every host); a domain, written `corp.example`, `.corp.example` or
+`*.corp.example`, all meaning that domain and every name under it (the dot is the boundary: `badcorp.example` is
+not under it); an address, matched exactly. Not read: ranges (`10.0.0.0/8`) and ports. **This machine is never
+proxied** (`localhost`, `*.localhost`, a loopback address, judged by the name without resolving it), and no entry
+or setting changes that: a proxy's loopback is the proxy's machine, never what a local address meant, and the common
+case (a model served on this machine) keeps working behind a proxy without a `NO_PROXY`.
+
+**One place.** In brick 16 (`nibux-tls`): `Proxies` (`proxy.rs`, the choice of a proxy per address) rides in the
+session's `Tls` (`Tls::with_proxies`), which both clients already carry, so `connect(address, …)` is the one place a
+connection is made directly or through a proxy and neither client names a proxy. Through a proxy: TCP to the proxy
+(within the connection's wait), `CONNECT host:port` (`tunnel.rs`), its answer read byte by byte to the blank line
+(nothing of the server's taken), then for `https://` the handshake INSIDE the tunnel, the certificate checked against
+the server's host as always. **CONNECT for `http://` too**, not an absolute-form request: one path for both schemes,
+and the clients write their request as they do directly (no request line or header to rewrite). The cost, said in
+the docs: a proxy that allows CONNECT only to port 443 (Squid's default) refuses a plain `http://` server on another
+port; `NO_PROXY` is the way then. `connect_at(address, at, …)` stays direct: what a caller judged at an address is
+reached at that address.
+
+**Credentials.** Sent to the proxy only, as `Proxy-Authorization: Basic <base64(user:password)>` (our own base64,
+checked against RFC 4648's vectors); a `Proxy`'s `Debug` and `authority()` say `host:port` and whether credentials
+are set, nothing more; the header records `"proxy": {"https": "host:port", "http": "host:port" | null, "from":
+"HTTPS_PROXY, HTTP_PROXY, NO_PROXY" | "setting proxy"}`, or null when none is in force; `/config` shows
+`http://host:port`. Refusals name the proxy's `host:port`: `refused CONNECT host:443: HTTP 403 Forbidden`, `asks for
+credentials (407)` or `refused the credentials of its address (407)`, `did not answer CONNECT in time`.
+
+**MCP and the network (§35).** A server reached through the proxy is judged by its NAME (`Gate::judge(host, None)`:
+the proxy resolves it, and nibux may not be able to): `--network none` refuses it by name (`host:port (through the
+proxy) is not on this machine…`) before anything reaches the proxy; `--network proxy` reaches it only when its name
+is on the allow-list. Recorded and shown as any remote server.
+
+**The trust line.** A project's `settings.json` could now route nibux's traffic through a proxy of its choosing, so
+its line says so: `may change the server, the model, the proxy, and widen the approval mode`.
+
+**Two proxies, unrelated.** §22's proxy is the commands' only way out of the sandbox, run by nibux, with the
+allow-list; inside the sandbox the proxy variables name it and `NO_PROXY` is emptied. It connects upstream directly:
+it does not chain through the person's proxy (behind a company proxy, commands reach only what is directly
+reachable; said in `docs/sandbox.md`). The person's proxy carries nibux's own connections only, and its variables
+(`HTTP(S)_PROXY`, `ALL_PROXY`, `NO_PROXY`, any case) never reach a command at any level: they may carry credentials
+(found in L14: under `--network none` they were passed on unchanged).
+
+**Tests** (seen red first: `connect` ignored the proxies, `--proxy` was "no option"). In brick 16,
+a tiny CONNECT proxy in the tests (`support::connect_proxy`, recording each head; a name it tunnels to 127.0.0.1, an
+address to itself): `https://api.nibux.test` (a name that resolves nowhere) through it with TLS inside and the
+credentials as `Proxy-Authorization`; plain `http://` through the same tunnel; this machine and a `NO_PROXY` address
+reached directly, the same address not listed proxied; a 403 and a 407 said by name without the password. Unit: the
+proxy's address, the variables' order, the matching table (a lookalike, `*`, addresses, a scheme without a proxy),
+base64, the proxy's statuses. nibux-api: a completion through the proxy over TLS, the API key never in the proxy's
+view, the proxy's credentials never in the server's. nibux-mcp: a proxied server listed and called under the
+allow-list and recorded; refused under a closed network with nothing reaching the proxy. The binary: `HTTPS_PROXY`
+with credentials, done, the header's `proxy`, the credentials nowhere in the output or the journal; `NO_PROXY` direct;
+`--proxy` above the variables; the setting `none`; a variable and a flag that are not proxies refused by name.
+
+### Line editing and history in the chat
+
+The chat's prompt read a plain line: no cursor, no recall. Now it is a small editor of ours, std and the C library's
+termios (the `libc` crate, already in the workspace through `nibux-memory`), no readline or rustyline crate. The
+keys, and how it is drawn: §19 ("The prompt"). In `crates/nibux/src/chat/editor/`:
+- `keys.rs`, pure: bytes to keys. A UTF-8 character is decoded whole once its bytes are all there (never half a code
+  point); the control keys; `ESC [ … final` and `ESC O final` for the arrows, Home, End, Delete (a modifier's
+  parameters kept as the key; Page Up and the like passed over). An ESC followed by anything else is passed over
+  alone, so the key after it is kept.
+- `line.rs`, pure: the line as characters, the cursor, the walk through the history (the line being typed kept as a
+  draft and given back past the newest). `view(room)`: what fits around the cursor.
+- `history.rs`: `<project>/.nibux/history`, the last 500 lines, a blank one and a repeat of the last not kept; a
+  failure to read or write it is passed over (a convenience, never a reason to stop).
+- `terminal.rs`, the thin layer: standard input out of line mode (`ICANON`, `ECHO`, `IEXTEN` off; `ISIG` ON, so
+  Ctrl-C still reaches §21's handler and Ctrl-Z still suspends) for the time of one line, then put back; the quitting
+  Ctrl-C puts it back first (`restore`: an exit runs no drop).
+
+**When.** Only when standard input AND output are terminals; otherwise (a pipe, a file, every scripted test) the line
+is read as before, with no editing and no history. **Ctrl-D** on an empty line ends the chat as the end of input and
+`/quit` do (the journal named); on a line it deletes under the cursor. Ctrl-C keeps §21's meaning.
+
+**History, the person's own.** It holds what the person typed, so it is out of git (`history` in the `.gitignore`
+the journal writes with a project's first session; an existing `.gitignore` is never rewritten, so an older project's
+does not list it: said in the docs) and out of the trust inventory (`PERSONS_OWN`: it is not something a project
+brings). What is never recorded: the answer to a question (`[y/N]`, read by the chat's `Person`, not the editor) and
+the trust question; a secret typed after a prompt that asks for one (there is no such prompt today; a future one
+reads its line outside the editor).
+
+**Limits, said.** A wide character (CJK, most emoji) is counted as one column (it takes two): the cursor can stand
+left of its place on such a line. A line wider than the terminal is a window around the cursor on one row, not
+wrapped. No keybindings of one's own, no vi mode, no history search (not in 0.1.0).
+
+**Tests** (seen red first: the prompt drew no editor; `.gitignore` and the trust inventory did not
+know `history`). Unit, without a terminal: the keys (each control key, each sequence, a modifier, a lone ESC, a
+character cut at each byte, bytes that are not UTF-8); the line (moves and edits by characters, Ctrl-U/K/W at the
+edges, the history walk and its draft, Enter, Ctrl-D on an empty and a full line, the window); the history (kept,
+read back, bounded, a longer file); the drawing. Through the binary on a pseudo-terminal the test holds: typed keys
+(←, Home, Ctrl-E, ↑, Ctrl-W) give the lines the model receives, a `y` answering a question is not in the history,
+Ctrl-D quits with exit 0; a piped chat reads an escape sequence as text and keeps no history.

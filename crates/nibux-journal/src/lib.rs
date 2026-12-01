@@ -29,9 +29,10 @@ use std::path::{Path, PathBuf};
 /// Where sessions live under a project, and the one line that keeps the directory out of git.
 const DIR: &str = ".nibux";
 const SESSIONS: &str = "sessions";
-/// What git ignores under `.nibux/` (design page §25): the sessions and the local files; a team shares the rest
-/// (rules, skills, commands, subagents). An existing `.gitignore` is never rewritten.
-const IGNORE: &str = "sessions/\n*.local.*\n";
+/// What git ignores under `.nibux/` (design page §25): the sessions, the local files and the chat's history (the
+/// person's own lines, §19); a team shares the rest (rules, skills, commands, subagents). An existing `.gitignore` is
+/// never rewritten.
+const IGNORE: &str = "sessions/\n*.local.*\nhistory\n";
 
 /// One open session journal. Writing goes through `append` only.
 #[derive(Debug)]

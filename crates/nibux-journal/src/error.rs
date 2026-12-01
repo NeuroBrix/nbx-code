@@ -33,9 +33,11 @@ impl fmt::Display for JournalError {
         match self {
             JournalError::BadName(name) => write!(f, "a session name is one plain file name, not {name:?}"),
             JournalError::Exists(path) => write!(f, "the journal {} exists: a session is never created over", path.display()),
-            JournalError::Torn { last_whole_seq, .. } => write!(
-                f, "the journal's last line is torn (a write cut short); its last whole event is {last_whole_seq}: \
-                    `nibux resume --repair` truncates to it"),
+            JournalError::Torn { last_whole_seq, whole_bytes } => write!(
+                f, "the journal's last line is torn (a write cut short); its last whole event is {last_whole_seq}. To go on \
+                    with it, copy it without the torn line, beside it in the project's .nibux/sessions/ (`head -c \
+                    {whole_bytes} <journal> > <copy>.jsonl`), and continue the copy with --resume <copy>.jsonl; or start a \
+                    new session"),
             JournalError::Corrupt { line, why } => write!(f, "the journal is corrupt at line {line}: {why}"),
             JournalError::NothingToRepair => write!(f, "the journal is whole: nothing to repair"),
             JournalError::NoSuchSeq(seq) => write!(f, "the journal holds no event {seq}"),

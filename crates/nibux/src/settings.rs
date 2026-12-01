@@ -1,0 +1,231 @@
+//! The settings (lot L14, design page §36): every option of the command line may also be given by a file or a
+//! variable. The layers, lowest first: `~/.nibux/settings.json` (the person's), `<project>/.nibux/settings.json` (the
+//! project's, trust-gated as all of `.nibux/`), `<project>/.nibux/settings.local.json` (the person's in this project),
+//! `NIBUX_<KEY>` variables, the command line. Each value keeps where it came from (`Origin`): the header records it.
+//! This module only READS the layers into `Given` values; `args` applies them, so a value is checked by one code
+//! path whatever its layer.
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+/// What a key holds: one text, one number, or a list (a repeatable flag).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Text,
+    Number,
+    List,
+}
+
+/// Every key, its kind. Its flag is `--` and the key with `-` for `_`; its variable `NIBUX_` and the key in capitals.
+pub(crate) const KEYS: &[(&str, Kind)] = &[
+    ("base_url", Kind::Text), ("model", Kind::Text), ("level", Kind::Text), ("approve", Kind::Text), ("calls", Kind::Text),
+    ("plan", Kind::Text), ("tools", Kind::Text), ("view", Kind::Text), ("output_format", Kind::Text), ("theme", Kind::Text), ("network", Kind::Text),
+    ("read", Kind::List), ("max_tokens", Kind::Number), ("max_turns", Kind::Number), ("context_tokens", Kind::Number),
+    ("api_key_file", Kind::Text), ("wait_first", Kind::Number), ("wait_between", Kind::Number), ("tls_roots", Kind::Text),
+    ("ca_file", Kind::List), ("proxy", Kind::Text), ("temperature", Kind::Number), ("top_p", Kind::Number),
+    ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number),
+];
+
+fn kind_of(key: &str) -> Option<(&'static str, Kind)> {
+    KEYS.iter().find(|(k, _)| *k == key).copied()
+}
+
+pub(crate) fn kind(key: &str) -> Kind {
+    kind_of(key).map_or(Kind::Text, |(_, kind)| kind)
+}
+
+/// The flag of a key (`max_tokens` -> `--max-tokens`).
+pub(crate) fn flag(key: &str) -> String {
+    format!("--{}", key.replace('_', "-"))
+}
+
+/// Where a value came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Origin {
+    User(PathBuf),
+    Project(PathBuf),
+    Local(PathBuf),
+    Env(String),
+    Flag(String),
+}
+
+impl Origin {
+    /// As the header and a refusal say it: `user <file>`, `env NIBUX_MODEL`, `flag --model`.
+    pub(crate) fn name(&self) -> String {
+        match self {
+            Origin::User(file) => format!("user {}", file.display()),
+            Origin::Project(file) => format!("project {}", file.display()),
+            Origin::Local(file) => format!("local {}", file.display()),
+            Origin::Env(variable) => format!("env {variable}"),
+            Origin::Flag(flag) => format!("flag {flag}"),
+        }
+    }
+
+    /// What a refusal of one of its values starts with: the file, or the variable (a flag says itself).
+    pub(crate) fn place(&self) -> Option<String> {
+        match self {
+            Origin::User(file) | Origin::Project(file) | Origin::Local(file) => Some(file.display().to_string()),
+            Origin::Env(variable) => Some(variable.clone()),
+            Origin::Flag(_) => None,
+        }
+    }
+}
+
+/// One key's value as one layer gave it (a list's items, or one text).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Given {
+    pub(crate) key: &'static str,
+    pub(crate) values: Vec<String>,
+    pub(crate) origin: Origin,
+}
+
+/// The layers under the command line: the three files, then the variables. A file that is not of the shape is
+/// refused by name; a project file is read as the trust's inventory follows it (`config_text`).
+pub(crate) fn below_flags(home: &Path, project: &Path, env: &[(String, String)]) -> Result<Vec<Given>, String> {
+    let dir = project.join(".nibux");
+    let files = [Origin::User(home.join(".nibux").join("settings.json")), Origin::Project(dir.join("settings.json")),
+                 Origin::Local(dir.join("settings.local.json"))];
+    let mut given = Vec::new();
+    for origin in files {
+        let file = match &origin {
+            Origin::User(f) | Origin::Project(f) | Origin::Local(f) => f.clone(),
+            _ => continue,
+        };
+        if let Some(text) = crate::session::config_text(project, &file)? {
+            given.extend(from_file(&text, origin)?);
+        }
+    }
+    given.extend(from_env(env));
+    Ok(given)
+}
+
+/// A settings file: one JSON object, each key one of `KEYS` with a value of its kind.
+pub(crate) fn from_file(text: &str, origin: Origin) -> Result<Vec<Given>, String> {
+    let place = origin.place().unwrap_or_default();
+    let doc: Value = serde_json::from_str(text).map_err(|e| format!("{place}: not JSON ({e})"))?;
+    let object = doc.as_object().ok_or_else(|| format!("{place}: a settings file is an object of settings ({{\"model\": \"…\"}})"))?;
+    object.iter().map(|(key, value)| {
+        let (key, kind) = kind_of(key).ok_or_else(|| format!("{place}: no setting {key:?}; the settings are: {}", names()))?;
+        let values = values_of(value, kind).ok_or_else(|| format!("{place}: {key}: {} is expected, not {value}", expected(kind)))?;
+        Ok(Given { key, values, origin: origin.clone() })
+    }).collect()
+}
+
+/// A JSON value as a key of `kind` takes it, `None` when it is not of that kind.
+fn values_of(value: &Value, kind: Kind) -> Option<Vec<String>> {
+    match (kind, value) {
+        (Kind::Text, Value::String(s)) => Some(vec![s.clone()]),
+        (Kind::Number, Value::Number(n)) => Some(vec![n.to_string()]),
+        (Kind::List, Value::Array(items)) => items.iter().map(|i| i.as_str().map(str::to_string)).collect(),
+        _ => None,
+    }
+}
+
+fn expected(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "a string",
+        Kind::Number => "a number",
+        Kind::List => "a list of strings",
+    }
+}
+
+fn names() -> String {
+    KEYS.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", ")
+}
+
+/// The `NIBUX_<KEY>` variables of the known keys (other `NIBUX_` names are nibux's own, given to its children, and
+/// passed over); an empty one is not set. A list's items are separated as `PATH`'s are.
+pub(crate) fn from_env(env: &[(String, String)]) -> Vec<Given> {
+    KEYS.iter().filter_map(|(key, kind)| {
+        let variable = format!("NIBUX_{}", key.to_uppercase());
+        let value = env.iter().find(|(name, _)| *name == variable).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())?;
+        let values = match kind {
+            Kind::List => std::env::split_paths(value).map(|p| p.display().to_string()).collect(),
+            _ => vec![value.to_string()],
+        };
+        Some(Given { key, values, origin: Origin::Env(variable) })
+    }).collect()
+}
+
+/// The command line after the command: each flag one `Given`, and what is never a setting — `--trust-project` (a
+/// file cannot trust its own project), `--continue` and `--resume <journal>` (which session), the words that are no
+/// flag (the task, the journal).
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Line {
+    pub(crate) given: Vec<Given>,
+    pub(crate) trust_project: bool,
+    pub(crate) continue_last: bool,
+    pub(crate) resume: Option<String>,
+    pub(crate) words: Vec<String>,
+}
+
+pub(crate) fn from_flags(rest: &[String]) -> Result<Line, String> {
+    let mut line = Line::default();
+    let mut rest = rest.iter();
+    while let Some(flag) = rest.next() {
+        match flag.as_str() {
+            "--trust-project" => line.trust_project = true,
+            "--continue" => line.continue_last = true,
+            "--resume" => line.resume = Some(rest.next().ok_or("--resume: a journal is required")?.clone()),
+            word if !word.starts_with("--") => line.words.push(word.to_string()),
+            _ => {
+                let (key, _) = KEYS.iter().find(|(k, _)| self::flag(k) == *flag).copied().ok_or_else(|| format!("no option {flag}"))?;
+                let value = rest.next().ok_or_else(|| format!("{flag}: a value is required"))?;
+                line.given.push(Given { key, values: vec![value.clone()], origin: Origin::Flag(flag.clone()) });
+            }
+        }
+    }
+    Ok(line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user() -> Origin {
+        Origin::User(PathBuf::from("/h/.nibux/settings.json"))
+    }
+
+    #[test]
+    fn a_file_gives_each_key_with_its_origin() {
+        let given = from_file(r#"{"model": "m", "max_tokens": 2048, "read": ["/a", "/b"]}"#, user()).unwrap();
+        assert_eq!(given.len(), 3);
+        assert!(given.contains(&Given { key: "max_tokens", values: vec!["2048".into()], origin: user() }), "{given:?}");
+        assert!(given.contains(&Given { key: "read", values: vec!["/a".into(), "/b".into()], origin: user() }), "{given:?}");
+        assert_eq!(user().name(), "user /h/.nibux/settings.json");
+    }
+
+    #[test]
+    fn an_unknown_key_a_wrong_type_or_another_shape_is_refused_with_the_file() {
+        for (text, said) in [(r#"{"modle": "m"}"#, "no setting \"modle\""), (r#"{"max_tokens": "2048"}"#, "max_tokens: a number is expected"),
+                             (r#"{"read": "/a"}"#, "read: a list of strings is expected"), (r#"{"plan": true}"#, "plan: a string is expected"),
+                             ("[]", "an object of settings"), ("{", "not JSON")] {
+            let why = from_file(text, user()).unwrap_err();
+            assert!(why.starts_with("/h/.nibux/settings.json: ") && why.contains(said), "{text}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_known_variable_is_read_an_unknown_or_empty_one_passed_over() {
+        let env = [("NIBUX_MODEL".to_string(), "m".to_string()), ("NIBUX_PLUGIN_ROOT".to_string(), "/p".to_string()),
+                   ("NIBUX_THEME".to_string(), String::new()), ("NIBUX_READ".to_string(), "/a:/b".to_string())];
+        let given = from_env(&env);
+        assert_eq!(given, vec![Given { key: "model", values: vec!["m".into()], origin: Origin::Env("NIBUX_MODEL".into()) },
+                               Given { key: "read", values: vec!["/a".into(), "/b".into()], origin: Origin::Env("NIBUX_READ".into()) }]);
+    }
+
+    #[test]
+    fn flags_are_keys_and_trust_project_continue_and_resume_are_no_settings() {
+        let argv: Vec<String> = ["--max-tokens", "9", "--trust-project", "--ca-file", "/c.pem"].iter().map(|s| s.to_string()).collect();
+        let Line { given, trust_project, .. } = from_flags(&argv).unwrap();
+        assert!(trust_project);
+        assert_eq!((given[0].key, given[1].key), ("max_tokens", "ca_file"));
+        assert_eq!(given[1].origin.name(), "flag --ca-file");
+        assert_eq!(from_flags(&["--colour".to_string(), "x".to_string()]).unwrap_err(), "no option --colour");
+        assert_eq!(from_flags(&["--max_tokens".to_string(), "9".to_string()]).unwrap_err(), "no option --max_tokens");
+        assert_eq!(flag("max_tokens"), "--max-tokens");
+        let argv: Vec<String> = ["--continue", "the task", "--resume", "s1.jsonl"].iter().map(|s| s.to_string()).collect();
+        let line = from_flags(&argv).unwrap();
+        assert!(line.continue_last && line.resume.as_deref() == Some("s1.jsonl") && line.words == ["the task"], "{line:?}");
+        assert_eq!(from_flags(&["--resume".to_string()]).unwrap_err(), "--resume: a journal is required");
+    }
+}

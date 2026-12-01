@@ -4,7 +4,7 @@ Every session is one append-only file under `<project>/.nibux/sessions/`, named 
 holds everything the model saw and everything done for it: the requests, the answers, each call, its permission
 decision and its result. Its first line, the header, records how the session ran: the model and server, the
 approval mode and rules, the sandbox level, the instruction files read, the MCP servers and their tools, the hooks
-and what the SessionStart hooks said, and the trust decision.
+and what the SessionStart hooks said, the trust decision, the sampling, and where each setting came from.
 
 `.nibux/.gitignore` keeps the journals out of git.
 
@@ -39,8 +39,10 @@ Exit code 1. With the options it ran with, the same journal verifies:
 ```
 
 What `verify` takes from the header rather than from your options: the tool set, where the plan was shown, how the
-repeat rule compared calls, the MCP tools, what the SessionStart hooks said, and each `/command`'s added rules and
-model. So a session recorded by an older version of NBX Code still verifies.
+repeat rule compared calls, the sampling (`temperature`, `top_p`), the reasoning effort and its way,
+`compact_at`, the MCP tools, what the SessionStart hooks said,
+and each `/command`'s added rules and model. A key an older header lacks means what NBX Code did then (temperature
+0, no `top_p`, nothing said of the thinking, compaction on overflow). So a session recorded by an older version of NBX Code still verifies.
 
 A subagent's journal (named after its parent, `…-a1-reviewer.jsonl`) verifies on its own.
 

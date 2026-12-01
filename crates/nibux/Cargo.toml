@@ -25,6 +25,7 @@ nibux-tools = { path = "../nibux-tools" }
 nibux-tls = { path = "../nibux-tls" }
 nibux-trust = { path = "../nibux-trust" }
 nibux-view = { path = "../nibux-view" }
+libc = "0.2"
 serde_json.workspace = true
 
 [dev-dependencies]

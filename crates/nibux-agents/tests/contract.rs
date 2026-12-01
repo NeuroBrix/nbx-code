@@ -2,7 +2,7 @@
 //! one child run on its own journal with one result back, and the worktree a definition may ask for.
 use nibux_agents::{dispatch, journal_name, order, result_of, spec, Child, Filtered, Place, TOOL};
 use nibux_api::{ApiError, Cancel, Completion, Delta, Finish, Request, ToolCall, Transport};
-use nibux_context::{PlanShown, RepeatRule, Setup};
+use nibux_context::{PlanShown, RepeatRule, Sampling, Setup};
 use nibux_journal::{Journal, Kind, Redactor};
 use nibux_loop::{Asker, Calls, Limits, Outcome, ToolRunner, ToolSpecView};
 use nibux_memory::{Isolation, Scope, Subagent};
@@ -150,7 +150,7 @@ fn a_child_runs_on_its_own_journal_with_its_prompt_and_tools_and_one_result_come
         Completion { content: "Reviewed: fine.".to_string(), tool_calls: vec![], finish: Finish::Stop, usage: None }])), RefCell::new(Vec::new()));
     let o = order(&json!({"name": "reviewer", "task": "Review it."}), &[agent("reviewer", &["look"], Some("small"))], &parent(), "big").unwrap();
     let setup = Setup { instructions: "the parent's".to_string(), memory: Some("MEMORY".to_string()), tools: vec![], budget_tokens: 100_000,
-                        reply_tokens: 0, keeps_plan: false, plan_shown: PlanShown::InResult, repeat: RepeatRule::NEW };
+                        reply_tokens: 0, keeps_plan: false, plan_shown: PlanShown::InResult, repeat: RepeatRule::NEW, sampling: Sampling::REPRODUCIBLE, compact_at: None };
     let mut tools = Tools::default();
     let child = Child { project: &project, parent: "s1".to_string(), call: "c7".to_string(), name: journal_name("s1", 1, "reviewer"),
                         header: json!({"level": "project", "model": "big"}), redactor: Redactor::none(), transport: &script, asker: &mut Nobody,

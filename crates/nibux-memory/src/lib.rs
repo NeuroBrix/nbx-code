@@ -21,6 +21,8 @@
 //!   for a subagent, nothing given yet): the nested
 //!   `nibux.md` of every folder from the project's root down to it, and the rules whose globs match it — each
 //!   given ONCE per session. A path outside the project gives nothing.
+//! - `reserve(names)`: a command or skill named as one of the front door's own commands is refused by name and
+//!   not used (a built-in is never replaced).
 //! - `Command::expand(arguments)` fills `$ARGUMENTS` and `$1`..`$9`; `invoke(line)` resolves a `/<name> …` task to a
 //!   command's filled body or a skill's (§27); `skill_text(name)` is a skill's body read on use.
 //! - `record()` -> what was read, shadowed and refused, for the session's header.
@@ -225,6 +227,19 @@ impl Catalogue {
     /// The same files, nothing yet given on a path: a subagent's own context reads its nested files again (§30).
     pub fn unseen(&self) -> Catalogue {
         Catalogue { seen_dirs: BTreeSet::new(), seen_rules: BTreeSet::new(), ..self.clone() }
+    }
+
+    /// The names the front door keeps for its own commands (`/help`, `/model`…): a command or a skill of one of these
+    /// names is refused by name (in `refusals`) and not used — a built-in is never replaced.
+    pub fn reserve(&mut self, names: &[&str]) {
+        let taken = |name: &str| names.contains(&name);
+        let refused: Vec<String> = self.commands.iter().filter(|x| taken(&x.name)).map(|x| (x.name.clone(), &x.file))
+            .chain(self.skills.iter().filter(|s| taken(&s.name)).map(|s| (s.name.clone(), &s.file)))
+            .map(|(name, file)| format!("{}: /{name} is a command built into nibux; this one is not used (rename it)", self.shown(file)))
+            .collect();
+        self.refusals.extend(refused);
+        self.commands.retain(|x| !taken(&x.name));
+        self.skills.retain(|s| !taken(&s.name));
     }
 
     /// What a task that starts with `/<name>` stands for (design page §27): `None` when it is an ordinary task, the

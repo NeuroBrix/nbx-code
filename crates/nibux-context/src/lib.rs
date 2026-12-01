@@ -16,12 +16,16 @@
 //! - Compaction: when `counted + added + reply > budget` (what the SERVER counted for the last answer; the bytes of
 //!   the messages added since, which cannot undercount tokens; the bound of one answer) the next request is
 //!   `Next::Compact`, asking the model for its own summary, within what the budget leaves beside the session's
-//!   fixed start and one answer (`summary_tokens`, said to the model and given as the request's bound). After a compaction event the conversation shown is one
+//!   fixed start and one answer (`summary_tokens`, said to the model and given as the request's bound). With
+//!   `Setup.compact_at` (lot L14) the bound compared is that share of the budget, not the budget; a compacted start
+//!   already above the share waits for the budget itself (compacting again would not get under it). After a compaction event the conversation shown is one
 //!   user message (everything the human asked, verbatim, then the summary) and the events after it. Nothing is cut
-//!   in silence, and the journal keeps every event.
+//!   in silence, and the journal keeps every event. `compaction_now` is the same request asked by the person
+//!   (`/compact`), refused by name when nothing since the start or the last compaction was answered.
 //! - Refuses by name: a conversation whose compacted start alone does not leave room for an answer (`OverBudget`);
 //!   a tool result without its call, or a call left without its result (the journal is then not a conversation).
 //! - The instruction files' text is cut at a bound, and says so in the text the model reads.
+//! - `Setup.sampling` (lot L14) is the session's data for the loop to send with each request; the context does not read it.
 
 mod compact;
 pub mod events;
@@ -31,6 +35,8 @@ mod view;
 
 pub use plan::{plan_tool, read_plan, rendered as rendered_plan};
 pub use repeat::{standing_repeat, Repeat, RepeatBy, RepeatRule};
+
+pub use nibux_api::Sampling;
 
 use nibux_journal::{Event, Kind};
 use serde_json::{json, Value};
@@ -58,6 +64,11 @@ pub struct Setup {
     /// The repeat rule's settings. A session records them in its header; a header without them is the rule as it ran
     /// before (`RepeatRule` says how).
     pub repeat: RepeatRule,
+    /// How the server samples (lot L14): sent with every request; a header without it is `Sampling::REPRODUCIBLE`.
+    pub sampling: Sampling,
+    /// Compact when the conversation reaches this share of the budget, in percent (lot L14); `None`: when it would
+    /// overflow the budget (the rule before L14, and a header without `compact_at`).
+    pub compact_at: Option<u8>,
 }
 
 /// Where the plan is shown to the model.
@@ -81,6 +92,8 @@ pub struct RequestParts {
 pub enum ContextError {
     OverBudget { used: u64, budget: u64 },
     Inconsistent(String),
+    /// A compaction asked when the conversation since the last one holds no answer of the model.
+    NothingToCompact,
 }
 
 impl fmt::Display for ContextError {
@@ -91,6 +104,8 @@ impl fmt::Display for ContextError {
                     the bound of one answer), over its budget of {budget}: give a larger --context-tokens if the \
                     model has the room, or start a new session"),
             ContextError::Inconsistent(why) => write!(f, "the journal is not a conversation: {why}"),
+            ContextError::NothingToCompact => write!(f, "nothing to compact yet: the conversation since its start or its last \
+                                                         compaction holds no answer of the model"),
         }
     }
 }
@@ -110,15 +125,33 @@ pub enum Next {
 /// The next request, from everything the journal holds.
 pub fn next_request(events: &[Event], setup: &Setup) -> Result<Next, ContextError> {
     let view = view::of(events, setup.repeat)?;
-    let summary_tokens = if compact::due(&view, setup)? { Some(compact::summary_room(&view, setup)?) } else { None };
+    if compact::due(&view, setup)? {
+        let summary_tokens = compact::summary_room(&view, setup)?;
+        return Ok(compaction(events, setup, view, summary_tokens, compact::ASK));
+    }
+    let mut messages = vec![json!({"role": "system", "content": system_text(events, setup)})];
+    messages.extend(view.messages);
+    Ok(Next::Ask(RequestParts { messages, tools: setup.tools.clone() }))
+}
+
+/// The compaction the person asks for now (`/compact`, lot L14): the same request as a compaction that is due, saying
+/// it was asked; refused by name when there is nothing to summarise.
+pub fn compaction_now(events: &[Event], setup: &Setup) -> Result<Next, ContextError> {
+    let view = view::of(events, setup.repeat)?;
+    if view.answers == 0 {
+        return Err(ContextError::NothingToCompact);
+    }
+    let summary_tokens = compact::summary_room(&view, setup)?;
+    Ok(compaction(events, setup, view, summary_tokens, compact::ASKED))
+}
+
+/// The request for the model's summary: the conversation, then why and what to write, within `summary_tokens`.
+fn compaction(events: &[Event], setup: &Setup, view: view::View, summary_tokens: u64, why: &str) -> Next {
     let mut messages = vec![json!({"role": "system", "content": system_text(events, setup)})];
     let covers = view.last_seq;
     messages.extend(view.messages);
-    if let Some(summary_tokens) = summary_tokens {
-        messages.push(json!({"role": "user", "content": format!("{} Keep it within about {summary_tokens} tokens.", compact::ASK)}));
-        return Ok(Next::Compact { request: RequestParts { messages, tools: Vec::new() }, covers, summary_tokens });
-    }
-    Ok(Next::Ask(RequestParts { messages, tools: setup.tools.clone() }))
+    messages.push(json!({"role": "user", "content": format!("{why} {} Keep it within about {summary_tokens} tokens.", compact::WRITE)}));
+    Next::Compact { request: RequestParts { messages, tools: Vec::new() }, covers, summary_tokens }
 }
 
 fn system_text(events: &[Event], setup: &Setup) -> String {

@@ -1,5 +1,5 @@
 //! The API client against a scripted local server: what it sends, what it reads, what it refuses, how it stops.
-use nibux_api::{ApiError, Cancel, Delta, Finish, HttpTransport, Request, Timeouts, Transport};
+use nibux_api::{ApiError, Cancel, Delta, Effort, EffortParam, Finish, HttpTransport, Request, Sampling, Thinking, Timeouts, Transport};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -48,7 +48,7 @@ fn chunk(delta: Value, finish: Value) -> Value {
 fn request() -> Request {
     Request { model: "granite".to_string(), messages: vec![json!({"role": "user", "content": "hi"})],
               tools: vec![json!({"type": "function", "function": {"name": "shell", "parameters": {"type": "object"}}})],
-              max_tokens: Some(64), temperature: Some(0.0), tool_choice: None, one_call_a_turn: false }
+              max_tokens: Some(64), sampling: Sampling::REPRODUCIBLE, tool_choice: None, one_call_a_turn: false }
 }
 
 fn quick() -> Timeouts {
@@ -244,4 +244,60 @@ fn a_required_call_and_one_call_a_turn_are_asked_of_the_server_and_only_then() {
     HttpTransport::new(&url, None, quick()).unwrap().complete(&request(), &mut |_| {}, &Cancel::new()).unwrap();
     let (_, body) = sent.recv().unwrap();
     assert!(body.get("tool_choice").is_none() && body.get("parallel_tool_calls").is_none(), "{body}");
+}
+
+/// Lot L14: the session's sampling is sent as asked; `top_p` only when one is set (the server's own otherwise).
+#[test]
+fn the_sampling_is_sent_as_asked_and_top_p_only_when_set() {
+    let (url, rx) = serve(|s| { let _ = s.write_all(sse(&[chunk(json!({"content": "ok"}), json!("stop"))]).as_bytes()); });
+    let transport = HttpTransport::new(&url, None, quick()).unwrap();
+    let asked = Request { sampling: Sampling { temperature: 0.7, top_p: Some(0.9), thinking: None }, ..request() };
+    transport.complete(&asked, &mut |_| {}, &Cancel::new()).unwrap();
+    let (_, body) = rx.recv().unwrap();
+    assert_eq!((body["temperature"].as_f64(), body["top_p"].as_f64()), (Some(0.7), Some(0.9)), "{body}");
+    let (url, rx) = serve(|s| { let _ = s.write_all(sse(&[chunk(json!({"content": "ok"}), json!("stop"))]).as_bytes()); });
+    HttpTransport::new(&url, None, quick()).unwrap().complete(&request(), &mut |_| {}, &Cancel::new()).unwrap();
+    let (_, body) = rx.recv().unwrap();
+    assert_eq!((body["temperature"].as_f64(), body.get("top_p")), (Some(0.0), None), "{body}");
+    assert_eq!(Sampling::REPRODUCIBLE.recorded(), None, "a reproducible request records nothing more than before");
+    assert_eq!(Sampling { temperature: 0.7, top_p: None, thinking: None }.recorded(), Some(json!({"temperature": 0.7})));
+}
+
+/// Lot L14: the effort in the words of the server's way (design page §36): `reasoning_effort` (off said `none`, the
+/// OpenAI word), or `chat_template_kwargs.enable_thinking`; nothing when no way is asked.
+#[test]
+fn the_thinking_asked_is_sent_in_the_words_of_its_way_and_recorded_as_sent() {
+    let cases = [(Some(Thinking { effort: Effort::High, param: EffortParam::ReasoningEffort }), json!({"reasoning_effort": "high"})),
+                 (Some(Thinking { effort: Effort::Off, param: EffortParam::ReasoningEffort }), json!({"reasoning_effort": "none"})),
+                 (Some(Thinking { effort: Effort::Low, param: EffortParam::ChatTemplateKwargs }), json!({"chat_template_kwargs": {"enable_thinking": true}})),
+                 (Some(Thinking { effort: Effort::Off, param: EffortParam::ChatTemplateKwargs }), json!({"chat_template_kwargs": {"enable_thinking": false}})),
+                 (Some(Thinking { effort: Effort::High, param: EffortParam::None }), json!({})),
+                 (None, json!({}))];
+    for (thinking, sent) in cases {
+        let (url, rx) = serve(|s| { let _ = s.write_all(sse(&[chunk(json!({"content": "ok"}), json!("stop"))]).as_bytes()); });
+        let sampling = Sampling { thinking, ..Sampling::REPRODUCIBLE };
+        HttpTransport::new(&url, None, quick()).unwrap().complete(&Request { sampling, ..request() }, &mut |_| {}, &Cancel::new()).unwrap();
+        let (_, body) = rx.recv().unwrap();
+        for key in ["reasoning_effort", "chat_template_kwargs"] {
+            assert_eq!(body.get(key), sent.get(key), "{thinking:?}: {body}");
+        }
+        let recorded = sampling.recorded().unwrap_or(json!({}));
+        assert_eq!(recorded, sent, "{thinking:?}: the request event records what was sent");
+    }
+}
+
+/// Lot L14: who the server says serves the model (`/v1/models`): the entry with its id, else the first.
+#[test]
+fn the_models_list_says_who_serves_the_model() {
+    let list = json!({"object": "list", "data": [{"id": "a", "owned_by": "vllm"}, {"id": "m", "owned_by": "llamacpp"}]}).to_string();
+    for (model, owner) in [("m", Some("llamacpp")), ("unlisted", Some("vllm"))] {
+        let text = list.clone();
+        let (url, rx) = serve(move |s| {
+            let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len()).as_bytes());
+        });
+        assert_eq!(HttpTransport::new(&url, None, quick()).unwrap().owned_by(model).unwrap().as_deref(), owner, "{model}");
+        assert!(rx.recv().unwrap().0.starts_with("GET /v1/models HTTP/1.1"));
+    }
+    let (url, _) = serve(|s| { let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found"); });
+    assert!(HttpTransport::new(&url, None, quick()).unwrap().owned_by("m").is_err(), "a server without the list says so");
 }

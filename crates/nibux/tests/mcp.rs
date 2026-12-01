@@ -71,9 +71,9 @@ fn sh_server(p: &Path) -> String {
 
 /// `nibux` in a test project. These projects are the person's own: an `exec` trusts their `.nibux/` for its run
 /// (design page §29); the trust itself is tested in `tests/trust.rs`.
-fn nibux(project: &PathBuf, args: &[&str]) -> Output {
+fn nibux(project: &std::path::Path, args: &[&str]) -> Output {
     let trust: &[&str] = if args.first() == Some(&"exec") { &["--trust-project"] } else { &[] };
-    Command::new(env!("CARGO_BIN_EXE_nibux")).args(args).args(trust).current_dir(project).output().unwrap()
+    common::nibux_in(project).args(args).args(trust).output().unwrap()
 }
 
 fn lines(out: &Output) -> Vec<Value> {
@@ -88,6 +88,7 @@ fn header(out: &Output) -> Value {
 
 #[test]
 fn an_mcp_tool_is_allowed_denied_and_asked_by_its_full_name_and_the_session_verifies() {
+    if !common::bubblewrap("an_mcp_tool_is_allowed_denied_and_asked_by_its_full_name_and_the_session_verifies") { return; }
     let p = project("rules", "{}");
     fs::write(p.join(".nibux/mcp.json"), sh_server(&p)).unwrap();
     fs::write(p.join(".nibux/rules.json"), r#"{"rules": [{"tool": "mcp__fake__echo", "pattern": "*", "verdict": "allow"},
@@ -117,6 +118,7 @@ fn an_mcp_tool_is_allowed_denied_and_asked_by_its_full_name_and_the_session_veri
 
 #[test]
 fn in_free_mode_an_mcp_call_runs_and_its_result_is_in_the_journal() {
+    if !common::bubblewrap("in_free_mode_an_mcp_call_runs_and_its_result_is_in_the_journal") { return; }
     let p = project("free", "{}");
     fs::write(p.join(".nibux/mcp.json"), sh_server(&p)).unwrap();
     let url = model(vec![calls(&[("c1", "mcp__fake__other")]), json!({"content": "Done."})]);
@@ -129,6 +131,7 @@ fn in_free_mode_an_mcp_call_runs_and_its_result_is_in_the_journal() {
 
 #[test]
 fn a_server_that_fails_at_start_is_said_in_the_header_and_a_line_and_the_session_goes_on() {
+    if !common::bubblewrap("a_server_that_fails_at_start_is_said_in_the_header_and_a_line_and_the_session_goes_on") { return; }
     let p = project("fails", r#"{"mcpServers": {"far": {"url": "http://127.0.0.1:9/mcp"}}}"#);
     let url = model(vec![json!({"content": "Nothing to do."})]);
     let out = nibux(&p, &["exec", "Anything.", "--base-url", &url, "--model", "m"]);
@@ -142,6 +145,7 @@ fn a_server_that_fails_at_start_is_said_in_the_header_and_a_line_and_the_session
 
 #[test]
 fn a_malformed_mcp_config_stops_the_session_by_name() {
+    if !common::bubblewrap("a_malformed_mcp_config_stops_the_session_by_name") { return; }
     let p = project("malformed", r#"{"mcpServers": {"bad name": {"command": "x"}}}"#);
     let out = nibux(&p, &["exec", "Anything.", "--base-url", "http://127.0.0.1:9/v1", "--model", "m"]);
     assert_eq!(out.status.code(), Some(64));
@@ -200,16 +204,16 @@ fn a_user_server_or_hook_cannot_write_the_projects_nibux_in_a_project_without_on
 /// `--trust-project` accepts the project for this run only: the person's `~/.nibux/trusted.json` is not written.
 #[test]
 fn a_ctrl_c_that_quits_the_chat_stops_its_servers_first() {
+    if !common::bubblewrap("a_ctrl_c_that_quits_the_chat_stops_its_servers_first") { return; }
     let p = project("quit", "{}");
     fs::write(p.join(".nibux/mcp.json"), sh_server(&p)).unwrap();
-    let mut chat = Command::new(env!("CARGO_BIN_EXE_nibux"))
+    let mut chat = common::nibux_in(&p)
         .args(["chat", "--base-url", "http://127.0.0.1:9/v1", "--model", "m", "--trust-project"])
-        .current_dir(&p).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let held = chat.stdin.take();                                    // the prompt waits: no end of input
     thread::sleep(std::time::Duration::from_millis(1500));
-    let bubblewrap = Path::new("/usr/bin/bwrap").exists();
-    assert!(!bubblewrap || p.join(".git").is_dir(), "precondition: under bubblewrap an empty .git is made for the server");
-    Command::new("/bin/kill").args(["-INT", &chat.id().to_string()]).status().unwrap();
+    assert!(p.join(".git").is_dir(), "precondition: under bubblewrap an empty .git is made for the server");
+    Command::new("/bin/kill").args(["-INT", &common::nibux_pid(chat.id()).to_string()]).status().unwrap();
     let out = chat.wait_with_output().unwrap();
     drop(held);
     assert_eq!(out.status.code(), Some(130), "Ctrl-C at the prompt quits: {}", String::from_utf8_lossy(&out.stdout));
