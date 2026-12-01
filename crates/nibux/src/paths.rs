@@ -14,8 +14,10 @@ pub(crate) fn project() -> Result<PathBuf, String> {
     std::env::current_dir().and_then(|d| real(&d)).map_err(|e| format!("the project directory: {e}"))
 }
 
+/// `path` (already canonical) without the `\\?\` prefix: as a program is given it (Windows PowerShell refuses a
+/// script named with the prefix), and as the person reads it.
 #[cfg(windows)]
-fn plain(path: &Path) -> PathBuf {
+pub(crate) fn plain(path: &Path) -> PathBuf {
     let Some(text) = path.to_str() else { return path.to_path_buf() };
     if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{share}"));
@@ -27,7 +29,7 @@ fn plain(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn plain(path: &Path) -> PathBuf {
+pub(crate) fn plain(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
