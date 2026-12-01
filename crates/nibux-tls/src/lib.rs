@@ -27,7 +27,7 @@ mod trust;
 mod tunnel;
 
 pub use address::{Address, Scheme};
-pub use connect::{connect, connect_at, resolve, Connection};
+pub use connect::{connect, connect_any, connect_at, resolve, Connection};
 pub use proxy::{entries as no_proxy_entries, Proxies, Proxy};
 pub use trust::{Roots, Settings, Tls};
 

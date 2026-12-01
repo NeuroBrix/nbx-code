@@ -35,7 +35,8 @@ fn certificate(why: &CertificateError) -> String {
         CertificateError::BadEncoding => "it is not a well-formed certificate".to_string(),
         CertificateError::InvalidPurpose | CertificateError::InvalidPurposeContext { .. } =>
             "it is not for a server (its purpose)".to_string(),
-        CertificateError::Other(other) => format!("{other}"),
+        // the system's own verifier (Apple's on macOS, Windows's) gives some reasons only as its own text: said as its words
+        CertificateError::Other(other) => format!("the system's verifier refused it: {other}"),
         other => format!("{other:?}"),
     }
 }

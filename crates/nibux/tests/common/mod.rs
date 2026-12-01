@@ -10,13 +10,17 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
 
+#[path = "../../../../testing/skip.rs"]
+mod skip;
+pub use skip::skipped;
+
 const BWRAP: &str = "/usr/bin/bwrap";
 
 /// Whether a test's `~/.nibux` can be bound here; when not, the test is said skipped by name.
 pub fn bubblewrap(test: &str) -> bool {
     let present = Path::new(BWRAP).exists();
     if !present {
-        eprintln!("skipped {test}: the test's ~/.nibux is bound by bubblewrap, absent here");
+        skipped(test, "bubblewrap", "the test's ~/.nibux is bound by bubblewrap, absent here");
     }
     present
 }

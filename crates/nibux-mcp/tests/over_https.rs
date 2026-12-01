@@ -48,7 +48,7 @@ fn an_mcp_server_over_https_with_a_bad_certificate_is_refused_by_name_and_told_n
         let s = start(port, &pki);
         assert!(s.tools().is_empty());
         let (server, why) = &s.refused()[0];
-        assert!(server == "secure" && why.contains("mcp server secure not started") && why.contains(said)
+        assert!(server == "secure" && why.contains("mcp server secure not started") && support::refused_for(why, said)
                 && why.contains(&format!("localhost:{port}")), "{why}");
         assert!(seen.lock().unwrap().is_empty(), "no MCP message reaches a server whose certificate is refused");
     }

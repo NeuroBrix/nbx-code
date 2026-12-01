@@ -60,7 +60,7 @@ fn an_expired_certificate_is_refused_by_name() {
     let pki = Pki::new("expired");
     let port = serve(&pki.expired(&["localhost"]), pong);
     let said = refused(port, &trusting(&pki, Roots::System));
-    assert!(said.contains("it has expired") && said.contains("2021-01-01"), "{said}");
+    assert!(support::refused_for(&said, "it has expired") && (!support::NAMES_GIVEN || said.contains("2021-01-01")), "{said}");
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn a_certificate_for_another_host_is_refused_by_name() {
     let pki = Pki::new("wronghost");
     let port = serve(&pki.leaf(&["other.example"]), pong);
     let said = refused(port, &trusting(&pki, Roots::System));
-    assert!(said.contains("not for this host") && said.contains("other.example"), "{said}");
+    assert!(said.contains("not for this host") && (!support::NAMES_GIVEN || said.contains("other.example")), "{said}");
 }
 
 #[test]
@@ -76,11 +76,11 @@ fn a_certificate_of_an_unknown_issuer_is_refused_by_name_and_so_is_the_test_ca_w
     let pki = Pki::new("unknown");
     let port = serve(&stranger(&["localhost"]), pong);
     let said = refused(port, &trusting(&pki, Roots::System));
-    assert!(said.contains("its issuer is unknown"), "{said}");
+    assert!(support::refused_for(&said, "its issuer is unknown"), "{said}");
     let trusted_nowhere = serve(&pki.leaf(&["localhost"]), pong);
     for roots in [Roots::System, Roots::Bundled] {
         let said = refused(trusted_nowhere, &Tls::new(Settings { roots, ca_files: Vec::new() }));
-        assert!(said.contains("its issuer is unknown"), "{said}");
+        assert!(support::refused_for(&said, "its issuer is unknown"), "{said}");
     }
 }
 
@@ -104,4 +104,23 @@ fn a_server_that_never_answers_the_handshake_is_left_within_the_wait() {
     assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     assert!(e.to_string().contains("did not finish in time"), "{e}");
     drop(listener);
+}
+
+/// A name may resolve to several addresses, and the first one may refuse (a container's `localhost` is `::1` first while
+/// a server listens on `127.0.0.1` only, as llama.cpp does by default). Each address is tried in order, as curl does:
+/// the first that accepts is reached, the certificate still checked against the name.
+#[test]
+fn every_address_a_name_resolves_to_is_tried_in_order_until_one_accepts() {
+    let pki = Pki::new("several");
+    let port = serve(&pki.leaf(&["localhost"]), pong);
+    let refusing = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();   // dropped: nothing listens there now
+    let listening: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+    let mut connection = nibux_tls::connect_any(&at(port), &[refusing, listening], Duration::from_secs(5), &trusting(&pki, Roots::System))
+        .expect("the second address is reached when the first refuses");
+    connection.write_all(b"ping").unwrap();
+    let mut answer = String::new();
+    connection.read_to_string(&mut answer).unwrap();
+    assert_eq!(answer, "pong");
+    let none = nibux_tls::connect_any(&at(port), &[refusing], Duration::from_secs(5), &trusting(&pki, Roots::System)).err().unwrap();
+    assert!(none.to_string().contains(&format!("localhost:{port}")), "every address refused: said by the name: {none}");
 }

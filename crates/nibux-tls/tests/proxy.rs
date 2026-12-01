@@ -2,6 +2,8 @@
 //! `https://`; the proxy's credentials sent as `Proxy-Authorization` and never shown; `NO_PROXY` and this machine
 //! reached directly; a proxy's refusal said by name.
 mod support;
+#[path = "../../../testing/skip.rs"]
+mod skip;
 
 use nibux_tls::{connect, no_proxy_entries, Address, Proxies, Proxy, Settings, Tls};
 use std::io::{Read, Write};
@@ -69,7 +71,8 @@ fn no_proxy_and_this_machine_are_reached_directly() {
     assert_eq!(exchange(&format!("https://localhost:{local}/"), &tls).unwrap(), "pong");
     assert!(asked.lock().unwrap().is_empty(), "this machine is never proxied");
     let Some(ip) = support::non_loopback_ip() else {
-        eprintln!("skipped the NO_PROXY half: this machine has no address but loopback ones");
+        skip::skipped("no_proxy_and_this_machine_are_reached_directly (its NO_PROXY half)", "lan",
+                      "this machine has no address but loopback ones");
         return;
     };
     let listener = std::net::TcpListener::bind((ip, 0)).unwrap();

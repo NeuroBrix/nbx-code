@@ -242,3 +242,15 @@ fn proxy_head(stream: &mut TcpStream) -> String {
     }
     String::from_utf8_lossy(&head).into_owned()
 }
+
+/// Whether `said` gives the refusal's reason as `words` (nibux's own, from a typed reason) or — on macOS and Windows,
+/// where the system's own verifier checks a certificate against the system's store — as that verifier's own text,
+/// which nibux says as such ("the system's verifier refused it: …"). The refusal, the host and nothing sent are checked
+/// by each test on every system.
+pub fn refused_for(said: &str, words: &str) -> bool {
+    said.contains(words) || (cfg!(any(target_os = "macos", windows)) && said.contains("the system's verifier refused it: "))
+}
+
+/// Whether the names a certificate presents can be in a refusal: the system's verifier on macOS and Windows does not
+/// give them.
+pub const NAMES_GIVEN: bool = !cfg!(any(target_os = "macos", windows));

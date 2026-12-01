@@ -67,26 +67,49 @@ impl Write for Connection {
 pub fn connect(address: &Address, wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
     match tls.proxy_for(address) {
         Some(proxy) => {
-            let at = resolve(&proxy.address())?;
-            let mut socket = tcp(&proxy.address(), at, wait)?;
+            let mut socket = tcp_any(&proxy.address(), &resolve(&proxy.address())?, wait)?;
             tunnel::open(&mut socket, proxy, address)?;
             over(socket, address, tls)
         }
-        None => connect_at(address, resolve(address)?, wait, tls),
+        None => connect_any(address, &resolve(address)?, wait, tls),
     }
 }
 
-/// The address `address`'s host resolves to (the first one): what a caller judges before `connect_at`.
-pub fn resolve(address: &Address) -> Result<SocketAddr, TlsError> {
-    (address.host.as_str(), address.port).to_socket_addrs()
-        .map_err(|e| TlsError::Connect(format!("{}: {e}", address.authority())))?.next()
-        .ok_or_else(|| TlsError::Connect(format!("{} resolves to no address", address.host)))
+/// Every address `address`'s host resolves to, in the system's order: what a caller judges before `connect_any`.
+pub fn resolve(address: &Address) -> Result<Vec<SocketAddr>, TlsError> {
+    let all: Vec<SocketAddr> = (address.host.as_str(), address.port).to_socket_addrs()
+        .map_err(|e| TlsError::Connect(format!("{}: {e}", address.authority())))?.collect();
+    if all.is_empty() {
+        return Err(TlsError::Connect(format!("{} resolves to no address", address.host)));
+    }
+    Ok(all)
 }
 
-/// `connect` to the address already resolved, `at`, DIRECTLY (never through a proxy): the one judged is the one
-/// reached. The certificate is still checked against `address`'s host.
+/// `connect` DIRECTLY (never through a proxy) to addresses already resolved (and judged), tried in order as curl does:
+/// a name's first address may refuse (`localhost` is `::1` first on many systems while a server listens on
+/// `127.0.0.1`). The first that accepts the TCP connection is the one reached; its handshake is final (a certificate
+/// refused is about the host, not the address).
+pub fn connect_any(address: &Address, ats: &[SocketAddr], wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
+    over(tcp_any(address, ats, wait)?, address, tls)
+}
+
+/// `connect` directly to the one address `at`: the one judged is the one reached. The certificate is still checked
+/// against `address`'s host.
 pub fn connect_at(address: &Address, at: SocketAddr, wait: Duration, tls: &Tls) -> Result<Connection, TlsError> {
-    over(tcp(address, at, wait)?, address, tls)
+    connect_any(address, &[at], wait, tls)
+}
+
+/// The TCP connection to the first of `ats` that accepts (`address` names them in a refusal); every one refused:
+/// the last refusal.
+fn tcp_any(address: &Address, ats: &[SocketAddr], wait: Duration) -> Result<TcpStream, TlsError> {
+    let mut last = TlsError::Connect(format!("{} resolves to no address", address.host));
+    for at in ats {
+        match tcp(address, *at, wait) {
+            Ok(socket) => return Ok(socket),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 /// The TCP connection to `at` (`address` names it in a refusal), its timeouts at `wait`.
@@ -98,7 +121,7 @@ fn tcp(address: &Address, at: SocketAddr, wait: Duration) -> Result<TcpStream, T
     Ok(socket)
 }
 
-/// `address`'s connection over `socket`: as it is for `http://`, after the handshake for `https://`.
+/// The connection over a TCP socket just opened (directly, or a tunnel through a proxy): plain, or after the handshake.
 fn over(socket: TcpStream, address: &Address, tls: &Tls) -> Result<Connection, TlsError> {
     let handle = socket.try_clone().map_err(|e| TlsError::Connect(format!("{}: {e}", address.authority())))?;
     let inner = match address.scheme {

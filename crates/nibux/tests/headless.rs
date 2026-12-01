@@ -581,7 +581,7 @@ fn a_key_over_plain_http_to_another_machine_is_warned_at_start() {
     let ip = probe.connect("192.0.2.1:9").ok().and_then(|_| probe.local_addr().ok()).map(|a| a.ip())
         .filter(|ip| !ip.is_loopback() && !ip.is_unspecified() && TcpListener::bind((*ip, 0)).is_ok());
     let Some(ip) = ip else {
-        eprintln!("skipped a_key_over_plain_http_to_another_machine_is_warned_at_start: no address but loopback");
+        common::skipped("a_key_over_plain_http_to_another_machine_is_warned_at_start", "lan", "this machine has no address but loopback");
         return;
     };
     let p = project("inclear");

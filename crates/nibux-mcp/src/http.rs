@@ -91,8 +91,8 @@ impl Http {
 impl Http {
     /// One connection. A host the person's proxy reaches is judged by its name (the proxy resolves it) and reached
     /// through the proxy. Otherwise its name is judged first (no lookup of a name the network does not open), then it
-    /// is resolved and judged again by its address (a host not on this machine recorded, refused by name when the
-    /// network does not open it), then reached at the address judged.
+    /// is resolved and each address judged again (a host not on this machine recorded, refused by name when the network
+    /// opens none of them); the allowed addresses are tried in order, the first that accepts reached.
     fn connect(&mut self, wait: Duration) -> Result<Connection, McpError> {
         let unreached = |e: TlsError, origin: String| match e {
             TlsError::Connect(why) => McpError::Start(format!("{origin} could not be reached: {why}")),
@@ -105,9 +105,11 @@ impl Http {
         if !self.gate.may_look_up(&self.address.host) {
             return Err(self.refused(crate::gate::literal(&self.address.host).map_or(Seen::Unresolved, Seen::At)));
         }
-        let at = nibux_tls::resolve(&self.address).map_err(|e| unreached(e, self.address.origin()))?;
-        self.judged(Seen::At(at.ip()))?;
-        nibux_tls::connect_at(&self.address, at, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()))
+        let all = nibux_tls::resolve(&self.address).map_err(|e| unreached(e, self.address.origin()))?;
+        let allowed: Vec<_> = all.iter().filter(|at| self.gate.judge(&self.address.host, Some(at.ip())) != Some(false)).copied().collect();
+        let Some(first) = allowed.first() else { return Err(self.refused(Seen::At(all[0].ip()))) };
+        self.judged(Seen::At(first.ip()))?;
+        nibux_tls::connect_any(&self.address, &allowed, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()))
     }
 
     /// The network's verdict on this server's host as it was `seen`, recorded when it is not this machine; a refusal,
