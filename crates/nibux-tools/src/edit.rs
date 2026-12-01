@@ -82,9 +82,18 @@ pub(crate) fn numbered(content: &str) -> String {
     content.split_inclusive('\n').enumerate().map(|(i, line)| format!("{}\t{line}", i + 1)).collect()
 }
 
-/// The file's text, read by a confined `cat`: what the profile refuses to read, the editor does not read.
+/// The file's text, read by a confined `cat`: what the profile refuses to read, the editor does not read. A file
+/// larger than what is kept of a command's output is refused by name: the editor writes back what it read, whole.
 pub(crate) fn read(context: &Context, path: &str, who: &str) -> Result<String, ToolResult> {
-    confined(context, "cat -- \"$NIBUX_EDIT_FILE\"", path, &[], who)
+    let outcome = sandboxed(context, "cat -- \"$NIBUX_EDIT_FILE\"", path, &[])?;
+    if outcome.exit != 0 || outcome.timed_out {
+        return Err(failed(&outcome, path, who));
+    }
+    if outcome.cut > 0 {
+        return Err(ToolResult::error(format!("{who}: {path} is larger than {} MiB, more than the editor reads; nothing \
+                                              changed (the shell reads a part: sed -n, head, tail)", nibux_sandbox::MOST_KEPT >> 20)));
+    }
+    Ok(outcome.output)
 }
 
 /// The exit code of a fresh write that found the file there (EEXIST's number): the writer says it, never a reading
@@ -107,16 +116,6 @@ fn write(context: &Context, path: &str, content: &str, fresh: bool, who: &str) -
         0 if !outcome.timed_out => Ok(()),
         EXISTS if fresh => Err(ToolResult::error(format!("{who}: {path} exists: `create` never writes over a file (use replace or insert)"))),
         _ => Err(failed(&outcome, path, who)),
-    }
-}
-
-/// `command` run confined with the file's path in `NIBUX_EDIT_FILE`: its output, or the refusal with its words.
-fn confined(context: &Context, command: &str, path: &str, input: &[u8], who: &str) -> Result<String, ToolResult> {
-    let outcome = sandboxed(context, command, path, input)?;
-    if outcome.exit == 0 && !outcome.timed_out {
-        Ok(outcome.output)
-    } else {
-        Err(failed(&outcome, path, who))
     }
 }
 

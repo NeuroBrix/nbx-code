@@ -34,7 +34,8 @@ A hook is a shell command attached to a moment of the session. Hooks live in `~/
 `matcher` is a pattern on the tool's name (`*` any characters: `mcp__*`); without it, every tool.
 
 A hook reads one JSON object on its standard input (the event, the tool and its arguments, the output after a call,
-the task or the final answer). It has `NIBUX_PROJECT_DIR` in its environment.
+the task or the final answer). It has `NIBUX_PROJECT_DIR` in its environment. What it prints reaches the model cut at 30 000 bytes, and NBX Code
+never holds more than 16 MiB of it (see [sandbox.md](sandbox.md#limits)).
 
 **Hooks run inside the sandbox**, under the session's level and network setting. A hook can do nothing the agent
 could not do. Their output is recorded, so a session with hooks still replays with `nibux verify`, and replaying
