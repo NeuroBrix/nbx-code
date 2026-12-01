@@ -181,6 +181,7 @@ dependencies = [
  "rcgen",
  "rustls",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -287,6 +288,8 @@ name = "nibux-sandbox"
 version = "0.1.0"
 dependencies = [
  "nibux-proxy",
+ "ring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

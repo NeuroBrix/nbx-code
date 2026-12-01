@@ -55,8 +55,7 @@ pub(crate) fn run(context: &Context, name: &str, arguments: &Value) -> Option<To
     })
 }
 
-const LIST: &str = "cd -- \"$NIBUX_ROOT\" && find . \\( -path ./.git -o -path ./.nibux \\) -prune -o -type f -print";
-const GREP: &str = "cd -- \"$NIBUX_ROOT\" && grep -rnIF --exclude-dir=.git --exclude-dir=.nibux -e \"$NIBUX_TEXT\" .";
+use crate::scripts::{GREP, LIST};
 
 fn find(context: &Context, pattern: &str) -> Result<String, ToolResult> {
     let (listed, _) = confined(context, LIST, "", "find")?;
@@ -90,7 +89,7 @@ fn split_notes<'a>(output: &'a str, note: &str) -> (Vec<&'a str>, String) {
 /// (grep says 1 for "nothing found", 2 when a file was refused); the time limit is.
 fn confined(context: &Context, command: &str, wanted: &str, who: &str) -> Result<(String, i32), ToolResult> {
     let mut env = context.env.clone();
-    env.push(("NIBUX_ROOT".to_string(), context.policy.project.display().to_string()));
+    env.push(("NIBUX_ROOT".to_string(), nibux_sandbox::command_path(&context.policy.project).display().to_string()));
     env.push(("NIBUX_TEXT".to_string(), wanted.to_string()));
     let outcome = nibux_sandbox::run(command, &context.policy, &env, context.limit)
         .map_err(|refusal| ToolResult::error(refusal.to_string()))?;

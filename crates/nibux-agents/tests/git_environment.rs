@@ -6,6 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod common;
+use common::{for_sh, plain};
+
 const INHERITED: [(&str, &str); 3] = [("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "filter.x.clean"), ("GIT_CONFIG_VALUE_0", "")];
 
 fn git(dir: &Path, args: &[&str]) {
@@ -21,7 +24,7 @@ fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nibux-agents-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    plain(&dir.canonicalize().unwrap())
 }
 
 #[test]
@@ -35,7 +38,7 @@ fn an_inherited_git_dir_or_config_variable_does_not_reach_nibuxs_git() {
     let marker = temp("wt-env-marker").join("MARKER");
     std::env::set_var("GIT_DIR", temp("wt-env-elsewhere"));
     for (name, value) in INHERITED {
-        std::env::set_var(name, if value.is_empty() { format!("touch {}; cat", marker.display()) } else { value.to_string() });
+        std::env::set_var(name, if value.is_empty() { format!("touch {}; cat", for_sh(&marker)) } else { value.to_string() });
     }
     let place = Place::make(Isolation::Worktree, &p, &format!("test-env-{}", std::process::id())).expect("GIT_DIR ignored");
     let wt = place.worktree().unwrap().to_path_buf();

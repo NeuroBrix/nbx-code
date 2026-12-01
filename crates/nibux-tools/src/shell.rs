@@ -4,15 +4,24 @@ use crate::{text, Context, Effect, ToolResult, ToolSpec};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// Printed by the wrapper when the command ends, however it ends: where the shell stood.
-const MARK: char = '\u{1f}';
+use crate::scripts::MARK;
+
+/// What the shell tool says of itself: its language (Windows: PowerShell), then the rules the sandbox keeps.
+macro_rules! rules {
+    () => {
+        " The working directory persists from one call to the next; exported variables do not. The command is \
+         confined: it cannot write outside the project nor into .git, and has no network unless the session allows it."
+    };
+}
+#[cfg(unix)]
+const DESCRIPTION: &str = concat!("Run one shell command line in the project.", rules!());
+#[cfg(windows)]
+const DESCRIPTION: &str = concat!("Run one Windows PowerShell command line in the project.", rules!());
 
 pub(crate) fn spec() -> ToolSpec {
     ToolSpec {
         name: "shell",
-        description: "Run one shell command line in the project. The working directory persists from one call to \
-                      the next; exported variables do not. The command is confined: it cannot write outside the \
-                      project nor into .git, and has no network unless the session allows it.",
+        description: DESCRIPTION,
         parameters: json!({"type": "object", "required": ["command"], "additionalProperties": false,
                            "properties": {"command": {"type": "string", "description": "the command line"}}}),
         effect: Effect::RunsProcess,
@@ -25,9 +34,9 @@ pub(crate) fn run(context: &mut Context, arguments: &Value) -> ToolResult {
         Ok(command) => command,
         Err(refusal) => return refusal,
     };
-    let wrapped = format!("trap 'printf \"\\n{MARK}%s{MARK}\" \"$PWD\"' EXIT\ncd -- \"$NIBUX_CWD\" || exit 97\n{command}\n");
+    let wrapped = crate::scripts::shell(command);
     let mut env = context.env.clone();
-    env.push(("NIBUX_CWD".to_string(), context.cwd.display().to_string()));
+    env.push(("NIBUX_CWD".to_string(), nibux_sandbox::command_path(&context.cwd).display().to_string()));
     let outcome = match nibux_sandbox::run(&wrapped, &context.policy, &env, context.limit) {
         Ok(outcome) => outcome,
         Err(refusal) => return ToolResult::error(refusal.to_string()),

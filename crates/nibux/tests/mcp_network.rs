@@ -2,7 +2,7 @@
 //! a server on an address of this machine that is not a loopback one stands for a remote host. `--network none`:
 //! refused by name, said on screen and in the header; `--network proxy` with the host in the test's
 //! `~/.nibux/network.json`: reached, one line on screen, recorded in the header; not listed: refused.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 mod common;
 #[path = "../../nibux-tls/tests/support/mod.rs"]
 mod support;
@@ -44,7 +44,7 @@ fn project(name: &str, url: &str, allow: &[&str]) -> PathBuf {
     fs::create_dir_all(dir.join("user")).unwrap();
     fs::write(dir.join("user/mcp.json"), json!({"mcpServers": {"far": {"url": url}}}).to_string()).unwrap();
     fs::write(dir.join("user/network.json"), json!({"allow": allow}).to_string()).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 fn exec(p: &Path, extra: &[&str]) -> Output {
@@ -64,7 +64,7 @@ fn header(out: &Output) -> Value {
 
 /// The remote-looking server, or None (said skipped) without bubblewrap or an address but loopback.
 fn remote(test: &str) -> Option<(IpAddr, u16, support::Seen)> {
-    if !common::bubblewrap(test) { return None; }
+    if !common::test_home(test) { return None; }
     let Some(ip) = support::non_loopback_ip() else {
         common::skipped(test, "lan", "this machine has no address but loopback");
         return None;

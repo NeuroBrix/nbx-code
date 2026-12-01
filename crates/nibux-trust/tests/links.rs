@@ -1,9 +1,11 @@
 //! A link under `.nibux/` is fingerprinted by what it reaches, as the loaders follow it; a link that
 //! leaves the project is refused by name; a loop of links ends.
-#![cfg(unix)]
+//! On Windows a folder link is a junction, a file link a symbolic one (`testing/symlink.rs`).
+#[path = "../../../testing/symlink.rs"]
+mod links;
+use links::symlink;
 use nibux_trust::{read_inside, Inventory, Status, Store};
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 fn world(name: &str) -> (PathBuf, PathBuf, PathBuf) {

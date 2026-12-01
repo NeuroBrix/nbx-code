@@ -1,8 +1,8 @@
 //! A long-lived program started confined (design page §26), and the ONE way it is stopped: its whole process group
-//! killed, the leader reaped, then what was made for it removed. Its drop stops it; so does a `Stopper`, from another
+//! (on Windows, its job) killed, the leader reaped, then what was made for it removed. Its drop stops it; so does a `Stopper`, from another
 //! thread (a second Ctrl-C, which exits without running any drop).
 use crate::{placeholder, process};
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use std::process::{ChildStderr, ChildStdin, ChildStdout};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 /// A long-lived program started confined: its pipes, and what was stripped from its environment.
@@ -18,7 +18,7 @@ pub struct Running {
 
 /// The program and what was made for it, removed once it is stopped.
 struct Group {
-    child: Child,
+    leader: process::Leader,
     stopped: bool,
     scratch: Option<process::Scratch>,
     /// The empty directories made for it: removed after the program is stopped.
@@ -31,17 +31,14 @@ pub struct Stopper(Weak<Mutex<Group>>);
 
 impl Group {
     fn exited(&mut self) -> Option<i32> {
-        self.child.try_wait().ok().flatten().map(|status| status.code().unwrap_or(-1))
+        self.leader.exited()
     }
 
     fn stop(&mut self) {
         if self.stopped {
             return;
         }
-        if self.exited().is_none() {
-            process::stop_group(self.child.id());
-        }
-        let _ = self.child.wait();
+        self.leader.stop();
         self.held = None;
         self.scratch = None;
         self.stopped = true;
@@ -53,9 +50,9 @@ fn locked(group: &Mutex<Group>) -> MutexGuard<'_, Group> {
 }
 
 impl Running {
-    pub(crate) fn new(mut child: Child, scratch: process::Scratch, held: placeholder::Held, stripped: Vec<(String, String)>) -> Running {
-        let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-        let group = Group { child, stopped: false, scratch: Some(scratch), held: Some(held) };
+    pub(crate) fn new(started: process::Started, scratch: process::Scratch, held: placeholder::Held, stripped: Vec<(String, String)>) -> Running {
+        let process::Started { stdin, stdout, stderr, leader } = started;
+        let group = Group { leader, stopped: false, scratch: Some(scratch), held: Some(held) };
         Running { stdin, stdout, stderr, stripped, group: Arc::new(Mutex::new(group)) }
     }
 

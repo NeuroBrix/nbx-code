@@ -1,7 +1,6 @@
 //! What a request asks of the server beyond its messages (design page §36): the sampling, the reasoning
 //! effort, when to compact. Each is set by a flag or a setting, recorded in the header, and replayed by `verify`; a
 //! header without it (an older nibux's) is today's behaviour. Each run has the test's own `~/.nibux` (`common`).
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
 use common::{header_of, model, says, session_of, verified, verified_with, with_header};
@@ -14,7 +13,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(dir.with_extension("user-nibux"));
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 fn nibux(project: &Path) -> Command {
@@ -31,7 +30,7 @@ fn exec(p: &Path, url: &str, more: &[&str]) -> Output {
 
 #[test]
 fn the_sampling_asked_is_sent_recorded_and_replayed_and_a_header_without_it_is_temperature_zero() {
-    if !common::bubblewrap("the_sampling_asked_is_sent_recorded_and_replayed_and_a_header_without_it_is_temperature_zero") {
+    if !common::test_home("the_sampling_asked_is_sent_recorded_and_replayed_and_a_header_without_it_is_temperature_zero") {
         return;
     }
     let p = project("sampling");
@@ -58,7 +57,7 @@ fn the_sampling_asked_is_sent_recorded_and_replayed_and_a_header_without_it_is_t
 
 #[test]
 fn the_sampling_comes_from_a_setting_and_a_value_out_of_range_is_refused_by_name() {
-    if !common::bubblewrap("the_sampling_comes_from_a_setting_and_a_value_out_of_range_is_refused_by_name") {
+    if !common::test_home("the_sampling_comes_from_a_setting_and_a_value_out_of_range_is_refused_by_name") {
         return;
     }
     let p = project("samplingset");
@@ -83,7 +82,7 @@ fn models(owned_by: &str) -> serde_json::Value {
 
 #[test]
 fn the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_replayed() {
-    if !common::bubblewrap("the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_replayed") {
+    if !common::test_home("the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_replayed") {
         return;
     }
     let p = project("effort");
@@ -115,7 +114,7 @@ fn the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_repla
 
 #[test]
 fn the_effort_param_setting_wins_over_the_server_and_server_sends_nothing() {
-    if !common::bubblewrap("the_effort_param_setting_wins_over_the_server_and_server_sends_nothing") {
+    if !common::test_home("the_effort_param_setting_wins_over_the_server_and_server_sends_nothing") {
         return;
     }
     let p = project("effortset");
@@ -142,7 +141,7 @@ fn the_effort_param_setting_wins_over_the_server_and_server_sends_nothing() {
 
 #[test]
 fn compact_at_compacts_at_its_share_of_the_window_is_recorded_and_replayed() {
-    if !common::bubblewrap("compact_at_compacts_at_its_share_of_the_window_is_recorded_and_replayed") {
+    if !common::test_home("compact_at_compacts_at_its_share_of_the_window_is_recorded_and_replayed") {
         return;
     }
     let p = project("compactat");

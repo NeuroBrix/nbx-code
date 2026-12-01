@@ -38,12 +38,24 @@ pub struct ProxyPlace {
 /// A variable whose NAME contains one of these (any case) is removed from the child's environment.
 const SECRET_PATTERNS: [&str; 9] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE", "PRIVATE"];
 
-/// Under the home, never readable (below the full-access level): where credentials live.
+/// Under the home, never readable (below the full-access level): where credentials live, on every system (a name
+/// absent on this machine is skipped): Unix's dot folders, macOS's keychains, and on Windows the folders the same
+/// tools use under `AppData` with the system's own credential stores, vault and DPAPI keys, PowerShell's secret
+/// store; git's credential store, Azure, Vault, Terraform, cargo's registry token, PostgreSQL's password file, and
+/// Firefox's profiles (its saved logins) on the three systems.
 /// nibux's own files under `~/.nibux/` are on it too: `mcp.json` may hold a server's `Authorization` header, `hooks.json`
 /// and `trusted.json` say what runs and what is trusted.
-const HOME_SECRETS: [&str; 15] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
-                                  ".npmrc", ".pypirc", "Library/Keychains", ".nibux/mcp.json", ".nibux/hooks.json",
-                                  ".nibux/trusted.json", ".nibux/settings.json"];
+const HOME_SECRETS: [&str; 36] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
+                                  ".npmrc", ".pypirc", "Library/Keychains",
+                                  ".git-credentials", ".config/git/credentials", ".azure", ".vault-token", ".terraform.d",
+                                  "AppData/Roaming/GitHub CLI", "AppData/Roaming/gcloud", "AppData/Roaming/gnupg",
+                                  "AppData/Roaming/Microsoft/Credentials", "AppData/Local/Microsoft/Credentials",
+                                  "AppData/Roaming/Microsoft/Protect", "AppData/Roaming/NuGet",
+                                  ".cargo/credentials", ".cargo/credentials.toml", ".pgpass", ".mozilla",
+                                  "Library/Application Support/Firefox", "AppData/Roaming/Mozilla",
+                                  "AppData/Local/Microsoft/Vault", "AppData/Roaming/Microsoft/Vault",
+                                  "AppData/Local/Microsoft/PowerShell/secretmanagement",
+                                  ".nibux/mcp.json", ".nibux/hooks.json", ".nibux/trusted.json", ".nibux/settings.json"];
 
 /// Under the home, never readable unless the person opens one (`with_opened`): the person's own files (documents,
 /// downloads, photos, mail, messages, the trash). macOS and Linux names; a name absent on this machine is skipped.
@@ -54,7 +66,9 @@ const HOME_PERSONAL: [&str; 15] = ["Desktop", "Documents", "Downloads", "Picture
 
 /// Inside the project, never readable (below the full-access level): file NAMES that hold secrets, as regular
 /// expressions over one path component.
-const PROJECT_SECRETS: [&str; 3] = [r"\.env(\.[^/]*)?", r"[^/]*\.pem", r"id_[^/]*"];
+/// In any case (Windows and macOS name `.ENV` and `.env` the same file), spelt with classes so every regular-expression
+/// dialect reads it the same.
+const PROJECT_SECRETS: [&str; 3] = [r"\.[eE][nN][vV](\.[^/]*)?", r"[^/]*\.[pP][eE][mM]", r"[iI][dD]_[^/]*"];
 
 /// Inside the project, never writable: git's own state, and nibux's (its journal and its permission rules).
 const PROJECT_READ_ONLY: [&str; 2] = [".git", ".nibux"];
@@ -144,6 +158,33 @@ impl Policy {
 mod secrets {
     use super::is_secret_path;
     use std::path::Path;
+
+    /// Where the usual tools keep a person's credentials on Windows (under the profile, `AppData\\Roaming` and the
+    /// profile's root), and the git credential store on every system: each a secret of the home.
+    #[test]
+    fn the_credential_stores_of_windows_and_git_are_secrets_of_the_home() {
+        let (home, project) = (Path::new("/h"), Path::new("/p"));
+        for place in ["AppData/Roaming/GitHub CLI/hosts.yml", "AppData/Roaming/gcloud/credentials.db",
+                      "AppData/Roaming/gnupg/private-keys-v1.d/k.key", "AppData/Roaming/Microsoft/Credentials/c",
+                      "AppData/Local/Microsoft/Credentials/c", "AppData/Roaming/Microsoft/Protect/k",
+                      "AppData/Roaming/NuGet/NuGet.Config", ".azure/msal_token_cache.json", ".git-credentials",
+                      ".config/git/credentials", ".vault-token", ".terraform.d/credentials.tfrc.json"] {
+            assert!(is_secret_path(home, project, &home.join(place)), "~/{place}");
+        }
+    }
+
+    /// More places credentials are kept: cargo's registry token, PostgreSQL's password file, Firefox's saved logins
+    /// (its profiles on the three systems), the Windows vault and PowerShell's secret store.
+    #[test]
+    fn more_credential_stores_are_secrets_of_the_home() {
+        let (home, project) = (Path::new("/h"), Path::new("/p"));
+        for place in [".cargo/credentials", ".cargo/credentials.toml", ".pgpass", ".mozilla/firefox/x.default/logins.json",
+                      "Library/Application Support/Firefox/Profiles/x/key4.db", "AppData/Roaming/Mozilla/Firefox/Profiles/x/logins.json",
+                      "AppData/Local/Microsoft/Vault/v", "AppData/Roaming/Microsoft/Vault/v",
+                      "AppData/Local/Microsoft/PowerShell/secretmanagement/localstore/s"] {
+            assert!(is_secret_path(home, project, &home.join(place)), "~/{place}");
+        }
+    }
 
     /// The person's settings file may hold the proxy's credentials: as hidden as their MCP and hook files.
     #[test]

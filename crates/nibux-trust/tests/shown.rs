@@ -1,10 +1,14 @@
 //! What the trust question shows. A name from a cloned repository cannot repaint
 //! the terminal (each control character escaped: one file is one line), and each kind present says in one plain line
 //! what it can do.
-#![cfg(unix)]
+//! Windows refuses the C0 control characters (`\x1b`, a newline…) in a name and takes the C1 ones (U+0080 to U+009F:
+//! U+009B is the one-byte CSI, U+0085 a line end): there the two tests of names use those. A folder link is a
+//! junction there, a file link a symbolic one (`testing/symlink.rs`).
+#[path = "../../../testing/symlink.rs"]
+mod links;
+use links::symlink;
 use nibux_trust::{safe, Inventory};
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 fn project(name: &str) -> PathBuf {
@@ -38,6 +42,7 @@ fn every_control_character_is_escaped() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_name_cannot_repaint_the_terminal_and_one_file_is_one_line() {
     let p = project("names");
@@ -51,12 +56,37 @@ fn a_name_cannot_repaint_the_terminal_and_one_file_is_one_line() {
     assert_eq!(shown.lines().filter(|l| l.starts_with("    .nibux/")).count(), 3, "one line per file: {shown}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_leaving_the_project_is_named_safely() {
     let p = project("leaving");
     symlink("/etc/hosts", p.join(".nibux/evil\x1b]0;title\x07")).unwrap();
     let why = Inventory::of(&p).unwrap_err();
     assert!(!raw_control(&why) && why.contains(".nibux/evil\\x1b]0;title\\x07"), "{why:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_name_cannot_repaint_the_terminal_and_one_file_is_one_line() {
+    let p = project("names");
+    put(&p.join(".nibux/commands/x\u{9b}2J\u{9b}Hfine\u{85}    .nibux/commands/ok.md"), "body");
+    put(&p.join(".nibux/hooks.json"), "{}");
+    symlink("hooks.json", p.join(".nibux/l\u{9b}31m")).unwrap();
+    let shown = Inventory::of(&p).unwrap().shown();
+    assert!(!raw_control(&shown), "{shown:?}");
+    assert!(shown.contains(".nibux/commands/x\\x9b2J\\x9bHfine\\x85    .nibux/commands/ok.md\n"), "{shown}");
+    assert!(shown.contains(".nibux/l\\x9b31m -> .nibux/hooks.json"), "{shown}");
+    assert_eq!(shown.lines().filter(|l| l.starts_with("    .nibux/")).count(), 3, "one line per file: {shown}");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_link_leaving_the_project_is_named_safely() {
+    let p = project("leaving");
+    let hosts = std::path::Path::new(&std::env::var("SystemRoot").unwrap()).join(r"System32\drivers\etc\hosts");
+    symlink(hosts, p.join(".nibux/evil\u{9b}]0;title\u{9c}")).unwrap();
+    let why = Inventory::of(&p).unwrap_err();
+    assert!(!raw_control(&why) && why.contains(".nibux/evil\\x9b]0;title\\x9c"), "{why:?}");
 }
 
 #[test]

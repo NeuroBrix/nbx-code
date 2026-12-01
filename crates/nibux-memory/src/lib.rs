@@ -275,10 +275,10 @@ impl Catalogue {
     /// A path as the model and the person read it: relative to the project, or under `~`.
     pub fn shown(&self, path: &Path) -> String {
         if let Ok(rel) = path.strip_prefix(&self.project) {
-            return rel.display().to_string();
+            return slashed(rel);
         }
         match path.strip_prefix(&self.home) {
-            Ok(rel) => format!("~/{}", rel.display()),
+            Ok(rel) => format!("~/{}", slashed(rel)),
             Err(_) => path.display().to_string(),
         }
     }
@@ -302,4 +302,10 @@ pub(crate) fn bounded(text: &str, what: &str) -> String {
         cut -= 1;
     }
     format!("{}\n[{what} is cut here: {cut} of its {} bytes are shown]", &text[..cut], text.len())
+}
+
+/// A relative path with `/` between its parts on every system: the model and the journal read the same text whether
+/// the session ran on Unix or on Windows (a journal replays on either).
+fn slashed(rel: &Path) -> String {
+    rel.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
 }

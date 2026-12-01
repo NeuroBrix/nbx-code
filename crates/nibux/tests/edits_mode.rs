@@ -1,7 +1,6 @@
 //! `--approve edits` (design page §36): the file tools write without asking; whatever runs a process asks
 //! (in `exec`, nobody answers: refused, the model told). Through the permissions brick, as a mode. The test's own
 //! `~/.nibux` (`common`).
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
 use common::{header_of, model, says, session_of, verified_with};
@@ -14,13 +13,13 @@ fn call(id: &str, name: &str, arguments: Value) -> Value {
 
 #[test]
 fn under_edits_a_file_is_written_without_a_human_and_a_command_is_refused() {
-    if !common::bubblewrap("under_edits_a_file_is_written_without_a_human_and_a_command_is_refused") {
+    if !common::test_home("under_edits_a_file_is_written_without_a_human_and_a_command_is_refused") {
         return;
     }
     let p = std::env::temp_dir().join(format!("nibux-edits-bin-{}", std::process::id()));
     let _ = fs::remove_dir_all(&p);
     fs::create_dir_all(&p).unwrap();
-    let p = p.canonicalize().unwrap();
+    let p = common::real(&p);
     fs::write(p.join("notes.txt"), "alpha\n").unwrap();
     let user = p.with_extension("user-nibux");
     let (url, _) = model(vec![call("c1", "replace", json!({"path": "notes.txt", "old": "alpha", "new": "beta"})),

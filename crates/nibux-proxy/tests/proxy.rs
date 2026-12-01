@@ -3,6 +3,7 @@
 use nibux_proxy::{AllowList, Proxy};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::thread;
 use std::time::Duration;
@@ -107,6 +108,7 @@ fn a_plain_request_is_forwarded_in_origin_form() {
     assert!(answer.contains("saw: GET /index.html HTTP/1.1"), "the upstream gets the origin form: {answer}");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_unix_socket_serves_the_same() {
     let up = upstream(true);
@@ -125,6 +127,7 @@ fn the_unix_socket_serves_the_same() {
     assert_eq!(&back, b"pong");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_bridge_passes_a_local_port_to_the_socket_and_ends_with_the_commands_code() {
     let up = upstream(true);

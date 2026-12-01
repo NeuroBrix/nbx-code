@@ -34,7 +34,7 @@ wins:
 1. `~/.nibux/settings.json` (yours);
 2. `<project>/.nibux/settings.json` (the project's: asked about first, see [trust.md](trust.md));
 3. `<project>/.nibux/settings.local.json` (yours, in this project; git ignores it);
-4. `NIBUX_<KEY>` variables: `NIBUX_MODEL`, `NIBUX_BASE_URL`, `NIBUX_MAX_TOKENS`… (a list separated by `:`);
+4. `NIBUX_<KEY>` variables: `NIBUX_MODEL`, `NIBUX_BASE_URL`, `NIBUX_MAX_TOKENS`… (a list separated by `:`, by `;` on Windows);
 5. the command line.
 
 Four keys are yours only, never a project's files (2 and 3 are refused by name): `api_key_file`, `ca_file`,

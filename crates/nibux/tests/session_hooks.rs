@@ -1,6 +1,5 @@
 //! SessionStart and Stop hooks (design page §31), through the `nibux` command against a scripted model: what they
-//! said is recorded, `verify` replays the record and runs no hook.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+//! said is recorded, `verify` replays the record and runs no hook. The same contract on every system.
 mod common;
 use serde_json::{json, Value};
 use std::fs;
@@ -9,6 +8,13 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Output;
 use std::thread;
+
+/// A Stop hook that sends the model back the first time only (a file it leaves says it did), in the language of the
+/// sandbox's shell (hooks run there). The other hooks here are portable as written.
+#[cfg(unix)]
+const STOPS_ONCE: &str = "test -f stopped_once && exit 0; touch stopped_once; echo 'run the tests first'; exit 2";
+#[cfg(windows)]
+const STOPS_ONCE: &str = "if (Test-Path stopped_once) { exit 0 }; Set-Content stopped_once x; 'run the tests first'; exit 2";
 
 /// A model that answers each connection with the next scripted completion (as an event stream).
 fn model(answers: Vec<Value>) -> String {
@@ -41,7 +47,7 @@ fn project(name: &str, hooks: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join(".nibux")).unwrap();
     fs::write(dir.join(".nibux/hooks.json"), hooks).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 /// `nibux` in a test project. These projects are the person's own: an `exec` trusts their `.nibux/` for its run
@@ -68,7 +74,7 @@ fn verifies(p: &std::path::Path, session: &std::path::Path) {
 
 #[test]
 fn a_session_start_hooks_words_are_in_the_system_message_and_the_header_and_the_session_verifies() {
-    if !common::bubblewrap("a_session_start_hooks_words_are_in_the_system_message_and_the_header_and_the_session_verifies") { return; }
+    if !common::test_home("a_session_start_hooks_words_are_in_the_system_message_and_the_header_and_the_session_verifies") { return; }
     let p = project("start", r#"{"hooks": {"SessionStart": [{"command": "echo 'Branch: main; test with make check'"}]}}"#);
     let url = model(vec![json!({"content": "Done."})]);
     let out = nibux(&p, &["exec", "Do it.", "--base-url", &url, "--model", "scripted"]);
@@ -83,7 +89,7 @@ fn a_session_start_hooks_words_are_in_the_system_message_and_the_header_and_the_
 
 #[test]
 fn a_session_start_hook_that_exits_2_refuses_the_session_by_name() {
-    if !common::bubblewrap("a_session_start_hook_that_exits_2_refuses_the_session_by_name") { return; }
+    if !common::test_home("a_session_start_hook_that_exits_2_refuses_the_session_by_name") { return; }
     let p = project("refused", r#"{"hooks": {"SessionStart": [{"command": "echo 'the repository is frozen'; exit 2"}]}}"#);
     let out = nibux(&p, &["exec", "Do it.", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted"]);
     assert_eq!(out.status.code(), Some(64));
@@ -92,8 +98,8 @@ fn a_session_start_hook_that_exits_2_refuses_the_session_by_name() {
 
 #[test]
 fn a_stop_hook_sends_the_model_back_once_then_lets_it_end_and_the_session_verifies() {
-    if !common::bubblewrap("a_stop_hook_sends_the_model_back_once_then_lets_it_end_and_the_session_verifies") { return; }
-    let p = project("stop", r#"{"hooks": {"Stop": [{"command": "test -f stopped_once && exit 0; touch stopped_once; echo 'run the tests first'; exit 2"}]}}"#);
+    if !common::test_home("a_stop_hook_sends_the_model_back_once_then_lets_it_end_and_the_session_verifies") { return; }
+    let p = project("stop", &json!({"hooks": {"Stop": [{"command": STOPS_ONCE}]}}).to_string());
     let url = model(vec![json!({"content": "Done."}), json!({"content": "Tests run, all green."})]);
     let out = nibux(&p, &["exec", "Do it.", "--base-url", &url, "--model", "scripted"]);
     assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
@@ -109,7 +115,7 @@ fn a_stop_hook_sends_the_model_back_once_then_lets_it_end_and_the_session_verifi
 
 #[test]
 fn a_stop_hook_that_never_lets_go_ends_the_task_by_name_after_three_rounds() {
-    if !common::bubblewrap("a_stop_hook_that_never_lets_go_ends_the_task_by_name_after_three_rounds") { return; }
+    if !common::test_home("a_stop_hook_that_never_lets_go_ends_the_task_by_name_after_three_rounds") { return; }
     let p = project("never", r#"{"hooks": {"Stop": [{"command": "echo 'not yet'; exit 2"}]}}"#);
     let url = model(vec![json!({"content": "Done."}), json!({"content": "Done."}), json!({"content": "Done."}), json!({"content": "Done."})]);
     let out = nibux(&p, &["exec", "Do it.", "--base-url", &url, "--model", "scripted"]);

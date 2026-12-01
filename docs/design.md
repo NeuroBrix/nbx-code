@@ -25,7 +25,7 @@ are never in the same crate.
 | 10 | `nibux-codemode` | a program written by the model against generated bindings of the tools | `bindings(specs) -> source`; `run(program, sandbox) -> result` | code mode | 3 |
 | 11 | `nibux-mcp`, `nibux-skills`, `nibux-acp` | extensions: MCP client; skills (folders of instructions); ACP for an IDE | each adds tools or a front door through one plugin interface of brick 5 / brick 8 | extensions | 4 |
 | 12 | `nibux-agents` | sub-agents: own context each; a git worktree per parallel task; a router handing tickets with a mandate | `dispatch(ticket) -> worker journal`; a worker is brick 7 with its own journal and sandbox root | sub-agents | 4 |
-| 13 | sandbox drivers Linux (bubblewrap + seccomp + Landlock) and Windows (restricted token + ACL) | brick 3's contract on the two other systems | same policy data, same escape tests | local sandbox | 5 |
+| 13 | sandbox drivers Linux (bubblewrap + seccomp + Landlock) and Windows (AppContainer + Job Object + access lists) | brick 3's contract on the two other systems | same policy data, same escape tests | local sandbox | 5 |
 | 14 | `nibux-measure` | compares two versions of the AGENT (its loop, prompts and tools) on one model, minimal tool set | never ranks a model | measure | 5 |
 
 ## 2. What is ours, what is taken
@@ -620,11 +620,21 @@ connection is one journal event (host, port, allowed or refused). The child gets
 (`HTTP(S)_PROXY`) and nothing else: under Linux the seccomp filter still refuses inet sockets except to the proxy's
 loopback port; under Seatbelt, only `localhost:<proxy port>` is allowed. *(Built in §22.)*
 
-**Windows (0.1.0):** through WSL2, where the Linux enforcer runs. Native Windows is refused by name with the
-instruction ("install WSL2 and run nibux inside it"). Restricted tokens with ACLs come in a later lot.
+**Windows (0.1.0):** native, x86_64 and arm64. Each command runs in an AppContainer (one per level, per person),
+inside a Job Object that ends it with every process it started. An AppContainer holds no capability, so it has no
+network; it reaches a file only where the file's access list names it. The project (and each `--read` folder) gets
+an entry for the container, read or modify by level. A deny entry naming an AppContainer is ignored by Windows
+(seen on both runners, placed first too), so `.git`, `.nibux` and each secret file are cut out of the project's
+inheritance instead (their own entries kept, the container's removed; `.git` and `.nibux` keep read). Every change
+is written first in a per-process ledger under `~/.nibux` and put back at release, at exit, or by the next start
+after a kill; no ledger, no command. The changes under one home are made under its lock, since two nibux of one
+person share the containers. The shell is Windows PowerShell 5.1, started with a prologue that stands it on a
+`Project:` drive (it cannot stand on a path whose folders above it the container cannot read). `--network proxy` is
+refused on Windows in 0.1.0. A restricted token alone was not chosen: it would still let a command reach every file
+the person can. WSL2 stays possible: there the Linux enforcer runs.
 
 **Credentials** (every system, by default): `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.config/gh`,
-`~/.config/gcloud`, `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, the keychains. They are unreadable, and the
+`~/.config/gcloud`, `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.azure`, `~/.vault-token`, `~/.terraform.d`, the keychains, on Windows also the same tools' folders under `AppData\Roaming` (GitHub CLI, gcloud, gnupg, NuGet) and the system's credential stores and keys (`Microsoft\Credentials`, `Microsoft\Protect`). They are unreadable, and the
 variables whose names say secret are stripped.
 
 **The home on Linux:** `id -u`, then `getent passwd <uid>`, the sixth field (built).

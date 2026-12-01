@@ -22,6 +22,7 @@ mod bound;
 mod edit;
 mod full;
 mod hunk;
+mod scripts;
 mod shell;
 
 use nibux_sandbox::Policy;

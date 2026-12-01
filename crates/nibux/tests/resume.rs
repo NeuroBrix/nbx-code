@@ -2,7 +2,6 @@
 //! <journal>` go on ON THE SAME journal, with the settings its header recorded; a model or an effort given on the
 //! command line is a switch recorded in each task's event, so `verify` still replays the whole journal. Each run has
 //! the test's own `~/.nibux` (`common`).
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
 use common::{header_of, model, model_with, says, session_of, verified, verified_with};
@@ -18,7 +17,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(dir.with_extension("user-nibux"));
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 fn said(out: &Output) -> String {
@@ -47,7 +46,7 @@ fn shell(id: &str, command: &str) -> Value {
 /// runs; the same flags given again (the person's confirmation for this run) continue it, on the same journal.
 #[test]
 fn exec_continue_appends_one_task_to_the_last_session_with_its_recorded_settings_and_it_verifies() {
-    if !common::bubblewrap("exec_continue_appends_one_task_to_the_last_session_with_its_recorded_settings_and_it_verifies") {
+    if !common::test_home("exec_continue_appends_one_task_to_the_last_session_with_its_recorded_settings_and_it_verifies") {
         return;
     }
     let p = project("continue");
@@ -77,7 +76,7 @@ fn exec_continue_appends_one_task_to_the_last_session_with_its_recorded_settings
 
 #[test]
 fn a_model_or_an_effort_given_on_resume_is_a_switch_recorded_per_task_and_replayed() {
-    if !common::bubblewrap("a_model_or_an_effort_given_on_resume_is_a_switch_recorded_per_task_and_replayed") {
+    if !common::test_home("a_model_or_an_effort_given_on_resume_is_a_switch_recorded_per_task_and_replayed") {
         return;
     }
     let p = project("switch");
@@ -99,7 +98,7 @@ fn a_model_or_an_effort_given_on_resume_is_a_switch_recorded_per_task_and_replay
 
 #[test]
 fn a_recorded_setting_given_again_on_resume_is_refused_by_name() {
-    if !common::bubblewrap("a_recorded_setting_given_again_on_resume_is_refused_by_name") {
+    if !common::test_home("a_recorded_setting_given_again_on_resume_is_refused_by_name") {
         return;
     }
     let p = project("fixed");
@@ -115,7 +114,7 @@ fn a_recorded_setting_given_again_on_resume_is_refused_by_name() {
 
 #[test]
 fn chat_resume_goes_on_on_the_same_journal_and_it_verifies() {
-    if !common::bubblewrap("chat_resume_goes_on_on_the_same_journal_and_it_verifies") {
+    if !common::test_home("chat_resume_goes_on_on_the_same_journal_and_it_verifies") {
         return;
     }
     let p = project("chat");
@@ -134,7 +133,7 @@ fn chat_resume_goes_on_on_the_same_journal_and_it_verifies() {
 
 #[test]
 fn a_torn_journal_or_no_session_at_all_is_refused_by_name_and_nothing_is_appended() {
-    if !common::bubblewrap("a_torn_journal_or_no_session_at_all_is_refused_by_name_and_nothing_is_appended") {
+    if !common::test_home("a_torn_journal_or_no_session_at_all_is_refused_by_name_and_nothing_is_appended") {
         return;
     }
     let p = project("torn");
@@ -154,7 +153,7 @@ fn a_torn_journal_or_no_session_at_all_is_refused_by_name_and_nothing_is_appende
 
 #[test]
 fn trust_is_checked_again_when_a_session_is_continued() {
-    if !common::bubblewrap("trust_is_checked_again_when_a_session_is_continued") {
+    if !common::test_home("trust_is_checked_again_when_a_session_is_continued") {
         return;
     }
     let p = project("trust");
@@ -174,7 +173,7 @@ fn trust_is_checked_again_when_a_session_is_continued() {
 /// (exit 64) before anything is asked, and the journal gets nothing.
 #[test]
 fn a_header_with_a_repeat_cycle_no_build_writes_is_not_continued() {
-    if !common::bubblewrap("a_header_with_a_repeat_cycle_no_build_writes_is_not_continued") {
+    if !common::test_home("a_header_with_a_repeat_cycle_no_build_writes_is_not_continued") {
         return;
     }
     let p = project("badcycle");

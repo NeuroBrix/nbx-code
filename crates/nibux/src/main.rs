@@ -39,6 +39,7 @@ mod headless;
 mod home;
 mod in_clear;
 mod interrupt;
+mod paths;
 mod proxied;
 mod recorded;
 mod resume;
@@ -57,6 +58,7 @@ every option but --trust-project, --continue and --resume may also be set in ~/.
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(unix)]
     if let [cmd, socket, port, dash, command @ ..] = argv.as_slice() {
         if cmd == "__bridge" && dash == "--" {
             // inside a Linux sandbox's own network: the proxy's bridge (design page §22), never typed by a person
@@ -90,7 +92,7 @@ fn main() -> ExitCode {
 /// The settings under the command line (design page §36): the person's file, the project's two, the variables.
 fn layers() -> Result<Vec<settings::Given>, String> {
     let home = home::from_user_database()?;
-    let project = std::env::current_dir().and_then(|d| d.canonicalize()).map_err(|e| format!("the project directory: {e}"))?;
+    let project = crate::paths::project()?;
     let env: Vec<(String, String)> = std::env::vars().collect();
     settings::below_flags(&home, &project, &env)
 }

@@ -2,7 +2,6 @@
 //! `/config`, `/status`, `/init`, `/memory`, `/resume`, `/tokens`, `/quit`. A built-in is never replaced by a
 //! project's command of its name (refused by name in the header). A switch of model or effort is recorded in each
 //! task's event and replayed by `verify`. Each run has the test's own `~/.nibux` (`common`).
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
 use common::{header_of, model, model_with, says, session_of, verified};
@@ -18,7 +17,7 @@ fn project(name: &str) -> PathBuf {
     let _ = fs::remove_dir_all(dir.with_extension("user-nibux"));
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 fn said(out: &Output) -> String {
@@ -56,7 +55,7 @@ fn call(id: &str, name: &str, arguments: Value) -> Value {
 
 #[test]
 fn help_lists_the_built_ins_then_the_projects_commands_and_skills_and_asks_the_model_nothing() {
-    if !common::bubblewrap("help_lists_the_built_ins_then_the_projects_commands_and_skills_and_asks_the_model_nothing") {
+    if !common::test_home("help_lists_the_built_ins_then_the_projects_commands_and_skills_and_asks_the_model_nothing") {
         return;
     }
     let p = project("help");
@@ -78,7 +77,7 @@ fn help_lists_the_built_ins_then_the_projects_commands_and_skills_and_asks_the_m
 
 #[test]
 fn a_project_command_named_as_a_built_in_is_refused_by_name_and_the_built_in_runs() {
-    if !common::bubblewrap("a_project_command_named_as_a_built_in_is_refused_by_name_and_the_built_in_runs") {
+    if !common::test_home("a_project_command_named_as_a_built_in_is_refused_by_name_and_the_built_in_runs") {
         return;
     }
     let p = project("reserved");
@@ -95,7 +94,7 @@ fn a_project_command_named_as_a_built_in_is_refused_by_name_and_the_built_in_run
 
 #[test]
 fn model_and_effort_switch_the_next_tasks_recorded_in_their_events_and_the_session_verifies() {
-    if !common::bubblewrap("model_and_effort_switch_the_next_tasks_recorded_in_their_events_and_the_session_verifies") {
+    if !common::test_home("model_and_effort_switch_the_next_tasks_recorded_in_their_events_and_the_session_verifies") {
         return;
     }
     let p = project("switch");
@@ -119,7 +118,7 @@ fn model_and_effort_switch_the_next_tasks_recorded_in_their_events_and_the_sessi
 
 #[test]
 fn clear_starts_a_new_journal_and_names_the_old_one() {
-    if !common::bubblewrap("clear_starts_a_new_journal_and_names_the_old_one") {
+    if !common::test_home("clear_starts_a_new_journal_and_names_the_old_one") {
         return;
     }
     let p = project("clear");
@@ -140,7 +139,7 @@ fn clear_starts_a_new_journal_and_names_the_old_one() {
 
 #[test]
 fn compact_compacts_now_as_a_compaction_event_and_the_session_verifies() {
-    if !common::bubblewrap("compact_compacts_now_as_a_compaction_event_and_the_session_verifies") {
+    if !common::test_home("compact_compacts_now_as_a_compaction_event_and_the_session_verifies") {
         return;
     }
     let p = project("compact");
@@ -161,7 +160,7 @@ fn compact_compacts_now_as_a_compaction_event_and_the_session_verifies() {
 
 #[test]
 fn config_says_every_setting_with_where_it_came_from() {
-    if !common::bubblewrap("config_says_every_setting_with_where_it_came_from") {
+    if !common::test_home("config_says_every_setting_with_where_it_came_from") {
         return;
     }
     let p = project("config");
@@ -181,7 +180,7 @@ fn config_says_every_setting_with_where_it_came_from() {
 
 #[test]
 fn status_tokens_and_memory_say_the_session_from_its_journal_and_header() {
-    if !common::bubblewrap("status_tokens_and_memory_say_the_session_from_its_journal_and_header") {
+    if !common::test_home("status_tokens_and_memory_say_the_session_from_its_journal_and_header") {
         return;
     }
     let p = project("status");
@@ -200,7 +199,7 @@ fn status_tokens_and_memory_say_the_session_from_its_journal_and_header() {
 
 #[test]
 fn init_drafts_nibux_md_with_the_read_tools_only_and_never_overwrites_it() {
-    if !common::bubblewrap("init_drafts_nibux_md_with_the_read_tools_only_and_never_overwrites_it") {
+    if !common::test_home("init_drafts_nibux_md_with_the_read_tools_only_and_never_overwrites_it") {
         return;
     }
     let p = project("init");
@@ -226,7 +225,7 @@ fn init_drafts_nibux_md_with_the_read_tools_only_and_never_overwrites_it() {
 
 #[test]
 fn resume_lists_the_projects_sessions_newest_first_and_continues_the_one_chosen() {
-    if !common::bubblewrap("resume_lists_the_projects_sessions_newest_first_and_continues_the_one_chosen") {
+    if !common::test_home("resume_lists_the_projects_sessions_newest_first_and_continues_the_one_chosen") {
         return;
     }
     let p = project("resume");
@@ -245,7 +244,7 @@ fn resume_lists_the_projects_sessions_newest_first_and_continues_the_one_chosen(
 
 #[test]
 fn in_exec_the_chat_only_built_ins_are_refused_by_name_and_the_informative_ones_answer() {
-    if !common::bubblewrap("in_exec_the_chat_only_built_ins_are_refused_by_name_and_the_informative_ones_answer") {
+    if !common::test_home("in_exec_the_chat_only_built_ins_are_refused_by_name_and_the_informative_ones_answer") {
         return;
     }
     let p = project("exec");

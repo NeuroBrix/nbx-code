@@ -230,13 +230,22 @@ mod tests {
         }
     }
 
+    /// A list variable is separated as the system's PATH is: `:` on Unix, `;` on Windows (where `C:` holds a colon).
+    #[cfg(unix)]
+    const LIST: [&str; 3] = ["/a", "/b", ":"];
+    #[cfg(windows)]
+    const LIST: [&str; 3] = [r"C:\a", r"D:\b", ";"];
+    const A: &str = LIST[0];
+    const B: &str = LIST[1];
+    const SEP: &str = LIST[2];
+
     #[test]
     fn a_known_variable_is_read_an_unknown_or_empty_one_passed_over() {
         let env = [("NIBUX_MODEL".to_string(), "m".to_string()), ("NIBUX_PLUGIN_ROOT".to_string(), "/p".to_string()),
-                   ("NIBUX_THEME".to_string(), String::new()), ("NIBUX_READ".to_string(), "/a:/b".to_string())];
+                   ("NIBUX_THEME".to_string(), String::new()), ("NIBUX_READ".to_string(), format!("{A}{SEP}{B}"))];
         let given = from_env(&env);
         assert_eq!(given, vec![Given { key: "model", values: vec!["m".into()], origin: Origin::Env("NIBUX_MODEL".into()) },
-                               Given { key: "read", values: vec!["/a".into(), "/b".into()], origin: Origin::Env("NIBUX_READ".into()) }]);
+                               Given { key: "read", values: vec![A.into(), B.into()], origin: Origin::Env("NIBUX_READ".into()) }]);
     }
 
     #[test]

@@ -19,7 +19,6 @@ use nibux_memory::Isolation;
 use std::collections::hash_map::RandomState;
 use std::fs::DirBuilder;
 use std::hash::{BuildHasher, Hasher};
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -33,10 +32,24 @@ pub enum Place {
     Worktree { repo: PathBuf, path: PathBuf, root: PathBuf },
 }
 
-/// Config given to every git nibux runs (above all the files git reads).
-const HARDENING: [&str; 14] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
+/// Config given to every git nibux runs (above all the files git reads), after its hooks' path (`hooks_path`).
+const HARDENING: [&str; 12] = ["-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
                                "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false",
                                "-c", "submodule.recurse=false", "-c", "diff.external="];
+
+/// The folder git looks in for a hook (`<it>/<hook>`), given so that none can be there: a path that is no folder.
+/// Unix: `/dev/null`, a device.
+#[cfg(unix)]
+fn hooks_path() -> String {
+    "/dev/null".to_string()
+}
+
+/// Windows: nibux's own executable, a file (`/dev/null` there is the folder `\dev\null` of the current drive, which
+/// any user may make); `NUL`, the null device, if it cannot be named.
+#[cfg(windows)]
+fn hooks_path() -> String {
+    std::env::current_exe().map_or_else(|_| "NUL".to_string(), |exe| exe.display().to_string())
+}
 /// The only variables kept from nibux's environment: where git is, and where the person's own config is.
 const KEPT: [&str; 3] = ["PATH", "HOME", "XDG_CONFIG_HOME"];
 /// Set for every git nibux runs.
@@ -56,7 +69,7 @@ fn command(dir: &Path) -> Command {
             c.env(name, value);
         }
     }
-    c.envs(SET).args(HARDENING).arg("-C").arg(dir);
+    c.envs(SET).arg("-c").arg(format!("core.hooksPath={}", hooks_path())).args(HARDENING).arg("-C").arg(dir);
     c
 }
 
@@ -83,9 +96,23 @@ fn written_submodules(path: &Path) -> Result<Vec<String>, String> {
 /// worktree, removed with it: no shared base that a person's other sessions, or another user, would also use.
 fn private_folder(label: &str) -> Result<PathBuf, String> {
     let path = std::env::temp_dir().join(format!("nibux-worktree-{label}-{}", unguessable()));
-    DirBuilder::new().mode(0o700).create(&path)
+    private_builder().create(&path)
         .map_err(|e| format!("{}: the worktree's folder could not be made ({e}): the subagent does not run", path.display()))?;
     Ok(path)
+}
+
+#[cfg(unix)]
+fn private_builder() -> DirBuilder {
+    use std::os::unix::fs::DirBuilderExt;
+    let mut builder = DirBuilder::new();
+    builder.mode(0o700);
+    builder
+}
+
+/// Windows: the temporary folder is the person's own (`%TEMP%`, under their profile, closed to other users).
+#[cfg(windows)]
+fn private_builder() -> DirBuilder {
+    DirBuilder::new()
 }
 
 /// 64 bits no one can predict: std's `RandomState` keys come from the system's random source.
@@ -169,4 +196,17 @@ fn submodule_warning(submodules: &[String]) -> String {
     format!("\nWARNING: the subagent wrote inside submodule folders ({}): a git command run in them, or in the worktree \
              without --ignore-submodules=all, can run a program the subagent wrote. Use only the commands above.",
             submodules.join(", "))
+}
+
+#[cfg(test)]
+mod hooks {
+    /// Git runs `<core.hooksPath>/<hook>`: the path nibux gives must be one under which nothing can ever be made — an
+    /// existing file or device. A folder, or a path that does not exist (whose folders anyone may make: on Windows
+    /// `/dev/null` is `\dev\null` on the current drive, and any user may create `C:\dev`), would run a planted hook.
+    #[test]
+    fn the_hooks_path_given_to_git_can_hold_no_hook() {
+        let path = super::hooks_path();
+        let found = std::fs::metadata(&path);
+        assert!(found.as_ref().is_ok_and(|m| !m.is_dir()), "{path}: not an existing file or device ({found:?})");
+    }
 }

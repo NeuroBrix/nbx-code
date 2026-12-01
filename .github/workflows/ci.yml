@@ -1,5 +1,6 @@
 # NBX Code's tests on a push to main or a tag, on a pull request, and when started by hand (workflow_dispatch: the
-# way to test another branch, one run at a time): Linux and macOS, the two systems with a sandbox. The sandbox
+# way to test another branch, one run at a time): Linux and macOS always; Windows (x86_64 and arm64) on main and when
+# started by hand only. The sandbox
 # tests run on the system they confine (the escape tests use the real bubblewrap / Landlock / Seatbelt).
 # Each job provides what the tests need and says so; a test that still cannot run is named at the end
 # (testing/skip.rs, testing/ci-not-run.sh), never skipped in silence.
@@ -17,12 +18,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Windows on main and by hand only: a branch's pull request runs Linux and macOS
+        os: ${{ fromJSON((github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "macos-latest", "windows-latest", "windows-11-arm"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash          # Git Bash on Windows: the same steps everywhere
     env:
       NIBUX_TEST_SKIPS: ${{ github.workspace }}/not-run
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: rustup, where the image has none (Windows arm64)
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl -sSf -o rustup-init.exe "https://static.rust-lang.org/rustup/dist/$(uname -m | sed 's/arm64/aarch64/')-pc-windows-msvc/rustup-init.exe"
+            ./rustup-init.exe -y --profile minimal --default-toolchain none && rm rustup-init.exe
+            echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+          fi
       - name: Toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --component clippy && rustup default 1.99.1   # pinned, as .gitlab-ci.yml
       - name: Git identity
@@ -44,6 +57,12 @@ jobs:
           uname -r && (grep -o landlock /sys/kernel/security/lsm || echo "Landlock not active on this kernel")
           sh testing/ci-bubblewrap.sh
           echo "NIBUX_REQUIRE=bubblewrap" >> "$GITHUB_ENV"
+      - name: The binary's test home on macOS and Windows (this runner is thrown away after the job)
+        if: runner.os != 'Linux'
+        run: |
+          # only here: the tests then replace the profile's own ~/.nibux, one at a time (never set on a person's machine)
+          echo "NIBUX_TEST_HOME=disposable" >> "$GITHUB_ENV"
+          echo "NIBUX_REQUIRE=test home" >> "$GITHUB_ENV"
       - name: Tests
         run: cargo test --workspace --locked --no-fail-fast
       - name: Clippy

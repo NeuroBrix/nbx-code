@@ -2,7 +2,7 @@
 //! with credentials (sent as `Proxy-Authorization`, recorded and shown nowhere: the header keeps the proxy's
 //! host:port), `NO_PROXY` reached directly, the setting `proxy` above the variables (`none` turns it off), a variable
 //! that is not a proxy refused by name.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 mod common;
 #[path = "../../nibux-tls/tests/support/mod.rs"]
 mod support;
@@ -30,7 +30,7 @@ fn project(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nibux-proxy-{}-{}", name, std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 /// `nibux exec` with exactly the proxy variables `vars` (the person's own are never inherited).
@@ -62,7 +62,7 @@ fn header(out: &Output) -> Value {
 
 #[test]
 fn the_model_is_reached_through_https_proxy_its_credentials_sent_and_never_recorded() {
-    if !common::bubblewrap("the_model_is_reached_through_https_proxy_its_credentials_sent_and_never_recorded") { return; }
+    if !common::test_home("the_model_is_reached_through_https_proxy_its_credentials_sent_and_never_recorded") { return; }
     let (p, pki) = (project("env"), Pki::new("bin-proxy"));
     let url = model(&pki);
     let (proxy, asked) = connect_proxy(None);
@@ -78,7 +78,7 @@ fn the_model_is_reached_through_https_proxy_its_credentials_sent_and_never_recor
 
 #[test]
 fn no_proxy_is_reached_directly_and_the_setting_proxy_wins_over_the_variables() {
-    if !common::bubblewrap("no_proxy_is_reached_directly_and_the_setting_proxy_wins_over_the_variables") { return; }
+    if !common::test_home("no_proxy_is_reached_directly_and_the_setting_proxy_wins_over_the_variables") { return; }
     let (p, pki) = (project("setting"), Pki::new("bin-proxy-setting"));
     let url = model(&pki);
     let (proxy, asked) = connect_proxy(None);
@@ -99,7 +99,7 @@ fn no_proxy_is_reached_directly_and_the_setting_proxy_wins_over_the_variables() 
 
 #[test]
 fn a_variable_or_a_setting_that_is_not_a_proxy_is_refused_by_name_its_credentials_unsaid() {
-    if !common::bubblewrap("a_variable_or_a_setting_that_is_not_a_proxy_is_refused_by_name_its_credentials_unsaid") { return; }
+    if !common::test_home("a_variable_or_a_setting_that_is_not_a_proxy_is_refused_by_name_its_credentials_unsaid") { return; }
     let (p, pki) = (project("bad"), Pki::new("bin-proxy-bad"));
     let out = exec(&p, "https://api.nibux.test/v1", &pki, &[("HTTPS_PROXY", "socks5://bob:hunter2@h:1080".to_string())], &[]);
     assert_ne!(out.status.code(), Some(0));

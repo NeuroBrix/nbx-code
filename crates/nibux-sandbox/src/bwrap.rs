@@ -9,6 +9,8 @@ pub(crate) const BWRAP: &str = "/usr/bin/bwrap";
 /// The names of the project's secret files — the same as Seatbelt's expressions over one path component
 /// (`policy::PROJECT_SECRETS`): `.env` and `.env.<anything>`, `<anything>.pem`, `id_<anything>`.
 pub(crate) fn is_secret_name(name: &str) -> bool {
+    // in any case: Windows and macOS name `.ENV` and `.env` the same file (on Linux this only hides more)
+    let name = name.to_lowercase();
     name == ".env" || name.starts_with(".env.") || (name.ends_with(".pem") && name.len() > 4) || (name.starts_with("id_") && name.len() > 3)
 }
 
@@ -30,9 +32,15 @@ pub(crate) fn gather(policy: &Policy) -> Found {
     let home_secrets = policy.home_secrets.iter().map(|s| policy.home.join(s))
         .filter_map(|p| std::fs::symlink_metadata(&p).ok().map(|m| (p, m.is_dir()))).collect();
     let read_only = policy.project_read_only.iter().map(|n| policy.project.join(n)).filter(|p| p.exists()).collect();
-    let mut secret_files = Vec::new();
-    walk(&policy.project, &mut secret_files);
-    Found { home_secrets, personal: policy.personal_found(), read_only, secret_files }
+    Found { home_secrets, personal: policy.personal_found(), read_only, secret_files: secret_files(&policy.project) }
+}
+
+/// The files of `project` whose name is a secret's, as they are now: looked for again before each command, on
+/// every system that hides them one by one (a secret file made during the session is hidden from the next command).
+pub(crate) fn secret_files(project: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    walk(project, &mut found);
+    found
 }
 
 /// The project's files whose name is a secret's; `.git` is not walked (read-only already, and large).
@@ -110,6 +118,20 @@ fn show(p: &Path) -> String {
 }
 
 #[cfg(test)]
+mod names {
+    /// Windows and macOS name files without regard to case: `.ENV` is the same file as `.env` there.
+    #[test]
+    fn a_secret_files_name_is_known_in_any_case() {
+        for name in [".ENV", ".Env.local", "KEY.PEM", "Server.Pem", "ID_RSA", "Id_ed25519"] {
+            assert!(super::is_secret_name(name), "{name}");
+        }
+        for name in ["environment", "pem", "id_", "readme.md"] {
+            assert!(!super::is_secret_name(name), "{name}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     //! The argument list for each level and network setting, and what is gathered on disk: card-less, any system.
     use super::*;
@@ -172,7 +194,7 @@ mod tests {
 
     #[test]
     fn the_secret_names_are_seatbelts() {
-        // policy::PROJECT_SECRETS: \.env(\.[^/]*)? , [^/]*\.pem , id_[^/]* — over one whole path component
+        // policy::PROJECT_SECRETS: \.env(\.[^/]*)? , [^/]*\.pem , id_[^/]* in any case — over one whole path component
         for yes in [".env", ".env.local", "key.pem", "id_rsa", "id_ed25519.pub"] {
             assert!(is_secret_name(yes), "{yes}");
         }

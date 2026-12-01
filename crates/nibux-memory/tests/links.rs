@@ -1,10 +1,12 @@
 //! Links in the instruction files: every file nibux reads itself lies, as the file system
 //! names it, inside the root it was found in (the project's in the project, the person's in `~/.nibux/`), is never a secret's, is a regular file of at most 256 KiB; a walk never
 //! follows a link to a folder. Each world is a scratch home and project; the "secrets" are planted in the scratch home.
-#![cfg(unix)]
+//! On Windows a folder link is a junction, a file link a symbolic one (`testing/symlink.rs`).
+#[path = "../../../testing/symlink.rs"]
+mod links;
+use links::symlink;
 use nibux_memory::Catalogue;
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 /// `<root>/home` (a fake home, with a planted `.aws/credentials` and `.ssh/id_rsa`), `<root>/p` the project,

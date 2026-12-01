@@ -2,7 +2,7 @@
 //! parent's and the child's turns in order: the child's own turns, tools and journal; one result back; both journals
 //! verifying; a worktree kept with the child's change, an unchanged one removed, one outside a repository refused; the
 //! `agent` call asking in the default mode; a child under the parent's level and network.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+//! The same contract on every system: the commands the model runs are in the language of the sandbox's shell (`system`).
 mod common;
 use serde_json::{json, Value};
 use std::fs;
@@ -11,6 +11,51 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::thread;
+use system::{write_then_connect, MADE, WRITE_MADE};
+
+/// The commands this contract runs, in POSIX `sh`.
+#[cfg(unix)]
+mod system {
+    /// Writes made.txt holding `made` and a line end.
+    pub const WRITE_MADE: &str = "echo made > made.txt";
+    /// What `WRITE_MADE` writes.
+    pub const MADE: &str = "made\n";
+
+    /// Writes `file`, then tries to connect to 127.0.0.1:`port`.
+    pub fn write_then_connect(file: &str, port: u16) -> String {
+        format!("echo x > {file}; /usr/bin/nc -z -w 2 127.0.0.1 {port}")
+    }
+
+    /// Whether the probe of `write_then_connect` connects, run by the test itself (nothing confines it).
+    pub fn connects_unconfined(port: u16) -> bool {
+        let probe = std::process::Command::new("/usr/bin/nc").args(["-z", "-w", "2", "127.0.0.1", &port.to_string()]).status();
+        probe.unwrap().success()
+    }
+}
+
+/// The same in Windows PowerShell 5.1 (docs/sandbox.md), whose `>` would write UTF-16: `Set-Content` writes the text,
+/// its line ended as Windows ends one.
+#[cfg(windows)]
+mod system {
+    pub const WRITE_MADE: &str = "Set-Content made.txt made";
+    pub const MADE: &str = "made\r\n";
+
+    pub fn write_then_connect(file: &str, port: u16) -> String {
+        format!("Set-Content {file} x; \
+                 try {{ {PROBE} }} catch {{ 'not connected' }}", PROBE = probe(port))
+    }
+
+    fn probe(port: u16) -> String {
+        format!("$c = New-Object Net.Sockets.TcpClient; if (-not $c.ConnectAsync('127.0.0.1', {port}).Wait(2000)) {{ exit 1 }}")
+    }
+
+    pub fn connects_unconfined(port: u16) -> bool {
+        let root = std::env::var("SystemRoot").unwrap();
+        let powershell = format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe");
+        let probe = std::process::Command::new(powershell).args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &probe(port)]).status();
+        probe.unwrap().success()
+    }
+}
 
 /// A model that answers each connection with the next scripted completion (as an event stream).
 fn model(answers: Vec<Value>) -> String {
@@ -53,7 +98,7 @@ fn project(name: &str, agent: &str) -> PathBuf {
     fs::create_dir_all(dir.join(".nibux/agents")).unwrap();
     fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
     fs::write(dir.join(".nibux/agents/helper.md"), agent).unwrap();
-    dir.canonicalize().unwrap()
+    common::real(&dir)
 }
 
 /// The same, as a git repository with one commit (the subagent's definition stays out of it).
@@ -97,7 +142,7 @@ const READER: &str = "---\nname: helper\ndescription: Reads files\ntools: edit\n
 
 #[test]
 fn a_subagent_runs_its_own_turns_with_only_its_tools_one_result_comes_back_and_both_journals_verify() {
-    if !common::bubblewrap("a_subagent_runs_its_own_turns_with_only_its_tools_one_result_comes_back_and_both_journals_verify") { return; }
+    if !common::test_home("a_subagent_runs_its_own_turns_with_only_its_tools_one_result_comes_back_and_both_journals_verify") { return; }
     let p = project("run", READER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Read notes.txt."})),
                          call("k1", "edit", json!({"action": "view", "path": "notes.txt"})),
@@ -130,24 +175,24 @@ const WRITER: &str = "---\nname: helper\ndescription: Writes files\ntools: shell
 
 #[test]
 fn a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_result_names_it() {
-    if !common::bubblewrap("a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_result_names_it") { return; }
+    if !common::test_home("a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_result_names_it") { return; }
     let p = repository("kept", WRITER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Write made.txt."})),
-                         call("k1", "shell", json!({"command": "echo made > made.txt"})),
+                         call("k1", "shell", json!({"command": WRITE_MADE})),
                          says("made.txt written."), says("Done.")]);
     let out = run(&p, &url, "free");
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
     let text = agent_result(&out)["output"].as_str().unwrap().to_string();
     assert!(text.contains("[worktree kept: ") && text.contains("made.txt"), "{text}");
     let worktree = PathBuf::from(text.split("[worktree kept: ").nth(1).unwrap().split(' ').next().unwrap());
-    assert_eq!(fs::read_to_string(worktree.join("made.txt")).unwrap(), "made\n");
+    assert_eq!(fs::read_to_string(worktree.join("made.txt")).unwrap(), MADE);
     assert!(!p.join("made.txt").exists(), "the project is untouched");
     git(&p, &["worktree", "remove", "--force", worktree.to_str().unwrap()]);
 }
 
 #[test]
 fn an_unchanged_worktree_is_removed_after_the_child() {
-    if !common::bubblewrap("an_unchanged_worktree_is_removed_after_the_child") { return; }
+    if !common::test_home("an_unchanged_worktree_is_removed_after_the_child") { return; }
     let p = repository("removed", WRITER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Look only."})), says("Nothing to do."), says("Done.")]);
     let out = run(&p, &url, "free");
@@ -158,7 +203,7 @@ fn an_unchanged_worktree_is_removed_after_the_child() {
 
 #[test]
 fn a_worktree_in_a_project_that_is_not_a_repository_is_refused_by_name_and_no_child_runs() {
-    if !common::bubblewrap("a_worktree_in_a_project_that_is_not_a_repository_is_refused_by_name_and_no_child_runs") { return; }
+    if !common::test_home("a_worktree_in_a_project_that_is_not_a_repository_is_refused_by_name_and_no_child_runs") { return; }
     let p = project("not-git", WRITER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Write."})), says("It could not run.")]);
     let out = run(&p, &url, "free");
@@ -171,7 +216,7 @@ fn a_worktree_in_a_project_that_is_not_a_repository_is_refused_by_name_and_no_ch
 
 #[test]
 fn in_the_default_mode_without_a_human_the_agent_call_asks_is_refused_and_says_how_to_allow_it() {
-    if !common::bubblewrap("in_the_default_mode_without_a_human_the_agent_call_asks_is_refused_and_says_how_to_allow_it") { return; }
+    if !common::test_home("in_the_default_mode_without_a_human_the_agent_call_asks_is_refused_and_says_how_to_allow_it") { return; }
     let p = project("ask", READER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Read."})), says("I could not ask the helper.")]);
     let out = run(&p, &url, "default");
@@ -188,7 +233,7 @@ const SHELLER: &str = "---\nname: helper\ndescription: Runs commands\ntools: she
 /// Parent and child each try to write a file and to reach `port`, at `level`; which files were written.
 fn write_and_connect(name: &str, level: &str, port: u16) -> (PathBuf, Vec<&'static str>) {
     let p = project(name, SHELLER);
-    let attempt = |file: &str| json!({"command": format!("echo x > {file}; /usr/bin/nc -z -w 2 127.0.0.1 {port}")});
+    let attempt = |file: &str| json!({"command": write_then_connect(file, port)});
     let url = model(vec![call("c0", "shell", attempt("parent.txt")),
                          call("c1", "agent", json!({"name": "helper", "task": "Write and connect."})),
                          call("k1", "shell", attempt("child.txt")),
@@ -205,7 +250,7 @@ fn write_and_connect(name: &str, level: &str, port: u16) -> (PathBuf, Vec<&'stat
 /// A child runs under the parent's sandbox level and network, never a looser one.
 #[test]
 fn a_child_keeps_the_parents_read_only_level_and_isolated_network() {
-    if !common::bubblewrap("a_child_keeps_the_parents_read_only_level_and_isolated_network") {
+    if !common::test_home("a_child_keeps_the_parents_read_only_level_and_isolated_network") {
         return;
     }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -217,6 +262,5 @@ fn a_child_keeps_the_parents_read_only_level_and_isolated_network() {
     // RED control: at the project level, parent and child both write; the probe connects when nothing confines it.
     let (_, written) = write_and_connect("level-project", "project", port);
     assert_eq!(written, ["parent.txt", "child.txt"], "control: the project level writes in the project");
-    let plain = Command::new("/usr/bin/nc").args(["-z", "-w", "2", "127.0.0.1", &port.to_string()]).status().unwrap();
-    assert!(plain.success() && listener.accept().is_ok(), "control: unconfined, the probe connects");
+    assert!(system::connects_unconfined(port) && listener.accept().is_ok(), "control: unconfined, the probe connects");
 }

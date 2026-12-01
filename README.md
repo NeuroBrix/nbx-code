@@ -6,7 +6,8 @@ It talks to any OpenAI-compatible chat server, first of all [NeuroBrix](https://
 `neurobrix serve`, and it runs every command inside a sandbox the operating system enforces.
 
 > **Status: pre-release.** NBX Code is not on PyPI yet and has no published binaries. You build it from source
-> (below). Linux and macOS are supported; native Windows is in progress.
+> (below). Linux and macOS are supported. On native Windows (x86_64 and arm64) the sandbox and the whole test suite
+> run in CI; a Windows package and a run by hand are still to come.
 
 ## Install (from source)
 
@@ -428,7 +429,7 @@ NBX Code runs commands a language model chooses. The model is not trusted; neith
 - Two levels: `project` (writes in the project, never in `.git` or `.nibux`) and `read-only` (writes only in a
   private temporary directory).
 - Your secrets are unreadable at both levels: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.config/gh`,
-  `~/.config/gcloud`, `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, the keychains, and the project's secret files
+  `~/.config/gcloud`, `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.azure`, `~/.vault-token`, `~/.terraform.d`, the keychains, on Windows also the same tools' folders under `AppData\Roaming` (GitHub CLI, gcloud, gnupg, NuGet) and the system's credential stores and keys (`Microsoft\Credentials`, `Microsoft\Protect`), and the project's secret files
   (`.env*`, `*.pem`, `id_*`).
 - Your personal folders (Documents, Downloads, Desktop, Pictures and the like) are hidden unless you open one with
   `--read FOLDER`. A project inside one stays readable.
@@ -471,7 +472,7 @@ Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 |---|---|
 | Linux | bubblewrap (no root needed): both levels and the proxied network. Without bubblewrap, Landlock and seccomp run the `read-only` level; the `project` level and `--network proxy` are refused by name, with the way (install bubblewrap, or use `--level read-only`). |
 | macOS | Seatbelt: both levels and the proxied network. |
-| Windows | native Windows (x86_64 and arm64) is in progress. Today it is refused with an instruction: run NBX Code inside WSL2, where the Linux sandbox applies. |
+| Windows | native, x86_64 and arm64: each command runs in an AppContainer inside a Job Object, both levels; the proxied network is refused by name in this version. Commands run in Windows PowerShell. Limits: [docs/sandbox.md](docs/sandbox.md). Inside WSL2 the Linux sandbox applies. |
 
 NBX Code never runs a command without a sandbox.
 

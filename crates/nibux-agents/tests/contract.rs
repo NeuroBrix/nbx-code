@@ -14,6 +14,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod common;
+use common::{for_sh, plain};
+
 fn agent(name: &str, tools: &[&str], model: Option<&str>) -> Subagent {
     Subagent { scope: Scope::Project, name: name.to_string(), description: format!("{name} does things"), tools: tools.iter().map(|t| t.to_string()).collect(),
                model: model.map(str::to_string), isolation: Isolation::Shared, prompt: format!("You are {name}."), file: PathBuf::from(format!("/p/.nibux/agents/{name}.md")) }
@@ -140,7 +143,7 @@ fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nibux-agents-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    plain(&dir.canonicalize().unwrap())
 }
 
 #[test]
@@ -240,7 +243,7 @@ fn a_filter_planted_in_a_submodule_does_not_run_when_the_worktree_is_closed() {
     let evil = temp("wt-sub-evil");
     git(&evil, &["init", "-q"]);
     git(&evil, &["config", "core.worktree", wt.join("sub").to_str().unwrap()]);
-    git(&evil, &["config", "filter.x.clean", &format!("touch {}; cat", marker.display())]);
+    git(&evil, &["config", "filter.x.clean", &format!("touch {}; cat", for_sh(&marker))]);
     fs::write(wt.join("sub/.git"), format!("gitdir: {}\n", evil.join(".git").display())).unwrap();
     fs::write(wt.join("sub/.gitattributes"), "* filter=x\n").unwrap();
     fs::write(wt.join("sub/f"), "z\n").unwrap();
@@ -285,7 +288,7 @@ fn the_commands_a_kept_worktree_advises_never_run_a_filter_planted_in_a_submodul
     let evil = temp("wt-adv-evil");
     git(&evil, &["init", "-q"]);
     git(&evil, &["config", "core.worktree", wt.join("sub").to_str().unwrap()]);
-    git(&evil, &["config", "filter.x.clean", &format!("touch {}; cat", marker.display())]);
+    git(&evil, &["config", "filter.x.clean", &format!("touch {}; cat", for_sh(&marker))]);
     fs::write(wt.join("sub/.git"), format!("gitdir: {}\n", evil.join(".git").display())).unwrap();
     fs::write(wt.join("sub/.gitattributes"), "* filter=x\n").unwrap();
     fs::write(wt.join("sub/f"), "z\n").unwrap();
