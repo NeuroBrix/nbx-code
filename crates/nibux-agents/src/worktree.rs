@@ -148,8 +148,25 @@ impl Place {
         }
         let short = cut(git(&path, &SHORT).unwrap_or_default());
         let stat = cut(git(&path, &STAT).unwrap_or_default());
-        let inside = if submodules.is_empty() { String::new() } else { format!("\nsubmodule folders written in: {}", submodules.join(", ")) };
-        format!("[worktree kept: {shown} holds the subagent's changes, to review and merge (git -C {shown} diff), then remove \
-                 (git worktree remove {shown})]\n{}\n{}{inside}", short.trim_end(), stat.trim_end())
+        format!("{}\n{}\n{}{}", kept_line(&repo, &shown), short.trim_end(), stat.trim_end(), submodule_warning(&submodules))
     }
+}
+
+/// What a kept worktree's message tells the person to run (review finding NB-2): only commands that never go into a
+/// submodule folder, where the subagent may have written a `.git` whose config names a program — a plain `git diff` or
+/// `git status` there, or git's own status inside a plain `worktree remove`, would run it unconfined, as the person.
+fn kept_line(repo: &Path, shown: &str) -> String {
+    format!("[worktree kept: {shown} holds the subagent's changes; review them with \
+             `git -C {shown} diff --ignore-submodules=all`, merge, then remove it with \
+             `git -C {} worktree remove --force {shown}`]", repo.display())
+}
+
+/// The loud line when the subagent wrote inside submodule folders; empty when it did not.
+fn submodule_warning(submodules: &[String]) -> String {
+    if submodules.is_empty() {
+        return String::new();
+    }
+    format!("\nWARNING: the subagent wrote inside submodule folders ({}): a git command run in them, or in the worktree \
+             without --ignore-submodules=all, can run a program the subagent wrote. Use only the commands above.",
+            submodules.join(", "))
 }

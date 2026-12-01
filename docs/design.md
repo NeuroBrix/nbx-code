@@ -1158,7 +1158,9 @@ asks, is refused, and the line says how to allow it.
 
 **Limits of this lot, said:** no subagent inside a subagent; children never run at the same time (the loop's order);
 the child's steps are not shown live (its journal holds them); a kept worktree is the person's to merge or remove
-(`git worktree remove <path>`); MCP servers and hooks stay the parent's (confined by the parent project's policy,
+(`git -C <repo> worktree remove --force <path>`, reviewed with `git -C <path> diff --ignore-submodules=all`: review
+finding NB-2 — the message advises only commands that never go into a submodule folder, where the child may have
+written a `.git` naming a program, and warns loudly when it wrote in one); MCP servers and hooks stay the parent's (confined by the parent project's policy,
 not the worktree's).
 
 ## 31. SessionStart and Stop hooks, recorded and replayed (lot L7, 2026-11-30)
