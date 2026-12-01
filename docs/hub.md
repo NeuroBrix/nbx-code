@@ -130,8 +130,10 @@ What happens, step by step:
      `--tls-roots`, `--ca-file`, `SSL_CERT_FILE`);
    - **without your token**: it goes to the hub only, never to the host that serves the file;
    - under the file name the hub gives, checked first: a plain name ending in `.nbx` (letters, digits, `.`, `_`, `+`,
-     `-`), never a folder, a `..` or a drive. Any other name is refused by name and nothing is fetched. The folder is
-     always yours (below), never the hub's;
+     `-`), never a folder, a `..` or a drive, nor a name Windows reads as a device (`CON`, `PRN`, `AUX`, `NUL`,
+     `COM0`-`COM9`, `LPT0`-`LPT9`, in any case, as the whole name before its first dot: `nul.nbx`, `COM1.model.nbx`),
+     on every system. Any other name is refused by name and nothing is fetched. The folder is always yours (below),
+     never the hub's;
    - written as a new file beside its name, then renamed to it when complete, so an interrupted fetch never leaves a
      half file under the model's name;
    - its sha256 computed as it comes and compared with the one the hub states. The hub must state one: an answer

@@ -59,10 +59,25 @@ pub fn dashed(slug: &str) -> bool {
 }
 
 /// Whether `name` is a plain `.nbx` file name: letters, digits, `.`, `_`, `+` or `-`, not starting with `.`, ending with
-/// `.nbx` after a name — no separator of any system, no `..`, no drive, nothing a terminal would read.
+/// `.nbx` after a name — no separator of any system, no `..`, no drive, nothing a terminal would read, and no name
+/// Windows reads as a device (`device_name`), on every system: a file name is valid everywhere or nowhere.
 pub fn plain_file_name(name: &str) -> bool {
     let allowed = name.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c));
     allowed && !name.starts_with('.') && name.len() <= 255 && name.strip_suffix(".nbx").is_some_and(|stem| !stem.is_empty())
+        && !device_name(name)
+}
+
+/// Whether Windows reads `name` as a device rather than a file: its stem before the first dot is, in any case, `CON`,
+/// `PRN`, `AUX`, `NUL`, or `COM` or `LPT` followed by one digit `0`-`9` or one of the superscripts `¹` `²` `³`, which
+/// Windows reserves the same way (`nul.nbx` and `COM1.model.nbx` are devices there).
+pub fn device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    if ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) {
+        return true;
+    }
+    let numbered = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"));
+    let mut rest = numbered.unwrap_or_default().chars();
+    numbered.is_some() && matches!((rest.next(), rest.next()), (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None))
 }
 
 impl Hub {
@@ -134,6 +149,11 @@ fn container(v: &Value) -> Result<Container, HubError> {
     const WHAT: &str = "the download";
     only(v, WHAT, &["url", "fileName", "sha256", "deprecation"])?;
     let (url, file_name) = (text(v, WHAT, "url")?, text(v, WHAT, "fileName")?);
+    if device_name(&file_name) {
+        return Err(HubError::Protocol(format!("the hub's fileName {} is a name Windows reserves for a device (CON, PRN, AUX, \
+                                               NUL, COM0-9, LPT0-9, before the first dot): refused on every system, nothing \
+                                               is fetched", nibux_trust::safe(&file_name))));
+    }
     if !plain_file_name(&file_name) {
         return Err(HubError::Protocol(format!("the hub's fileName {} is not a plain .nbx file name (letters, digits, . _ + -, \
                                                ending with .nbx, no folder): nothing is fetched", nibux_trust::safe(&file_name))));
