@@ -115,6 +115,9 @@ impl Chat {
         for contact in &self.session.mcp_remote {
             self.board.write(&format!("{}\n", crate::session::remote_line(contact)));
         }
+        if let Some(why) = self.editor.as_ref().and_then(Editor::refused) {
+            self.board.write(&format!("{why}\n"));
+        }
     }
 
     /// One typed line: a built-in, or a task. `false` at `/quit`.

@@ -32,6 +32,11 @@ impl Editor {
         Editor { history: History::of(project), columns }
     }
 
+    /// Why the project's history file is not used, when it is not (said once by the chat).
+    pub(crate) fn refused(&self) -> Option<&str> {
+        self.history.refused()
+    }
+
     /// One line, typed after `prompt`; kept in the history when it is not blank.
     pub(crate) fn read(&mut self, prompt: &str) -> io::Result<Typed> {
         let _raw = terminal::Raw::enter()?;

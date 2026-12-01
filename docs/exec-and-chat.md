@@ -164,6 +164,10 @@ On a terminal, the chat's prompt is a small line editor of nibux's own (no readl
   existing `.gitignore` is never rewritten: add `history` to it yourself), and it is not part of what a project is
   trusted for. The answer to a question (`[y/N]`) is never kept. No prompt asks for a secret today; one that does
   will not keep it either.
+- **A history that came with the project:** `.nibux/history` is never read nor written through a link, and only a
+  regular file is used: anything else is said once at the start, and the chat keeps its lines for itself only.
+  The file is rewritten whole under a new name, then renamed. A line drawn at the prompt never sends a control
+  character to the terminal: each shows as one visible character (`␛` for ESC).
 - When the input is not a terminal (a pipe, a file), lines are read as they come, with no editing and no history.
 - Not yet: keybindings of your own, a vi mode, a search in the history (Ctrl-R).
 
