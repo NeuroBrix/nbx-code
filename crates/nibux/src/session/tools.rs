@@ -53,8 +53,13 @@ impl SetMaker {
         root.canonicalize().unwrap_or_else(|_| root.to_path_buf())
     }
 
+    /// The policy of a tool set at `root`: the session's, with `root` as the project.
+    fn policy_at(&self, root: &Path) -> Policy {
+        Policy { project: Self::project(root), ..self.policy.clone() }
+    }
+
     fn at(&self, root: &Path) -> ToolSet {
-        let policy = Policy { project: Self::project(root), ..self.policy.clone() };
+        let policy = self.policy_at(root);
         if self.full { ToolSet::full(policy, self.env.clone(), self.limit) } else { ToolSet::minimal(policy, self.env.clone(), self.limit) }
     }
 }
@@ -221,6 +226,32 @@ type Pairs = Vec<(String, String)>;
 fn without_settings(env: Pairs) -> (Pairs, Pairs) {
     let setting = |name: &str| crate::settings::KEYS.iter().any(|(key, _)| name == format!("NIBUX_{}", key.to_uppercase()));
     env.into_iter().partition(|(name, _)| !setting(name))
+}
+
+#[cfg(test)]
+mod worktree {
+    use super::SetMaker;
+    use nibux_sandbox::{Level, Network, Policy};
+    use std::time::Duration;
+
+    /// A worktree's `.git` is a file naming a folder under the parent's `.git`: a child working there runs git only if
+    /// it can read that, so the parent's `.git` is opened to it for reading (never writing: an opened folder is read
+    /// only). The parent's own set is unchanged.
+    #[test]
+    fn a_worktree_child_reads_the_parents_git_and_the_parent_is_as_it_was() {
+        let root = std::env::temp_dir().join(format!("nibux-worktree-policy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (parent, child) = (root.join("repo"), root.join("worktree"));
+        std::fs::create_dir_all(parent.join(".git")).unwrap();
+        std::fs::create_dir_all(&child).unwrap();
+        let parent = parent.canonicalize().unwrap();
+        let policy = Policy::new(&parent, &root.join("home"), Level::Project, Network::Isolated);
+        let maker = SetMaker { policy: policy.clone(), env: Vec::new(), limit: Duration::from_secs(1), full: false };
+        let at_child = maker.policy_at(&child);
+        assert!(at_child.opened.contains(&parent.join(".git")), "the parent's .git is not opened to the child: {:?}", at_child.opened);
+        assert_eq!(maker.policy_at(&parent).opened, policy.opened, "the parent's own set changed");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]
