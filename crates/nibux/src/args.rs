@@ -137,8 +137,26 @@ fn set(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The server's place as the banner says it: the base URL without its scheme and its path (`127.0.0.1:8765`).
+/// The server's place as the banner says it: the base URL's host and port only (`127.0.0.1:8765`), without its scheme,
+/// a `user:key@`, its path, query or fragment.
 pub(crate) fn server_place(base_url: &str) -> &str {
     let rest = base_url.split_once("://").map_or(base_url, |(_, rest)| rest);
-    rest.split('/').next().unwrap_or(rest)
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    authority.rsplit_once('@').map_or(authority, |(_, host)| host)    // a `user:key@` is never shown (review finding M4)
+}
+
+/// Review finding M4: the banner shows where the server is, never a key written in its URL.
+#[cfg(test)]
+mod server_place_tests {
+    use super::server_place;
+
+    #[test]
+    fn the_place_is_host_and_port_without_a_user_key_or_query() {
+        assert_eq!(server_place("http://127.0.0.1:8080/v1"), "127.0.0.1:8080");
+        assert_eq!(server_place("https://user:sk-SECRET@api.example:443/v1"), "api.example:443");
+        assert_eq!(server_place("https://api.example?key=sk-SECRET"), "api.example");
+        assert_eq!(server_place("https://api.example#sk-SECRET"), "api.example");
+        assert_eq!(server_place("https://[::1]:8000/v1"), "[::1]:8000");
+        assert_eq!(server_place("localhost:11434"), "localhost:11434");
+    }
 }
