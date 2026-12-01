@@ -20,9 +20,28 @@ enum Inner {
 }
 
 impl Connection {
-    /// The socket under the stream: its read and write timeouts are the connection's; a shutdown ends it.
+    /// A second handle on the socket under the stream: a shutdown through it ends the connection (a cancel holds it).
+    /// Its timeouts are its own on Windows, where each handle keeps its own: `set_read_timeout` and
+    /// `set_write_timeout` bound the connection's reads and writes.
     pub fn socket(&self) -> &TcpStream {
         &self.socket
+    }
+
+    /// The bound of each read of the connection, set on the very handle the stream reads through.
+    pub fn set_read_timeout(&self, wait: Option<Duration>) -> std::io::Result<()> {
+        self.stream().set_read_timeout(wait)
+    }
+
+    /// The bound of each write of the connection, set on the very handle the stream writes through.
+    pub fn set_write_timeout(&self, wait: Option<Duration>) -> std::io::Result<()> {
+        self.stream().set_write_timeout(wait)
+    }
+
+    fn stream(&self) -> &TcpStream {
+        match &self.inner {
+            Inner::Plain(stream) => stream,
+            Inner::Tls(stream) => stream.get_ref(),
+        }
     }
 
     pub fn is_tls(&self) -> bool {
