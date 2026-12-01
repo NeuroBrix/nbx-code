@@ -205,3 +205,26 @@ fn a_long_description_is_cut_and_a_schema_over_the_bound_refuses_its_tool_by_nam
     assert!(s.record()["refused"].to_string().contains("huge"), "in the header's MCP refusals");
     assert_eq!(s.tools().len(), 8, "the server's other tools kept");
 }
+
+/// MIN review F3: what one server may declare is bounded — at most 256 tools and 1 MiB of declared tools in all (each
+/// schema already at most 16 KiB) — or the server is refused by name; a tool or server name holds at most 64 characters.
+#[test]
+fn a_server_declaring_too_many_tools_or_too_many_bytes_is_refused_by_name() {
+    let w = world("bounds");
+    let many = start(&w, vec![stdio("fake", &["--many", "300"], &[])], Duration::from_secs(5));
+    assert!(many.tools().is_empty(), "{:?}", many.tools().len());
+    assert!(many.refused()[0].1.contains("more than 256 tools"), "{:?}", many.refused());
+    let heavy = start(&w, vec![stdio("fake", &["--heavy"], &[])], Duration::from_secs(5));
+    assert!(heavy.tools().is_empty(), "{:?}", heavy.tools().len());
+    assert!(heavy.refused()[0].1.contains("more than 1 MiB"), "{:?}", heavy.refused());
+    let fits = start(&w, vec![stdio("fake", &["--many", "200"], &[])], Duration::from_secs(5));
+    assert_eq!(fits.tools().len(), TOOLS.len() + 200, "control: 207 tools are within the bound: {:?}", fits.refused());
+}
+
+#[test]
+fn a_tool_name_longer_than_64_characters_is_refused_by_name_and_the_others_kept() {
+    let w = world("longname");
+    let s = start(&w, vec![stdio("fake", &["--long-name"], &[])], Duration::from_secs(5));
+    assert_eq!(s.tools().len(), TOOLS.len(), "{:?}", s.refused());
+    assert!(s.refused().iter().any(|(_, why)| why.contains(&"n".repeat(65)) && why.contains("64")), "{:?}", s.refused());
+}

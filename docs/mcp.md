@@ -97,6 +97,14 @@ A rule can allow or deny it by its full name (an MCP call has no command line or
 {"rules": [{"tool": "mcp__words__count", "pattern": "*", "verdict": "allow"}]}
 ```
 
+## Limits
+
+What a server may declare is bounded, and anything past a bound is refused by name: a server or tool name holds only
+`A-Z a-z 0-9 _ -`, at most 64 of them (a tool with another name is refused, the others kept); a server declares at
+most 256 tools and 1 MiB of tools in all, over at most 100 pages of `tools/list` (past that, the server is refused);
+one tool's input schema is at most 16 KiB (the tool is refused) and its description is cut at 2 000 bytes; one
+message from a server is at most 4 MiB.
+
 ## Replaying
 
 `nibux verify` starts no server: it takes the MCP tools from the session's header and the results from the journal.

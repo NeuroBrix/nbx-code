@@ -122,6 +122,10 @@ pub const MOST_DESCRIPTION: usize = 2000;
 
 /// The most bytes of a tool's input schema (as JSON); a tool over it is refused by name, its server kept (review finding M9-5).
 pub const MOST_SCHEMA: usize = 16 << 10;
+/// The most tools one server may declare (MIN review F3): past it the server is refused by name.
+pub const MOST_TOOLS: usize = 256;
+/// The most bytes of tools one server may declare, every page together (MIN review F3).
+pub const MOST_DECLARED: usize = 1 << 20;
 
 /// `text` up to `most` bytes, cut at a character boundary and the cut said.
 fn cut(text: &str, most: usize) -> String {

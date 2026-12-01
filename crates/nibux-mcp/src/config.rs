@@ -125,11 +125,14 @@ impl Config {
 
 /// Whether `name` may name a server or a tool: `[A-Za-z0-9_-]+`, what a function name may hold.
 pub(crate) fn fit_name(name: &str) -> bool {
-    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !name.is_empty() && name.len() <= MOST_NAME && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// The longest name of a server or a tool (MIN review F3): the function names of the chat APIs stop at 64.
+const MOST_NAME: usize = 64;
+
 /// The characters a name may hold, in words.
-pub(crate) const NAME_RULE: &str = "a name holds only A-Z a-z 0-9 _ -";
+pub(crate) const NAME_RULE: &str = "a name holds only A-Z a-z 0-9 _ -, at most 64 of them";
 
 const STDIO_FIELDS: [&str; 3] = ["command", "args", "env"];
 const HTTP_FIELDS: [&str; 2] = ["url", "headers"];
