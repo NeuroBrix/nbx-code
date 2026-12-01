@@ -11,13 +11,15 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::thread;
-use system::{write_then_connect, WRITE_MADE};
+use system::{write_then_connect, MADE, WRITE_MADE};
 
 /// The commands this contract runs, in POSIX `sh`.
 #[cfg(unix)]
 mod system {
     /// Writes made.txt holding `made` and a line end.
     pub const WRITE_MADE: &str = "echo made > made.txt";
+    /// What `WRITE_MADE` writes.
+    pub const MADE: &str = "made\n";
 
     /// Writes `file`, then tries to connect to 127.0.0.1:`port`.
     pub fn write_then_connect(file: &str, port: u16) -> String {
@@ -31,10 +33,12 @@ mod system {
     }
 }
 
-/// The same in Windows PowerShell 5.1 (docs/sandbox.md), whose `>` would write UTF-16: `Set-Content` writes the text.
+/// The same in Windows PowerShell 5.1 (docs/sandbox.md), whose `>` would write UTF-16: `Set-Content` writes the text,
+/// its line ended as Windows ends one.
 #[cfg(windows)]
 mod system {
-    pub const WRITE_MADE: &str = "Set-Content -NoNewline made.txt \"made`n\"";
+    pub const WRITE_MADE: &str = "Set-Content made.txt made";
+    pub const MADE: &str = "made\r\n";
 
     pub fn write_then_connect(file: &str, port: u16) -> String {
         format!("Set-Content {file} x; \
@@ -181,7 +185,7 @@ fn a_worktree_subagent_writes_in_its_kept_worktree_never_in_the_project_and_the_
     let text = agent_result(&out)["output"].as_str().unwrap().to_string();
     assert!(text.contains("[worktree kept: ") && text.contains("made.txt"), "{text}");
     let worktree = PathBuf::from(text.split("[worktree kept: ").nth(1).unwrap().split(' ').next().unwrap());
-    assert_eq!(fs::read_to_string(worktree.join("made.txt")).unwrap(), "made\n");
+    assert_eq!(fs::read_to_string(worktree.join("made.txt")).unwrap(), MADE);
     assert!(!p.join("made.txt").exists(), "the project is untouched");
     git(&p, &["worktree", "remove", "--force", worktree.to_str().unwrap()]);
 }

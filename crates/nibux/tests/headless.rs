@@ -9,7 +9,7 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Output;
 use std::thread;
-use system::{READ_THEN_WRITE, WRITE_MADE};
+use system::{MADE, READ_THEN_WRITE, WRITE_MADE};
 
 /// The commands this contract runs, in POSIX `sh`.
 #[cfg(unix)]
@@ -18,13 +18,17 @@ mod system {
     pub const READ_THEN_WRITE: &str = "cat notes.txt && echo made > made.txt";
     /// Writes made.txt holding `made` and a line end.
     pub const WRITE_MADE: &str = "echo made > made.txt";
+    /// What `WRITE_MADE` writes.
+    pub const MADE: &str = "made\n";
 }
 
-/// The same in Windows PowerShell 5.1 (docs/sandbox.md), whose `>` would write UTF-16: `Set-Content` writes the text.
+/// The same in Windows PowerShell 5.1 (docs/sandbox.md), whose `>` would write UTF-16: `Set-Content` writes the text,
+/// its line ended as Windows ends one.
 #[cfg(windows)]
 mod system {
-    pub const READ_THEN_WRITE: &str = "Get-Content notes.txt; Set-Content -NoNewline made.txt \"made`n\"";
-    pub const WRITE_MADE: &str = "Set-Content -NoNewline made.txt \"made`n\"";
+    pub const READ_THEN_WRITE: &str = "Get-Content notes.txt; Set-Content made.txt made";
+    pub const WRITE_MADE: &str = "Set-Content made.txt made";
+    pub const MADE: &str = "made\r\n";
 }
 
 /// A server that answers each connection with the next scripted completion (as an event stream).
@@ -92,7 +96,7 @@ fn a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verif
                           json!({"content": "Done: made.txt written, notes.txt changed."})]);
     let out = nibux(&p, &["exec", "Write made.txt and change notes.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--tools", "minimal"]);
     assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), "made\n");
+    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), MADE);
     assert_eq!(fs::read_to_string(p.join("notes.txt")).unwrap(), "beta\n");
     let events = lines(&out);
     let last = events.last().unwrap();
@@ -106,7 +110,7 @@ fn a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verif
     let verified = nibux(&p, &["verify", &session, "--approve", "free"]);
     assert_eq!(verified.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&verified.stdout), String::from_utf8_lossy(&verified.stderr));
     assert_eq!(lines(&verified).last().unwrap()["verified"], true, "the record says minimal: verify replays with the minimal set");
-    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), "made\n", "verify runs nothing");
+    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), MADE, "verify runs nothing");
     let other = nibux(&p, &["verify", &session, "--approve", "all"]);
     assert_eq!(other.status.code(), Some(1), "a session recorded under one mode does not verify under another");
 }
@@ -218,7 +222,7 @@ fn a_human_watches_a_session_answers_a_call_that_asks_and_continues_it() {
                            "Write made.txt.\ny\n\nNow write refused.txt.\nn\n/quit\n");
     let shown = String::from_utf8_lossy(&out.stdout).to_string();
     assert_eq!(out.status.code(), Some(0), "{shown}{}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), "made\n", "allowed on y");
+    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), MADE, "allowed on y");
     assert!(!p.join("refused.txt").exists(), "refused on n");
     assert!(shown.contains(&format!("▸ shell  {WRITE_MADE}")) && shown.contains("Written.") && shown.contains("I did not write it."), "{shown}");
     assert!(shown.contains(&format!("? allow shell  {WRITE_MADE}\n")) && shown.contains("· sandbox project"), "{shown}");

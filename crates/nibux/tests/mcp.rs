@@ -195,7 +195,7 @@ fn a_malformed_mcp_config_stops_the_session_by_name() {
     let p = project("malformed", r#"{"mcpServers": {"bad name": {"command": "x"}}}"#);
     let out = nibux(&p, &["exec", "Anything.", "--base-url", "http://127.0.0.1:9/v1", "--model", "m"]);
     assert_eq!(out.status.code(), Some(64));
-    let said = String::from_utf8_lossy(&out.stderr).to_string();
+    let said = common::slashed(&String::from_utf8_lossy(&out.stderr));
     assert!(said.contains(".nibux/mcp.json") && said.contains("server \"bad name\"") && said.contains("A-Z a-z 0-9 _ -"), "{said}");
     assert!(!p.join(".nibux/sessions").exists(), "a refused launch starts no session");
 }
@@ -296,8 +296,9 @@ fn a_ctrl_c_that_quits_the_chat_stops_its_servers_first() {
     assert!(server_running(&p), "precondition: the server runs while the chat waits");
     thread::sleep(std::time::Duration::from_millis(500));            // the chat at its prompt
     common::interrupt(&chat);
+    thread::sleep(std::time::Duration::from_millis(500));
+    drop(held);                                                      // a Ctrl-C not heard ends at the end of input: no hang
     let out = chat.wait_with_output().unwrap();
-    drop(held);
     assert_eq!(out.status.code(), Some(130), "Ctrl-C at the prompt quits: {}", String::from_utf8_lossy(&out.stdout));
     assert!(!server_running(&p), "the server was not stopped before the exit");
 }
