@@ -147,20 +147,42 @@ fn without_a_login_whoami_models_and_logout_say_so_and_end_1() {
 }
 
 #[test]
-fn a_login_the_hub_no_longer_accepts_says_to_log_in_again_by_name() {
-    if !common::test_home("a_login_the_hub_no_longer_accepts_says_to_log_in_again_by_name") { return; }
-    for reason in ["token_expired", "invalid_token"] {
-        let p = project(reason);
-        let gone = || vec![(401, json!({"error": reason}))];
-        let (url, _) = hub_with(vec![("/api/auth/whoami", gone()), ("/api/models?agent=1", gone())]);
-        logged_in(&p, &url);
+fn a_login_the_hub_no_longer_accepts_is_removed_says_why_and_to_log_in_again() {
+    if !common::test_home("a_login_the_hub_no_longer_accepts_is_removed_says_why_and_to_log_in_again") { return; }
+    for (reason, why) in [("token_expired", "your login on"), ("invalid_token", "no longer knows this token")] {
         for command in ["whoami", "models"] {
+            let p = project(&format!("{reason}-{command}"));
+            let gone = || vec![(401, json!({"error": reason}))];
+            let (url, _) = hub_with(vec![("/api/auth/whoami", gone()), ("/api/models?agent=1", gone())]);
+            logged_in(&p, &url);
             let out = nibux(&p).arg(command).output().unwrap();
             assert_eq!(out.status.code(), Some(1), "{reason} {command}: {}", said(&out));
             let shown = said(&out);
-            assert!(shown.contains("log in again with `nibux login`") && shown.contains(reason), "{reason} {command}: {shown}");
+            assert!(shown.contains(why) && shown.contains("hub.json") && shown.contains("removed") && shown.contains("nibux login"),
+                    "{reason} {command}: {shown}");
+            assert!(!token_file(&p).exists(), "{reason} {command}: the login the hub refused is kept");
             assert!(!shown.contains(TOKEN), "{shown}");
         }
+    }
+    // a 401 for another reason: log in again, said, and the file is the person's to remove
+    let p = project("other-401");
+    let (url, _) = hub_with(vec![("/api/auth/whoami", vec![(401, json!({"error": "something_else"}))])]);
+    logged_in(&p, &url);
+    let out = nibux(&p).arg("whoami").output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    assert!(said(&out).contains("log in again with `nibux login`") && token_file(&p).exists(), "{}", said(&out));
+}
+
+#[test]
+fn a_revoke_answered_200_or_204_is_a_logout() {
+    if !common::test_home("a_revoke_answered_200_or_204_is_a_logout") { return; }
+    for status in [200u16, 204] {
+        let p = project(&format!("revoke-{status}"));
+        let (url, _) = hub_with(vec![("/api/auth/device/revoke", vec![(status, json!({}))])]);
+        logged_in(&p, &url);
+        let out = nibux(&p).arg("logout").output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{status}: {}", said(&out));
+        assert!(said(&out).contains("revoked") && !token_file(&p).exists(), "{status}: {}", said(&out));
     }
 }
 
