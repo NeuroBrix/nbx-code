@@ -19,7 +19,6 @@ use nibux_memory::Isolation;
 use std::collections::hash_map::RandomState;
 use std::fs::DirBuilder;
 use std::hash::{BuildHasher, Hasher};
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -83,9 +82,23 @@ fn written_submodules(path: &Path) -> Result<Vec<String>, String> {
 /// worktree, removed with it: no shared base that a person's other sessions, or another user, would also use.
 fn private_folder(label: &str) -> Result<PathBuf, String> {
     let path = std::env::temp_dir().join(format!("nibux-worktree-{label}-{}", unguessable()));
-    DirBuilder::new().mode(0o700).create(&path)
+    private_builder().create(&path)
         .map_err(|e| format!("{}: the worktree's folder could not be made ({e}): the subagent does not run", path.display()))?;
     Ok(path)
+}
+
+#[cfg(unix)]
+fn private_builder() -> DirBuilder {
+    use std::os::unix::fs::DirBuilderExt;
+    let mut builder = DirBuilder::new();
+    builder.mode(0o700);
+    builder
+}
+
+/// Windows: the temporary folder is the person's own (`%TEMP%`, under their profile, closed to other users).
+#[cfg(windows)]
+fn private_builder() -> DirBuilder {
+    DirBuilder::new()
 }
 
 /// 64 bits no one can predict: std's `RandomState` keys come from the system's random source.

@@ -3,10 +3,22 @@
 //! program's mounts are made once. So a missing one is made empty first, to be laid read-only like a real one: the
 //! program can then neither `git init` the project nor plant a hook. git ignores an empty `.git` (no repository is
 //! found in it; a parent folder's repository still is).
-use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
-/// The directories nibux made, each with its device and inode (what says it is still the one made).
+/// What says a directory is still the one made: its device and inode (Unix), its creation time (Windows).
+#[cfg(unix)]
+fn identity(m: &std::fs::Metadata) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    (m.dev(), m.ino())
+}
+
+#[cfg(windows)]
+fn identity(m: &std::fs::Metadata) -> (u64, u64) {
+    use std::os::windows::fs::MetadataExt;
+    (m.creation_time(), 0)
+}
+
+/// The directories nibux made, each with its identity (`identity`).
 /// Dropped, each is removed if it is still that directory and still empty; anything else is left as it is.
 #[derive(Debug, Default)]
 pub(crate) struct Held(Vec<(PathBuf, u64, u64)>);
@@ -19,7 +31,8 @@ impl Held {
             match std::fs::create_dir(&dir) {
                 Ok(()) => {
                     let made = std::fs::symlink_metadata(&dir)?;
-                    held.0.push((dir, made.dev(), made.ino()));
+                    let (a, b) = identity(&made);
+                    held.0.push((dir, a, b));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(e),             // `held` dropped: what it made so far is removed
@@ -31,8 +44,8 @@ impl Held {
 
 impl Drop for Held {
     fn drop(&mut self) {
-        for (dir, dev, ino) in &self.0 {
-            let same = std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && m.dev() == *dev && m.ino() == *ino);
+        for (dir, a, b) in &self.0 {
+            let same = std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && identity(&m) == (*a, *b));
             if same {
                 let _ = std::fs::remove_dir(dir);    // removes an EMPTY directory only: one holding anything stays
             }

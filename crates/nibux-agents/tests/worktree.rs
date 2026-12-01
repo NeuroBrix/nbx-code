@@ -2,7 +2,6 @@
 use nibux_agents::Place;
 use nibux_memory::Isolation;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -28,6 +27,21 @@ fn repository(name: &str) -> PathBuf {
     p
 }
 
+/// Unix: mode 0700 and this user's.
+#[cfg(unix)]
+fn assert_private(path: &Path, project: &Path) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let meta = fs::symlink_metadata(path).unwrap();
+    assert_eq!(meta.permissions().mode() & 0o777, 0o700, "{} is not private", path.display());
+    assert_eq!(meta.uid(), fs::metadata(project).unwrap().uid(), "{} is not this user's", path.display());
+}
+
+/// Windows: in the person's own temporary folder (`%TEMP%`, closed to other users by its profile's rights).
+#[cfg(windows)]
+fn assert_private(path: &Path, _project: &Path) {
+    assert!(path.starts_with(std::env::temp_dir()), "{} is not in the person's own temporary folder", path.display());
+}
+
 #[test]
 fn each_worktree_is_a_private_folder_of_its_own_whose_name_cannot_be_guessed() {
     let p = repository("wt-private");
@@ -36,12 +50,9 @@ fn each_worktree_is_a_private_folder_of_its_own_whose_name_cannot_be_guessed() {
     let second = Place::make(Isolation::Worktree, &p, &label).expect("the same label again: a folder of its own");
     let (a, b) = (first.worktree().unwrap().to_path_buf(), second.worktree().unwrap().to_path_buf());
     assert_ne!(a, b, "two worktrees of one label share a folder");
-    let mine = fs::metadata(&p).unwrap().uid();
     for path in [&a, &b] {
-        let meta = fs::symlink_metadata(path).unwrap();
-        assert!(meta.is_dir(), "{}", path.display());
-        assert_eq!(meta.permissions().mode() & 0o777, 0o700, "{} is not private", path.display());
-        assert_eq!(meta.uid(), mine, "{} is not this user's", path.display());
+        assert!(fs::symlink_metadata(path).unwrap().is_dir(), "{}", path.display());
+        assert_private(path, &p);
         assert!(path.file_name().unwrap().to_string_lossy().contains(&label), "the label still names it: {}", path.display());
         assert_eq!(fs::read_to_string(path.join("notes.txt")).unwrap(), "alpha\n");
     }

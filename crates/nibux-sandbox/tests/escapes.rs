@@ -262,9 +262,11 @@ fn the_library_has_exactly_two_levels_and_both_are_confined() {
             }
         }
     }
-    assert_eq!(spawns.len(), 2, "{spawns:#?}");
+    // the builder, and the stop of a whole group: `kill` on Unix, `taskkill` on Windows (each its system's only)
+    assert_eq!(spawns.len(), 3, "{spawns:#?}");
     assert!(spawns[0].starts_with("process.rs") && spawns[0].contains("Command::new(&argv[0])"), "{spawns:#?}");
     assert!(spawns[1].starts_with("process.rs") && spawns[1].contains("\"/bin/kill\""), "{spawns:#?}");
+    assert!(spawns[2].starts_with("process.rs") && spawns[2].contains("\"taskkill\""), "{spawns:#?}");
     // The one builder of a `Command` is used by both ways a process starts: to completion (`run`) and long-lived
     // (`start`, an MCP server, design page §26).
     let process = fs::read_to_string(src.join("process.rs")).unwrap();

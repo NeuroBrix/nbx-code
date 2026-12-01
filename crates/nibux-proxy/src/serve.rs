@@ -2,7 +2,6 @@
 use crate::{AllowList, Event};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::os::unix::net::UnixListener;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -26,7 +25,8 @@ pub(crate) fn accept_tcp(listener: TcpListener, allow: Arc<AllowList>, events: A
     });
 }
 
-pub(crate) fn accept_unix(listener: UnixListener, allow: Arc<AllowList>, events: Arc<Mutex<Vec<Event>>>) {
+#[cfg(unix)]
+pub(crate) fn accept_unix(listener: std::os::unix::net::UnixListener, allow: Arc<AllowList>, events: Arc<Mutex<Vec<Event>>>) {
     thread::spawn(move || {
         for client in listener.incoming().flatten() {
             let shared = (Arc::clone(&allow), Arc::clone(&events));
@@ -119,6 +119,7 @@ fn record(shared: &Shared, event: Event) {
 }
 
 /// One bridged connection: the client's bytes to the proxy's socket and back, until either side closes.
+#[cfg(unix)]
 pub(crate) fn splice_to_unix(client: TcpStream, socket: &std::path::Path) {
     let Ok(proxy) = std::os::unix::net::UnixStream::connect(socket) else {
         let _ = client.shutdown(Shutdown::Both);

@@ -1,4 +1,4 @@
-# NBX Code's tests on every push and pull request: Linux and macOS, the two systems with a sandbox. The sandbox
+# NBX Code's tests on every push and pull request: Linux, macOS, and Windows (x86_64 and arm64). The sandbox
 # tests run on the system they confine (the escape tests use the real bubblewrap / Landlock / Seatbelt).
 # Each job provides what the tests need and says so; a test that still cannot run is named at the end
 # (testing/skip.rs, testing/ci-not-run.sh), never skipped in silence.
@@ -14,12 +14,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash          # Git Bash on Windows: the same steps everywhere
     env:
       NIBUX_TEST_SKIPS: ${{ github.workspace }}/not-run
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: rustup, where the image has none (Windows arm64)
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl -sSf -o rustup-init.exe "https://static.rust-lang.org/rustup/dist/$(uname -m | sed 's/arm64/aarch64/')-pc-windows-msvc/rustup-init.exe"
+            ./rustup-init.exe -y --profile minimal --default-toolchain none && rm rustup-init.exe
+            echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+          fi
       - name: Toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --component clippy && rustup default 1.99.1   # pinned, as .gitlab-ci.yml
       - name: Git identity

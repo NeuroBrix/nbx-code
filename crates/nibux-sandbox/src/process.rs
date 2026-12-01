@@ -1,6 +1,5 @@
 //! Runs a command line to its end or to its time limit, its two outputs read as one stream.
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -116,12 +115,26 @@ fn kept(reader: &mut impl Read) -> Kept {
 /// environment given, its own process group (so it is stopped whole), the enforcer's hook when there is one.
 fn prepared(argv: &[String], cwd: &Path, env: &[(String, String)], hook: Option<Hook>) -> Command {
     let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]).current_dir(cwd).env_clear().envs(env.iter().cloned()).process_group(0);
+    command.args(&argv[1..]).current_dir(cwd).env_clear().envs(env.iter().cloned());
+    own_group(&mut command, hook);
+    command
+}
+
+/// Unix: its own process group, and the enforcer's hook run between fork and exec.
+#[cfg(unix)]
+fn own_group(command: &mut Command, hook: Option<Hook>) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
     if let Some(hook) = hook {
         // SAFETY: the hook makes system calls only, on data built before the fork (see `Hook`)
         unsafe { command.pre_exec(hook) };
     }
-    command
+}
+
+/// Windows: no driver gives a hook (the sandbox refuses by name before any start, `confined`).
+#[cfg(windows)]
+fn own_group(_command: &mut Command, hook: Option<Hook>) {
+    debug_assert!(hook.is_none(), "no Windows driver gives a hook");
 }
 
 /// A long-lived program, its three outputs piped to the caller (design page §26).
@@ -131,8 +144,15 @@ pub(crate) fn start(argv: &[String], cwd: &Path, env: &[(String, String)], hook:
 }
 
 /// Stop the command and everything it started: the whole process group, so no grandchild keeps the pipe open.
+#[cfg(unix)]
 pub(crate) fn stop_group(leader: u32) {
     let _ = Command::new("/bin/kill").args(["-KILL", "--", &format!("-{leader}")]).status();
+}
+
+/// Windows: the process and its descendants.
+#[cfg(windows)]
+pub(crate) fn stop_group(leader: u32) {
+    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &leader.to_string()]).status();
 }
 
 #[cfg(test)]

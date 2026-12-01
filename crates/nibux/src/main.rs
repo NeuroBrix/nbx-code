@@ -57,6 +57,7 @@ every option but --trust-project, --continue and --resume may also be set in ~/.
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(unix)]
     if let [cmd, socket, port, dash, command @ ..] = argv.as_slice() {
         if cmd == "__bridge" && dash == "--" {
             // inside a Linux sandbox's own network: the proxy's bridge (design page §22), never typed by a person

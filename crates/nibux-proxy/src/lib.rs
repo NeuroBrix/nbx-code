@@ -19,7 +19,6 @@ pub use allow::AllowList;
 
 use std::io;
 use std::net::TcpListener;
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -51,16 +50,19 @@ pub struct Proxy {
 }
 
 impl Proxy {
-    /// Start listening (TCP on 127.0.0.1 and the Unix socket); each connection is served on its own thread.
+    /// Start listening (TCP on 127.0.0.1 and, on Unix, the socket); each connection is served on its own thread.
     pub fn start(allow: AllowList, socket: &Path) -> io::Result<Proxy> {
         let tcp = TcpListener::bind("127.0.0.1:0")?;
         let port = tcp.local_addr()?.port();
-        let _ = std::fs::remove_file(socket);
-        let unix = UnixListener::bind(socket)?;
         let events = Arc::new(Mutex::new(Vec::new()));
         let allow = Arc::new(allow);
         serve::accept_tcp(tcp, Arc::clone(&allow), Arc::clone(&events));
-        serve::accept_unix(unix, allow, Arc::clone(&events));
+        #[cfg(unix)]
+        {
+            let _ = std::fs::remove_file(socket);
+            let unix = std::os::unix::net::UnixListener::bind(socket)?;
+            serve::accept_unix(unix, allow, Arc::clone(&events));
+        }
         Ok(Proxy { port, socket: socket.to_path_buf(), events })
     }
 
@@ -73,6 +75,7 @@ impl Proxy {
 /// Inside a Linux sandbox's own network (design page §22): listen on its 127.0.0.1:`port`, pass every connection to
 /// the proxy's Unix `socket`, run `command` meanwhile, and end with its exit code. Bound BEFORE the command starts,
 /// so the command never races the bridge.
+#[cfg(unix)]
 pub fn bridge(socket: &Path, port: u16, command: &[String]) -> i32 {
     let listener = match TcpListener::bind(("127.0.0.1", port)) {
         Ok(l) => l,

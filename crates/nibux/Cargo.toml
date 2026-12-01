@@ -28,6 +28,10 @@ nibux-view = { path = "../nibux-view" }
 libc = "0.2"
 serde_json.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# the version the lock already holds (through rustls-platform-verifier): no new crate
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
+
 [dev-dependencies]
 rcgen.workspace = true
 rustls.workspace = true
