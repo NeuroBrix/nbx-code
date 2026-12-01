@@ -38,8 +38,17 @@ const HARDENING: [&str; 12] = ["-c", "core.fsmonitor=false", "-c", "protocol.all
                                "-c", "submodule.recurse=false", "-c", "diff.external="];
 
 /// The folder git looks in for a hook (`<it>/<hook>`), given so that none can be there: a path that is no folder.
+/// Unix: `/dev/null`, a device.
+#[cfg(unix)]
 fn hooks_path() -> String {
     "/dev/null".to_string()
+}
+
+/// Windows: nibux's own executable, a file (`/dev/null` there is the folder `\dev\null` of the current drive, which
+/// any user may make); `NUL`, the null device, if it cannot be named.
+#[cfg(windows)]
+fn hooks_path() -> String {
+    std::env::current_exe().map_or_else(|_| "NUL".to_string(), |exe| exe.display().to_string())
 }
 /// The only variables kept from nibux's environment: where git is, and where the person's own config is.
 const KEPT: [&str; 3] = ["PATH", "HOME", "XDG_CONFIG_HOME"];
