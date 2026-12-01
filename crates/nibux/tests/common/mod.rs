@@ -88,10 +88,19 @@ pub fn example(name: &str) -> PathBuf {
     built
 }
 
-/// `nibux` started in `project` with `user` (a test folder) as its `~/.nibux`; arguments follow.
+/// `nibux` started in `project` with `user` (a test folder) as its `~/.nibux`; arguments follow. Its daily update
+/// check is turned off (`NIBUX_UPDATE_CHECK=false`, the person's own switch): a test never reaches a real index. The
+/// tests of the check remove the variable and name a fake index on 127.0.0.1.
 pub fn nibux_at_home(project: &Path, user: &Path) -> Command {
+    nibux_exe_at_home(Path::new(env!("CARGO_BIN_EXE_nibux")), project, user)
+}
+
+/// The same with another copy of the binary (`exe`): what is installed next to it is then the test's to choose.
+pub fn nibux_exe_at_home(exe: &Path, project: &Path, user: &Path) -> Command {
     std::fs::create_dir_all(user).unwrap();
-    home::nibux(project, user)
+    let mut command = home::nibux(exe, project, user);
+    command.env("NIBUX_UPDATE_CHECK", "false");
+    command
 }
 
 /// `nibux` started in `project` with its own test home beside it (`<project>.user-nibux`) as `~/.nibux`.
@@ -116,12 +125,12 @@ mod home {
     }
 
     /// bubblewrap binds `user` over `~/.nibux` (made first: the mount point) and starts nibux in `project`.
-    pub(super) fn nibux(project: &Path, user: &Path) -> Command {
+    pub(super) fn nibux(exe: &Path, project: &Path, user: &Path) -> Command {
         let nibux = person().join(".nibux");
         std::fs::create_dir_all(&nibux).unwrap();
         let mut command = Command::new(BWRAP);
         command.args(["--dev-bind", "/", "/", "--bind"]).arg(user).arg(&nibux)
-            .arg("--chdir").arg(project).arg(env!("CARGO_BIN_EXE_nibux"));
+            .arg("--chdir").arg(project).arg(exe);
         command
     }
 }
@@ -205,7 +214,7 @@ mod home {
     }
 
     /// nibux started in `project` with the profile's `~/.nibux` pointing at `user`, held for this test.
-    pub(super) fn nibux(project: &Path, user: &Path) -> Command {
+    pub(super) fn nibux(exe: &Path, project: &Path, user: &Path) -> Command {
         assert!(available().0, "a test asked for a test home on a machine not declared disposable");
         let nibux = person().join(".nibux");
         HELD.with(|held| {
@@ -219,7 +228,7 @@ mod home {
         });
         empty(&nibux);
         link(&super::real(user), &nibux);
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nibux"));
+        let mut command = Command::new(exe);
         command.current_dir(project);
         command
     }

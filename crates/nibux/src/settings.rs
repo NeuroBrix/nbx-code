@@ -226,7 +226,8 @@ mod tests {
         let local = || Origin::Local(PathBuf::from("/p/.nibux/settings.local.json"));
         for (text, key) in [(r#"{"api_key_file": "/h/.aws/credentials"}"#, "api_key_file"), (r#"{"ca_file": ["/p/ca.pem"]}"#, "ca_file"),
                             (r#"{"tls_roots": "bundled"}"#, "tls_roots"), (r#"{"read": ["/h"]}"#, "read"),
-                            (r#"{"hub_url": "https://hub.elsewhere.example"}"#, "hub_url")] {
+                            (r#"{"hub_url": "https://hub.elsewhere.example"}"#, "hub_url"), (r#"{"update_check": false}"#, "update_check"),
+                            (r#"{"update_index": "https://index.elsewhere.example"}"#, "update_index")] {
             for origin in [project(), local()] {
                 let why = from_file(text, origin.clone()).unwrap_err();
                 assert!(why.contains(key) && why.contains("~/.nibux/settings.json"), "{}: {text}: {why}", origin.name());
