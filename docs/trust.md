@@ -42,7 +42,7 @@ to changes, you are asked again. A link that leads outside the project refuses t
 ## What needs no trust
 
 - `nibux.md` and `nibux.local.md`: plain text the model reads, which you can read in the repository. (They are still
-  read only from inside the project or your `~/.nibux/`, and never through a link to a secret: see
+  read only from inside the project (never from your `~/.nibux/`), and never through a link to a secret: see
   [instructions.md](instructions.md).)
 - Your own `~/.nibux/`.
 - `nibux verify`: it runs nothing and asks nothing.

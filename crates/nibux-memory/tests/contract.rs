@@ -92,9 +92,10 @@ fn nothing_read_gives_no_text_and_the_old_name_is_named_not_read() {
 #[test]
 fn imports_are_expanded_relative_to_their_file_and_from_the_users_nibux() {
     let (home, project) = world("imports");
-    put(&project.join("nibux.md"), "See @docs/style.md and @~/.nibux/me.md for more.\nMail me at a@b.com.\n");
+    put(&project.join("nibux.md"), "See @docs/style.md for more.\nMail me at a@b.com.\n");
     put(&project.join("docs/style.md"), "STYLE: four spaces; also @deeper.md\n");
     put(&project.join("docs/deeper.md"), "DEEPER rule\n");
+    put(&home.join(".nibux/nibux.md"), "Mine: @me.md\n");
     put(&home.join(".nibux/me.md"), "ME: answer in French\n");
     let text = Catalogue::load(&home, &project).system_text().unwrap();
     assert!(text.contains("STYLE: four spaces") && text.contains("DEEPER rule") && text.contains("ME: answer in French"), "{text}");

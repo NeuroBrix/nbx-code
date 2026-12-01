@@ -26,7 +26,9 @@
 //! - `record()` -> what was read, shadowed and refused, for the session's header.
 //! - Every file (memory, nested memory, imports, rules, skills, commands, subagents, plugin manifests) is read by
 //!   nibux, not by a sandboxed command, so through ONE guard (`guard.rs`): as the file system names it (links
-//!   resolved) inside the project or `~/.nibux/`, never a secret's (the sandbox's list), a regular file, at most
+//!   resolved) inside the root it was found in — the project's files (memory, nested, local, rules, skills, commands,
+//!   subagents, plugins, and every import they make) inside the project, the person's inside `~/.nibux/` —, never a
+//!   secret's (the sandbox's list, which holds nibux's own `~/.nibux/{mcp,hooks,trusted}.json`), a regular file, at most
 //!   256 KiB. Otherwise, in `refusals`: `[refused: <path as written> is not a file nibux reads]` (one text whether the
 //!   target is missing or a secret's), or `... is larger than 256 KiB`.
 //! - The folder walks (rules, commands, skills, subagents, plugins) never follow a link to a folder; a link named as

@@ -1,6 +1,7 @@
 //! `@path` imports in a memory file (design page §25). An import is a word that starts with `@` at the start of a line
 //! or after a space, outside a fenced code block. It is read by nibux, not by a sandboxed command, so through the guard
-//! (`guard.rs`: inside the project or `~/.nibux/`, links resolved, never a secret's, a regular file of at most 256 KiB),
+//! (`guard.rs`: inside the root of the memory file the chain started from — a project's imports never reach `~/.nibux/`,
+//! review finding NB-1 —, links resolved, never a secret's, a regular file of at most 256 KiB),
 //! at most 5 levels deep, never a cycle, each file once per memory file (read again it says it is already included),
 //! at most `MOST_IMPORTS` reads in all. Where it points: relative to the importing
 //! file, `~/` for the home, or absolute. A word shaped as a path (a `/` or a `.` in it) that is not read is refused in
@@ -81,7 +82,7 @@ fn resolve(c: &Catalogue, target: &str, file: &Path) -> PathBuf {
 /// The text an import stands for: its file's expanded text, or its refusal; `None` for a bare word not read.
 fn imported(c: &Catalogue, target: &str, path: &Path, chain: &mut Chain) -> Option<String> {
     let refused = |why: Refused| (target.contains('/') || target.contains('.')).then(|| format!("{}\n", why.text(target)));
-    let Some(real) = guard::allowed(c, path) else { return refused(Refused::NotRead) };
+    let Some(real) = guard::allowed_from(c, &chain.stack[0], path) else { return refused(Refused::NotRead) };
     if let Some(why) = refusal(c, &real, chain) {
         return Some(format!("[refused: {why}]\n"));
     }
