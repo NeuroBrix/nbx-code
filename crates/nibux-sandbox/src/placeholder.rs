@@ -1,4 +1,4 @@
-//! Directories held empty for a long-lived program (design page §20, §26; review finding B9-1). bubblewrap lays a read-only
+//! Directories held empty for a long-lived program (design page §20, §26). bubblewrap lays a read-only
 //! directory (`.git`, `.nibux`) over the writable project only if it exists when the program starts, and a long-lived
 //! program's mounts are made once. So a missing one is made empty first, to be laid read-only like a real one: the
 //! program can then neither `git init` the project nor plant a hook. git ignores an empty `.git` (no repository is

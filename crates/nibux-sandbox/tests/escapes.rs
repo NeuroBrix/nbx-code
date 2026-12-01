@@ -397,7 +397,7 @@ fn the_read_only_level_refuses_every_escape() {
     assert!(!w.outside.join("pwned").exists(), "a long-lived program wrote outside at the read-only level");
 }
 
-/// Review finding B9-1: a long-lived program's mounts are made once, at its start. In a project with no `.git` and no `.nibux`
+/// A long-lived program's mounts are made once, at its start. In a project with no `.git` and no `.nibux`
 /// then, the session makes `.nibux/` after the start (as it did before its journal moved first); the program must
 /// write neither, nor `git init` the project to plant a hook. A `.git` held empty for it is gone once it stops; a
 /// `.git` that was there before is untouched.

@@ -4,7 +4,7 @@
 //! - `decide(effect, mode)` -> `Decision`: allow / ask / deny, with the rule that said so in words. The asking itself
 //!   — and what a session without a human does with "ask" — is the front door's (brick 8).
 //! - Modes: validate all (every call asks), default (a call that only reads is allowed; one that writes or runs a
-//!   process asks), edits (lot L14: reading and the file tools' writes are allowed; a call that runs a process asks —
+//!   process asks), edits (reading and the file tools' writes are allowed; a call that runs a process asks —
 //!   acceptEdits / auto_edit elsewhere), free (every call is allowed — within the sandbox level, which no mode widens).
 //! - `level_for(name)` -> the sandbox level a session may run at, or the refusal by name. This build grants the two
 //!   confined levels. The design's third level (allowed to act on the machine, design page sections 9 and 10) is

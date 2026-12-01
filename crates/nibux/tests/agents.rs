@@ -202,7 +202,7 @@ fn write_and_connect(name: &str, level: &str, port: u16) -> (PathBuf, Vec<&'stat
     (p, written)
 }
 
-/// Review finding M14-3: a child runs under the parent's sandbox level and network, never a looser one.
+/// A child runs under the parent's sandbox level and network, never a looser one.
 #[test]
 fn a_child_keeps_the_parents_read_only_level_and_isolated_network() {
     if !common::bubblewrap("a_child_keeps_the_parents_read_only_level_and_isolated_network") {

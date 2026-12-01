@@ -1,8 +1,8 @@
-//! What the trust walk and the loaders read of a `.nibux/`, bounded (review finding M-b, open point 4). A file is opened
+//! What the trust walk and the loaders read of a `.nibux/`, bounded. A file is opened
 //! once, never waiting (`O_NONBLOCK`: a FIFO does not block the open), and judged by its handle: a regular file, of at
 //! most `MOST_FILE` bytes, read through `take` so a file growing meanwhile stops at the bound too. A walk reads at most
 //! `MOST_TOTAL` bytes and `MOST_ENTRIES` entries in all (a `.nibux/x -> ..` link reaches the whole project).
-//! The same open-once rule as the instruction files' guard (`nibux-memory`, review finding M8-2), for this crate's own
+//! The same open-once rule as the instruction files' guard (`nibux-memory`), for this crate's own
 //! reads; a later shared crate may hold both.
 use crate::shown::safe_path;
 use std::fs::{File, OpenOptions};

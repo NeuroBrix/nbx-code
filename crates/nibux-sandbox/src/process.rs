@@ -144,7 +144,7 @@ mod tests {
         run(&argv, &[], Path::new("/"), &[("PATH".to_string(), "/usr/bin:/bin".to_string())], Duration::from_secs(30), None).unwrap()
     }
 
-    /// Review note M11-4, at its root: a command's output is read whole before any cut, so a command that floods
+    /// At its root, a command's output is read whole before any cut, so a command that floods
     /// (`yes`) fills nibux's memory until its time limit. Kept: the first `HEAD` bytes and the last `TAIL` (a
     /// wrapper's last word is there), the rest counted; the pipe is still read to its end (the command never blocks).
     #[test]

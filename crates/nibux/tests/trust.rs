@@ -1,7 +1,7 @@
 //! Trusting a project on first use (design page §29), through the `nibux` command: a project whose `.nibux/` brings
 //! something runs nothing of it until the person accepts it; `exec` refuses by name unless `--trust-project` (this run
 //! only); `chat` asks; a changed `.nibux/` is asked again; `nibux.md` alone needs nothing. Each run has the test's own
-//! `~/.nibux` (`common`): the person's real `trusted.json` is never read or written (review finding M13-4).
+//! `~/.nibux` (`common`): the person's real `trusted.json` is never read or written.
 #![cfg(any(target_os = "macos", target_os = "linux"))]
 mod common;
 
@@ -85,7 +85,7 @@ fn exec_refuses_an_untrusted_project_by_name_and_runs_nothing_of_it() {
     assert_eq!(out.status.code(), Some(64), "{}", said(&out));
     let text = said(&out);
     assert!(text.contains(".nibux/hooks.json") && text.contains("--trust-project"), "the list and the way: {text}");
-    assert!(text.contains("--trust-project to `nibux exec` or `nibux chat` for that run only"), "both take the flag (M13-3): {text}");
+    assert!(text.contains("--trust-project to `nibux exec` or `nibux chat` for that run only"), "both take the flag: {text}");
     // exec asks nobody: no question shown, and a refusal of the session is not a usage error (found writing the docs)
     assert!(!text.contains("[y/N]") && !text.contains("usage:"), "{text}");
     assert!(!p.join("marker").exists(), "nothing of the project's .nibux/ ran");
@@ -112,7 +112,7 @@ fn trust_project_runs_it_for_this_run_only_and_says_so_in_the_header() {
     assert_eq!(store(&p), "", "nothing written to the store");
 }
 
-/// Review finding M13-3: `chat` takes the flag as `exec` does: the project is accepted for that run, nothing asked, nothing
+/// `chat` takes the flag as `exec` does: the project is accepted for that run, nothing asked, nothing
 /// kept.
 #[test]
 fn chat_with_the_flag_runs_an_untrusted_project_for_that_run_and_keeps_nothing() {
@@ -153,7 +153,7 @@ fn chat_asks_and_a_no_refuses_the_session() {
     assert_eq!(out.status.code(), Some(64), "{}", said(&out));
     let text = said(&out);
     assert!(text.contains("Trust this project's .nibux/? [y/N]") && text.contains(".nibux/hooks.json"), "{text}");
-    assert!(text.contains("hooks.json: hooks run programs (in the sandbox)"), "what the kind can do (M13-1): {text}");
+    assert!(text.contains("hooks.json: hooks run programs (in the sandbox)"), "what the kind can do: {text}");
     assert!(!p.join("marker").exists());
     assert_eq!(store(&p), "", "a no keeps nothing");
 }
@@ -178,7 +178,7 @@ fn chat_asks_a_yes_is_kept_then_exec_needs_nothing_until_the_nibux_folder_change
     assert!(!p.join("marker2").exists());
 }
 
-/// Review finding B13-2: a link under `.nibux/` that leaves the project is refused by name, even with `--trust-project`
+/// A link under `.nibux/` that leaves the project is refused by name, even with `--trust-project`
 /// (nothing is recorded: the session stops before the store is written).
 #[test]
 fn a_link_that_leaves_the_project_refuses_the_session_even_with_the_flag() {

@@ -42,7 +42,7 @@ impl Fixed {
     /// (before 2026-12-01); without `temperature` / `top_p` it sampled at temperature 0, `top_p` unset, and without
     /// `effort` it said nothing of the thinking, and without `compact_at` it compacted on overflow (before L14).
     /// A `repeat_cycle` no build writes (0 turns the rule off; larger than today's; not a number) is refused by name
-    /// (review finding C1): the journal is neither replayed nor continued.
+    ///: the journal is neither replayed nor continued.
     pub(crate) fn recorded(header: &Value) -> Result<Fixed, String> {
         let plan_shown = if header["plan_shown"] == "result" { PlanShown::InResult } else { PlanShown::InSystem };
         let by = if header["repeat_by"] == "value" { RepeatBy::Value } else { RepeatBy::AsWritten };

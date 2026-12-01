@@ -117,7 +117,7 @@ fn a_name_subject_is_matched_whole_by_the_pattern_and_star_names_every_one() {
     assert_eq!(decide_call(agent("kit:critic"), &all, Mode::Default).verdict, Verdict::Allow);
 }
 
-/// Lot L14: under `edits` the rules decide first, as under `default`: a deny rule still refuses a file write, an allow
+/// Under `edits` the rules decide first, as under `default`: a deny rule still refuses a file write, an allow
 /// rule still runs its command.
 #[test]
 fn under_the_edits_mode_the_rules_still_decide_first() {

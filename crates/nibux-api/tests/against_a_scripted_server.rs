@@ -246,7 +246,7 @@ fn a_required_call_and_one_call_a_turn_are_asked_of_the_server_and_only_then() {
     assert!(body.get("tool_choice").is_none() && body.get("parallel_tool_calls").is_none(), "{body}");
 }
 
-/// Lot L14: the session's sampling is sent as asked; `top_p` only when one is set (the server's own otherwise).
+/// The session's sampling is sent as asked; `top_p` only when one is set (the server's own otherwise).
 #[test]
 fn the_sampling_is_sent_as_asked_and_top_p_only_when_set() {
     let (url, rx) = serve(|s| { let _ = s.write_all(sse(&[chunk(json!({"content": "ok"}), json!("stop"))]).as_bytes()); });
@@ -263,7 +263,7 @@ fn the_sampling_is_sent_as_asked_and_top_p_only_when_set() {
     assert_eq!(Sampling { temperature: 0.7, top_p: None, thinking: None }.recorded(), Some(json!({"temperature": 0.7})));
 }
 
-/// Lot L14: the effort in the words of the server's way (design page §36): `reasoning_effort` (off said `none`, the
+/// The effort in the words of the server's way (design page §36): `reasoning_effort` (off said `none`, the
 /// OpenAI word), or `chat_template_kwargs.enable_thinking`; nothing when no way is asked.
 #[test]
 fn the_thinking_asked_is_sent_in_the_words_of_its_way_and_recorded_as_sent() {
@@ -286,7 +286,7 @@ fn the_thinking_asked_is_sent_in_the_words_of_its_way_and_recorded_as_sent() {
     }
 }
 
-/// Lot L14: who the server says serves the model (`/v1/models`): the entry with its id, else the first.
+/// Who the server says serves the model (`/v1/models`): the entry with its id, else the first.
 #[test]
 fn the_models_list_says_who_serves_the_model() {
     let list = json!({"object": "list", "data": [{"id": "a", "owned_by": "vllm"}, {"id": "m", "owned_by": "llamacpp"}]}).to_string();

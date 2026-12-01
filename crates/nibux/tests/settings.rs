@@ -1,4 +1,4 @@
-//! The settings (lot L14, design page §36): `~/.nibux/settings.json` < `<project>/.nibux/settings.json` <
+//! The settings (design page §36): `~/.nibux/settings.json` < `<project>/.nibux/settings.json` <
 //! `<project>/.nibux/settings.local.json` < `NIBUX_<KEY>` < the command line; each value's origin in the header.
 //! Each run has the test's own `~/.nibux` (`common`): the person's real files are never read or written.
 #![cfg(any(target_os = "macos", target_os = "linux"))]

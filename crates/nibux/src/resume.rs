@@ -1,4 +1,4 @@
-//! A recorded session continued (lot L14, design page §14): `--continue` takes the project's most recent session,
+//! A recorded session continued (design page §14): `--continue` takes the project's most recent session,
 //! `--resume <journal>` the one named, `/resume` in chat lists them. The session goes on ON THE SAME journal with the
 //! settings its header recorded: a recorded setting given again on the command line is refused by name; a model or
 //! an effort given there is a switch, recorded in each task's event (as `/model` and `/effort`).

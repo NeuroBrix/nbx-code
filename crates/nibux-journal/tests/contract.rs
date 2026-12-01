@@ -78,7 +78,7 @@ fn a_torn_last_line_is_refused_by_name_and_repaired_by_name() {
     assert_eq!(&fs::read(&path).unwrap()[..whole.len()], &whole[..], "the whole events are untouched");
 }
 
-/// The message names what really works: no `nibux resume --repair` exists (review finding: a command that is not there).
+/// The message names what really works: no `nibux resume --repair` exists (a command that is not there).
 #[test]
 fn a_torn_journal_says_how_to_continue_with_what_exists() {
     let dir = project("tornsaid");
@@ -156,7 +156,7 @@ fn a_session_name_cannot_leave_the_sessions_directory() {
     }
 }
 
-/// Review finding M-a: nibux never writes its own files through a link. A `.nibux`, `.nibux/sessions` or `.nibux/.gitignore`
+/// Nibux never writes its own files through a link. A `.nibux`, `.nibux/sessions` or `.nibux/.gitignore`
 /// that is a link (even to nothing) is refused by name, and nothing is created where it points.
 #[cfg(unix)]
 #[test]

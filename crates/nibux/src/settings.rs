@@ -1,4 +1,4 @@
-//! The settings (lot L14, design page §36): every option of the command line may also be given by a file or a
+//! The settings (design page §36): every option of the command line may also be given by a file or a
 //! variable. The layers, lowest first: `~/.nibux/settings.json` (the person's), `<project>/.nibux/settings.json` (the
 //! project's, trust-gated as all of `.nibux/`), `<project>/.nibux/settings.local.json` (the person's in this project),
 //! `NIBUX_<KEY>` variables, the command line. Each value keeps where it came from (`Origin`): the header records it.

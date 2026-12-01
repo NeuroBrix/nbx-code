@@ -1,4 +1,4 @@
-//! `/init` (lot L14, design page §14): a draft `nibux.md` at the project's root, written by nibux from the answer of
+//! `/init` (design page §14): a draft `nibux.md` at the project's root, written by nibux from the answer of
 //! ONE task the model runs with the read tools only (`Session::run_reading`). An existing `nibux.md` is never
 //! overwritten: refused by name before the task, and again at the write (`create_new`).
 use crate::args::Options;

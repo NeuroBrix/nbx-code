@@ -1,4 +1,4 @@
-//! `--approve edits` (lot L14, design page §36): the file tools write without asking; whatever runs a process asks
+//! `--approve edits` (design page §36): the file tools write without asking; whatever runs a process asks
 //! (in `exec`, nobody answers: refused, the model told). Through the permissions brick, as a mode. The test's own
 //! `~/.nibux` (`common`).
 #![cfg(any(target_os = "macos", target_os = "linux"))]

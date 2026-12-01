@@ -17,7 +17,7 @@
 //!   the server or a journal that cannot be continued (`Failed`), a cancel (`Cancelled`), the same call with the
 //!   same result three times in a row (`Stuck`).
 //! - Every request carries the setup's sampling; its event records it only when it is not the reproducible one, so a
-//!   journal written before lot L14 replays unchanged.
+//!   journal from an older version replays unchanged.
 //! - Calls of one turn run in the order the model wrote them. (Each tool states its effect as data; running the
 //!   independent ones together is for the set that has some — the minimal set has none.)
 //! - `verify` (in `replay`): the recorded answers fed back, the decisions compared with the journal's, nothing run; a
@@ -135,7 +135,7 @@ pub fn run_invoked(task: &str, invoked: &serde_json::Value, parts: &mut Parts, o
     turn::run(task, invoked, parts, on_event)
 }
 
-/// Compact the conversation now, outside any task (`/compact`, lot L14): the compaction the context would ask for,
+/// Compact the conversation now, outside any task (`/compact`): the compaction the context would ask for,
 /// its request event marked `asked` with `invoked` (a switch in force); `Done` when the summary is recorded, `Failed`
 /// by name when there is nothing to compact (nothing is written then).
 pub fn compact_now(invoked: &serde_json::Value, parts: &mut Parts, on_event: &mut dyn FnMut(&LoopEvent)) -> Outcome {

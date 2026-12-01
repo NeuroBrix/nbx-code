@@ -1,4 +1,4 @@
-//! The commands built into nibux (lot L14, design page §14): `/help`, `/model`, `/effort`, `/clear`, `/compact`,
+//! The commands built into nibux (design page §14): `/help`, `/model`, `/effort`, `/clear`, `/compact`,
 //! `/config`, `/status`, `/init`, `/memory`, `/resume`, `/tokens`, `/quit`. One table, one function per command; the
 //! front door (`chat`, `headless`) dispatches a typed line through it before the project's commands and skills, whose
 //! names may not take a built-in's (`Catalogue::reserve`: refused by name in the header).

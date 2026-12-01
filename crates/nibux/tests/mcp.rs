@@ -161,7 +161,7 @@ fn nibux_with_user_files(p: &Path, user: &Path) -> Output {
     common::nibux_at_home(p, user).args(["exec", "Anything.", "--base-url", &url, "--model", "m"]).output().unwrap()
 }
 
-/// Review finding B9-1, through the binary: a project with no `.nibux/` (nothing to trust), a server and a SessionStart hook of
+/// Through the binary: a project with no `.nibux/` (nothing to trust), a server and a SessionStart hook of
 /// the person's own `~/.nibux/` (third-party code) that try, as they start, to write the project's `.nibux/` — the
 /// next session's rules and network. They run (they write the project: the control) and write nothing of `.nibux/`:
 /// the session makes it before any of them starts, so it is read-only to them. The hook alone too: a one-shot
@@ -229,7 +229,7 @@ fn a_trusted_projects_server_that_replaces_the_persons_says_at_start_which_file_
     let _ = fs::remove_dir_all(&user);
 }
 
-/// Review finding M9-4: a Ctrl-C that quits the chat exits without running any drop, so the servers are stopped first.
+/// A Ctrl-C that quits the chat exits without running any drop, so the servers are stopped first.
 /// Under bubblewrap the sign is the empty `.git` made for the server (to be laid read-only): only its stop removes it.
 /// `--trust-project` accepts the project for this run only: the person's `~/.nibux/trusted.json` is not written.
 #[test]

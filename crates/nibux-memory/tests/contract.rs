@@ -297,7 +297,7 @@ fn the_record_says_what_was_read_shadowed_and_refused() {
     assert!(r["refusals"][0].as_str().unwrap().contains("bad.md"), "{r}");
 }
 
-// ---- invocation (lot L3, design page §27)
+// ---- invocation (design page §27)
 
 fn invocable(name: &str) -> (PathBuf, PathBuf) {
     let (home, project) = world(name);
@@ -341,7 +341,7 @@ fn a_skills_text_is_its_body_read_on_use_and_an_unknown_one_is_refused() {
     assert!(why.contains("nope") && why.contains("fmt"), "{why}");
 }
 
-// ---- plugins (lot L4, design page §28)
+// ---- plugins (design page §28)
 
 fn plugin(root: &Path, folder: &str, manifest: &str) -> PathBuf {
     let dir = root.join(".nibux/plugins").join(folder);

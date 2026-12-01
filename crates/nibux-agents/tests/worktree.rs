@@ -1,4 +1,4 @@
-//! Where nibux makes a worktree (design page §30): review finding M14-1, a folder of its own that no other user made or can guess.
+//! Where nibux makes a worktree (design page §30): a folder of its own that no other user made or can guess.
 use nibux_agents::Place;
 use nibux_memory::Isolation;
 use std::fs;

@@ -1,4 +1,4 @@
-//! The reasoning effort (lot L14, design page §36): what the person asked (`--effort`, `effort_param`) resolved once,
+//! The reasoning effort (design page §36): what the person asked (`--effort`, `effort_param`) resolved once,
 //! at the session's start, into the way this server takes it. The setting always wins; without it, the server's
 //! `/v1/models` `owned_by` chooses; a server that names nobody gets `reasoning_effort`, the OpenAI way.
 use crate::args::Options;

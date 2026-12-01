@@ -1,4 +1,4 @@
-//! nibux's own MCP connections obey the session's network (review finding M9-1, design page §35), through the `nibux` command:
+//! nibux's own MCP connections obey the session's network (design page §35), through the `nibux` command:
 //! a server on an address of this machine that is not a loopback one stands for a remote host. `--network none`:
 //! refused by name, said on screen and in the header; `--network proxy` with the host in the test's
 //! `~/.nibux/network.json`: reached, one line on screen, recorded in the header; not listed: refused.

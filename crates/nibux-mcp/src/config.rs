@@ -94,7 +94,7 @@ impl Config {
     /// These servers, then a plugin's (design page §28), each named `<plugin>-<server>`. A composed name already
     /// taken (by a server of an `mcp.json` or of another plugin: `a` + `b-c` and `a-b` + `c` are both `a-b-c`) is
     /// refused by name, the earlier kept: never an override, or the person's rules on `mcp__a-b-c__*` would apply to
-    /// another server (review finding M11-2). One exception, the same rule seen from the person (MIN review F2): a
+    /// another server. One exception, the same rule seen from the person: a
     /// person's plugin (`by_person`) takes its name back from a project's server, which is refused by name.
     pub fn then_plugin(mut self, plugin: &str, by_person: bool, entries: Vec<Entry>) -> Config {
         for mut entry in entries {
@@ -144,7 +144,7 @@ pub(crate) fn fit_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= MOST_NAME && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// The longest name of a server or a tool (MIN review F3): the function names of the chat APIs stop at 64.
+/// The longest name of a server or a tool: the function names of the chat APIs stop at 64.
 const MOST_NAME: usize = 64;
 
 /// The characters a name may hold, in words.

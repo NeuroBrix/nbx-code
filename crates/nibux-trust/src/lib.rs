@@ -15,7 +15,7 @@
 //! - `shown()` and every refusal print names made safe (`safe`: control characters escaped, one file one line), each
 //!   kind with one plain line of what it can do (commands pre-approve tools, hooks and MCP servers run programs,
 //!   `rules.json` / `network.json` widen what is allowed, `settings.json` / `settings.local.json` may change the server,
-//!   the model, the proxy and the approval mode) (review finding M13-1; lot L14).
+//!   the model, the proxy and the approval mode).
 //! - `sha256(bytes)`: our own (rule 4), checked against the standard's vectors.
 
 mod bounded;
@@ -72,7 +72,7 @@ impl Inventory {
 
 /// The names at the top of `.nibux/` that are nibux's own or the person's own: the journal's sessions, its
 /// `.gitignore`, the person's memory file, the chat's history (the lines the person typed). Nothing else: a loader
-/// takes any other name (review finding B13-1).
+/// takes any other name.
 pub const PERSONS_OWN: [&str; 4] = ["sessions", ".gitignore", "nibux.local.md", "history"];
 
 /// Whether a path relative to `.nibux/` is one of `PERSONS_OWN` or lies under one (never part of what is trusted).

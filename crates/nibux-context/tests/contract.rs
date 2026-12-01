@@ -362,7 +362,7 @@ fn a_rule_of_cycles_of_one_does_not_catch_a_cycle_of_two() {
     assert_eq!(standings(&[READ, READ], old)[1], Repeat::Told, "the same call in a row is caught as before");
 }
 
-/// Lot L14: `compact_at` (a share of the window) compacts before the overflow; the summary's room is still the whole
+/// `compact_at` (a share of the window) compacts before the overflow; the summary's room is still the whole
 /// window's; a compacted start already above the share is not compacted again in vain: the overflow rule then holds.
 #[test]
 fn compact_at_a_share_of_the_window_compacts_earlier_and_never_again_in_vain() {
@@ -403,7 +403,7 @@ fn a_compaction_asked_now_is_the_same_request_saying_it_was_asked_and_nothing_to
     assert_eq!(nibux_context::compaction_now(&again, &setup()), Err(ContextError::NothingToCompact), "nothing answered since the last");
 }
 
-/// Review finding C1: the rule's longest cycle comes from a journal's header on replay; however large it is, the rule looks
+/// The rule's longest cycle comes from a journal's header on replay; however large it is, the rule looks
 /// no further than the calls made (a cycle longer than half of them cannot have gone round twice) and ends at once.
 #[test]
 fn a_huge_longest_cycle_looks_no_further_than_the_calls_made() {

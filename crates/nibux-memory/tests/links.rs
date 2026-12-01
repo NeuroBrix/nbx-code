@@ -1,6 +1,5 @@
-//! Links in the instruction files (review findings B8-1 and B8-2): every file nibux reads itself lies, as the file system
-//! names it, inside the root it was found in (the project's in the project, the person's in `~/.nibux/`: review finding
-//! NB-1), is never a secret's, is a regular file of at most 256 KiB; a walk never
+//! Links in the instruction files: every file nibux reads itself lies, as the file system
+//! names it, inside the root it was found in (the project's in the project, the person's in `~/.nibux/`), is never a secret's, is a regular file of at most 256 KiB; a walk never
 //! follows a link to a folder. Each world is a scratch home and project; the "secrets" are planted in the scratch home.
 #![cfg(unix)]
 use nibux_memory::Catalogue;
@@ -38,7 +37,7 @@ fn given(c: &Catalogue) -> String {
     c.system_text().unwrap_or_default()
 }
 
-// ---- B8-1: memory files and imports
+// ---- memory files and imports
 
 #[test]
 fn a_memory_file_linked_to_a_secret_is_refused_and_not_read() {
@@ -116,7 +115,7 @@ fn imports_refuse_every_secret_the_sandbox_hides() {
     assert_eq!(text.matches("is not a file nibux reads]").count(), 3, "{text}");
 }
 
-// ---- B8-2: the walks (rules, skills, commands, subagents, plugins)
+// ---- the walks (rules, skills, commands, subagents, plugins)
 
 #[test]
 fn a_rule_linked_to_a_secret_is_refused_and_not_sent() {
@@ -189,7 +188,7 @@ fn a_plugin_folder_that_links_out_is_not_read() {
     assert!(!given(&c).contains("PLANTED"), "{}", given(&c));
 }
 
-// ---- NB-1: a project's files never reach the person's `~/.nibux/`; nibux's own config files are never read
+// ---- a project's files never reach the person's `~/.nibux/`; nibux's own config files are never read
 
 /// The person's MCP config, with a Bearer header (docs/mcp.md), their hooks and their trust list, in the scratch home.
 fn plant_user_config(home: &Path) {

@@ -1,6 +1,6 @@
 //! The stdio transport: a long-lived child, started CONFINED by the sandbox brick, newline-delimited JSON on its
 //! stdin and stdout; its stderr kept (its last bytes) to say why it stopped. Its stdin is written on a thread of its
-//! own (review finding M9-3): a server that stops reading blocks that thread, never the session.
+//! own: a server that stops reading blocks that thread, never the session.
 use crate::rpc::{self, Channel, Incoming};
 use crate::{bounded, McpError};
 use nibux_sandbox::{Policy, Running};

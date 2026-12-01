@@ -1,4 +1,4 @@
-//! How the server samples, and what it is told of the model's thinking (lot L14, design page §36): data the caller
+//! How the server samples, and what it is told of the model's thinking (design page §36): data the caller
 //! fixes for a session; this module only writes it in the server's words.
 use serde_json::{json, Map, Value};
 
@@ -109,7 +109,7 @@ impl Sampling {
     }
 
     /// What a request's journal event records of it beyond today's: nothing when the request is the reproducible
-    /// one (a journal written before lot L14 replays unchanged), else each field sent that differs.
+    /// one (a journal from an older version replays unchanged), else each field sent that differs.
     pub fn recorded(&self) -> Option<Value> {
         let mut differs = self.extra_fields();
         if self.temperature != Self::REPRODUCIBLE.temperature {

@@ -12,7 +12,7 @@ are never in the same crate.
 
 | # | crate | responsibility (one) | contract, in one line | recipe row | slice |
 |---|---|---|---|---|---|
-| 16 | `nibux-tls` | ONE connection to a server, plain or over TLS (lot L12, §34; first in the order: it uses no brick, bricks 2 and 11 use it) | `connect(address, wait, tls) -> Connection` (Read + Write, its socket at hand); TLS 1.2 at least, the certificate and the host always checked, never turned off; a refused certificate said by name with the host | — (L12) | L12 |
+| 16 | `nibux-tls` | ONE connection to a server, plain or over TLS (§34; first in the order: it uses no brick, bricks 2 and 11 use it) | `connect(address, wait, tls) -> Connection` (Read + Write, its socket at hand); TLS 1.2 at least, the certificate and the host always checked, never turned off; a refused certificate said by name with the host | — (L12) | L12 |
 | 1 | `nibux-journal` | the append-only record of everything the model saw and everything done for it | `append(event) -> seq`; `read(from) -> events`; `fork(at) -> journal`; never rewrites a line; a torn last line is refused by name | session journal | 1 |
 | 2 | `nibux-api` | one chat completion against an OpenAI-compatible server | `complete(request) -> stream of deltas, then message + tool_calls + usage`; knows no tool, no dialect; a server refusal is returned whole (its `error.message`), never retried silently | dialects (server-side) | 1 |
 | 3 | `nibux-sandbox` | runs ONE command under a policy the OS enforces | `run(command, policy) -> exit, output`; policy is data (level: read-only / write-in-project / full; `.git` read-only; secret variables removed; network: isolated / proxy / open); no driver for this OS or level = refused by name, never run unconfined | local sandbox | 1 (Seatbelt) |
@@ -43,7 +43,7 @@ that needs a hosted service.
 ## 3. Rust building blocks — what is kept and what changes from the recipe's list
 
 - `serde` + `serde_json`: yes (every format: journal, API, tool arguments).
-- **TLS, the one exception (lot L12, §34):** the rule is the standard library, `serde` and
+- **TLS, the one exception (§34):** the rule is the standard library, `serde` and
   `serde_json`, no TLS crate; TLS is the one exception, and only in ONE brick, `nibux-tls` (16): `rustls` 0.23 with
   the `ring` provider (a TLS stack in Rust, no OpenSSL to link or find at run time; `ring` rather than `aws-lc-rs`
   because it builds with a C compiler alone, no cmake or Go), `rustls-platform-verifier` 0.7 (the system's
@@ -371,7 +371,7 @@ journal, and the whole record must come out the same.
 Not in this lot: a full-screen interface (panes, scrollback, keys), editing a line with history, interrupting a
 turn from the keyboard, the full tool set and the fine permission rules (next).
 
-**Continued on the same journal (lot L14).** `--continue` (the project's most recent session: the
+**Continued on the same journal.** `--continue` (the project's most recent session: the
 `.nibux/sessions/*.jsonl` written last, a subagent's left out) and `--resume <journal>`, for `chat` and `exec`
 (`exec --continue "task"`: one more task). `resume.rs` reads the journal (`Journal::read`: a torn or corrupt one is
 refused by name, nothing appended) and makes the options from its header: every key the header fixes (`base_url`,
@@ -392,7 +392,7 @@ refused by name; `chat --resume` appends and verifies; no session, a torn journa
 a changed `.nibux/` refused again without `--trust-project`. Unit: the flags (the task after `--continue`), a
 child's number from its journal's name, the switch recorded only when there is one.
 
-**Built-in commands (lot L14).** One table
+**Built-in commands.** One table
 (`builtins/mod.rs`: name, usage, what it does, whether `exec` takes it, one function each), dispatched by the front
 door BEFORE the catalogue: `/help`, `/config`, `/status`, `/memory`, `/tokens` (`builtins/show.rs`: they read the
 options, the header, the journal through `usage.rs`); `/model`, `/effort`, `/clear`, `/compact`, `/init`, `/resume`,
@@ -559,7 +559,7 @@ generated, and whether the call was shaped by the server's grammar (calls requir
 (model · elapsed · last tok/s · sandbox level · `grammar ✓` under calls required), redrawn every second and cleared
 before anything else is printed; it is never written when the output is not a terminal.
 
-**The prompt** (lot L14, §36). On a terminal the chat's prompt is a line editor of ours: ← →, Home/End (Ctrl-A/E),
+**The prompt** (§36). On a terminal the chat's prompt is a line editor of ours: ← →, Home/End (Ctrl-A/E),
 Backspace/Delete, Ctrl-U (to the start), Ctrl-K (to the end), Ctrl-W (the word before), ↑ ↓ through the project's
 history (`.nibux/history`), Enter, Ctrl-D (an empty line: the end). It draws the prompt and the line on one row
 (`\r`, the prompt, what fits of the line around the cursor, `ESC[K`, the cursor put back), so the typed line is then
@@ -643,7 +643,7 @@ outside the sandbox. So, on Linux:
 - **bubblewrap first** (`--ro-bind` lays `.git` and `.nibux` read-only over the writable project). A mount needs
   its path to exist: a one-shot command gathers the disk at each run; a long-lived program (§26) is mounted once, so
   a read-only directory missing at its start is first made EMPTY and laid read-only like a real one (git ignores an
-  empty `.git`), and removed when the program stops if it is still that empty directory (review finding B9-1). A
+  empty `.git`), and removed when the program stops if it is still that empty directory. A
   `.git` or `.nibux` that is a LINK TO NOTHING cannot be made nor laid read-only, and its target, once a command made
   it, would be writable (on every OS: Seatbelt judges the path a write resolves to): at the project level it refuses
   every command and program by name, before anything starts ("… is a link to nothing … remove the link or make its
@@ -677,7 +677,7 @@ A public agent must stop when asked. `nibux chat`:
 - **The outcome:** the task ends as "cancelled", one journal event, and the prompt comes back.
 - **A second Ctrl-C in the same task, or a Ctrl-C at the prompt:** quits cleanly. The journal's path is said; every
   event is already on disk. The process exits without running any drop, so the watcher first stops the stdio MCP
-  servers (review finding M9-4), each as its drop would (its process group killed, the empty `.git` made for it removed), waiting
+  servers, each as its drop would (its process group killed, the empty `.git` made for it removed), waiting
   at most 2 s; a server outliving nibux is not left to bubblewrap's `--die-with-parent` alone (Seatbelt and Landlock
   have none).
 
@@ -784,13 +784,13 @@ everywhere, the network isolated); it now hides the person's own folders as well
   Documents read, its neighbour not), seen red before the change; `bwrap.rs` unit test for the order hide -> lay back ->
   secrets. Landlock and bubblewrap: run on Linux.
 
-## 25. The instruction files a coding agent reads (lot L1, 2026-11-30)
+## 25. The instruction files a coding agent reads (2026-11-30)
 
 The memory files are named `nibux.md` (not `nbx.md`; the old `NEUROBRIX.md` is no longer read), and nibux reads EVERY kind of Markdown file a coding agent reads, each with its own logic, into the context.
 
 **Brick 16, `nibux-memory`** (it READS files and gives data; it decides nothing about a session; std, serde_json). It
 replaces the single `NEUROBRIX.md` read of brick 8. Row 11 of §1 is adjusted: skills are READ here; their invocation is
-lot L3.
+built in §27.
 
 **Where each kind lives.** Two roots, the user's `~/.nibux/` and the project's `<project>/.nibux/`, the same layout in
 both; the project's entry wins over the user's of the same name, and the header says which one was shadowed.
@@ -815,7 +815,7 @@ refused by name with its file and line, and the file is not used (the header say
 
 **Every instruction file is read by nibux, not by a sandboxed command** (memory, nested memory, imports, rules,
 skills, commands, subagents, plugin manifests). So the sandbox's read rules cannot protect them; one guard holds them
-instead (review findings B8-1 and B8-2): the file, as the file system names it (links resolved), lies inside the root it was found in (review finding NB-1: the project's files and every import they make
+instead: the file, as the file system names it (links resolved), lies inside the root it was found in (the project's files and every import they make
 inside the project, the user's inside `~/.nibux/`; an import is judged by the root of the file its chain started from, the
 most specific root wins when the project is the home), is never a secret's (the sandbox's own list of §20, home secrets
 — nibux's own `~/.nibux/{mcp,hooks,trusted}.json` among them —
@@ -825,7 +825,7 @@ refused as `[refused: <path as written> is not a file nibux reads]`, one text wh
 a secret's (it tells nothing of what exists); a file too large is refused by name. A memory file's refusal is in the
 header's refusals; an import's stays in the text (a word shaped as a path; a bare `@name` not read stays text), at most
 64 imports read for one memory file, all levels together, and each file read once in it: an import of a file
-already expanded in the same memory file says `[refused: <file> is already included above]` (review finding M8-3: the cycle check
+already expanded in the same memory file says `[refused: <file> is already included above]` (the cycle check
 sees only the current chain, so N siblings importing one file re-read it at every level, N^5 reads at 5 levels; the
 64 bounds the count, the set of files read removes the repeats, so the work is at most 64 distinct files of at most
 256 KiB; a byte budget was not added: those two bound it already). A nested `nibux.md` under a folder that is a link out of the roots is not looked
@@ -853,7 +853,7 @@ scoped rules by glob; skills (the name rule, a missing description, only the des
 commands (namespaces, `$ARGUMENTS`, `$1`); subagents (tools as list and string); a project entry shadowing a user one;
 the new `.gitignore`; the header's record; the context carrying the memory text.
 
-## 26. MCP servers (lot L2, 2026-11-30)
+## 26. MCP servers (2026-11-30)
 
 The scope: MCP stdio and HTTP servers, project and user config, tools named per server, each call through the
 permission and sandbox bricks. Brick 11's first part, `nibux-mcp`: a minimal MCP client. It EXECUTES; it
@@ -874,7 +874,7 @@ decides nothing (the permissions brick decides each call, the sandbox confines e
 **Naming.** Each tool is `mcp__<server>__<tool>`, declared to the model with the server's description (prefixed with
 `[mcp server <name>]`) and its `inputSchema` as given (an absent one is an empty object schema). A tool name outside
 `[A-Za-z0-9_-]` (what a function name may hold), or a full name already taken, is refused by name in the header,
-never dropped in silence. What a server declares is bounded before it reaches the model (review finding M9-5): a description over
+never dropped in silence. What a server declares is bounded before it reaches the model: a description over
 2 000 bytes (`MOST_DESCRIPTION`) is cut at a character boundary and ends "… cut"; a tool whose `inputSchema` is over
 16 KiB as JSON (`MOST_SCHEMA`) is refused by name ("its inputSchema is N bytes, over 16384 bytes"), in the header's
 MCP refusals, the server's other tools kept.
@@ -893,7 +893,7 @@ pages: a limit said by name), then `tools/call` per call. Over stdio, a request 
   process" now counts the builder, `run` and `start` both going through `confined()`). The policy is the session's:
   level, network (isolated, or the proxy), the person's folders hidden. No driver for this system: the server is
   refused by name, never started unconfined.
-- **Mounted once (review finding B9-1).** Under bubblewrap a server's mounts are made at its start, and only what exists then
+- **Mounted once.** Under bubblewrap a server's mounts are made at its start, and only what exists then
   can be laid read-only. So the session makes `<project>/.nibux/` (with its `.gitignore`, `Journal::make_dir`)
   BEFORE it starts any program, servers and SessionStart hooks alike; and `start`, at the project level, makes a
   missing `.git` (or `.nibux`) empty and lays it read-only, so a server can neither write the next session's
@@ -910,16 +910,16 @@ pages: a limit said by name), then `tools/call` per call. Over stdio, a request 
   sent and never recorded (their names only). `https://` was refused by name in this lot (no TLS crate was allowed);
   since L12 (§34) each POST is one connection of brick 16, `https://` included, the certificate and the host checked,
   a refused certificate refusing the server at start by name. An HTTP server is nibux's own connection, like the
-  model's: it does not go through the sandbox or the proxy (since L12, review finding M9-1, §35: it obeys the session's network
+  model's: it does not go through the sandbox or the proxy (since L12, it obeys the session's network
   all the same).
 
 **Timeouts are data** (`Timeouts { start, call }`, 30 s and 120 s in a session): a server that does not finish its
 start in time is refused by name; a call that gets no answer in time ends BY NAME ("mcp server X: tools/call Y got
 no answer in 120 s; the call is ended"), the server kept. A server that stops reading meets the same bound
-(review finding M9-3): its stdin is written on a thread of its own, so a full pipe blocks that thread, never the session; an HTTP
+: its stdin is written on a thread of its own, so a full pipe blocks that thread, never the session; an HTTP
 request is written under the call's bound.
 
-**A bound on each message (review finding M9-2).** One message from a server is read up to 4 MiB (`MOST_MESSAGE`), never whole
+**A bound on each message.** One message from a server is read up to 4 MiB (`MOST_MESSAGE`), never whole
 past it: a stdio line, an HTTP body (a declared `Content-Length` over it is refused from the head, unread), one
 event of a stream, a line of a head or of a chunk size. Over it, the call waiting ends BY NAME ("mcp server X: the
 server sent a message over 4194304 bytes (this client's bound on one message); it was not read; the call
@@ -968,10 +968,10 @@ server is not behind the proxy; non-JSON lines on a server's stdout are skipped.
 made after a server started is readable by that server: its view was mounted at the start, and a file cannot be hidden
 from a mounted view afterwards (a one-shot command does not see it: it is gathered again at each run). An empty `.git`
 made for a server stays in the project if nibux is killed without stopping its servers (a second Ctrl-C in chat stops
-them first, review finding M9-4; `exec` keeps the system's Ctrl-C): git ignores it; the next session sees it as existing and never
+them first, `exec` keeps the system's Ctrl-C): git ignores it; the next session sees it as existing and never
 removes it.
 
-## 27. Skills and commands, invoked (lot L3, 2026-11-30)
+## 27. Skills and commands, invoked (2026-11-30)
 
 L1 (§25) reads the files; L3 makes them act.
 
@@ -1006,7 +1006,7 @@ refused with the list, a command shadowing a skill of the same name; `skill_text
 unknown name; end to end — `exec "/name args"` records the filled task, a command's `allowed-tools` lets `shell` run
 in the default mode without a human (and only for that task), the `skill` tool's result carries the body.
 
-## 28. Plugins: a manifest bundling commands, subagents, skills, hooks and MCP servers (lot L4, 2026-11-30)
+## 28. Plugins: a manifest bundling commands, subagents, skills, hooks and MCP servers (2026-11-30)
 
 **What a plugin is.** A folder `<root>/plugins/<folder>/` (both roots, §25) holding a manifest
 `.nibux-plugin/plugin.json` — `{"name": "…", "version": "…", "description": "…"}`, `name` required (lower case
@@ -1021,7 +1021,7 @@ they never shadow the person's or the project's; its rules and its memory-like f
 are. The namespace alone does not hold it: the person's `~/.nibux/commands/deploy/release.md` is `deploy:release`
 too. So an entry a plugin brings never replaces one of the same name (the person's, the project's, another
 plugin's): it is refused by name in the header's refusals (its name, its file, the file whose entry it would have
-replaced), the earlier kept (review finding M11-1). Only commands can meet this way (their names come from folders); a skill's or
+replaced), the earlier kept. Only commands can meet this way (their names come from folders); a skill's or
 a subagent's name holds no `:`, but the same rule reads them. A plugin is under `.nibux/`, so the agent cannot write one (§25).
 
 **Hooks — brick 17, `nibux-hooks`** (it EXECUTES hook commands through the sandbox and reports; the decision a hook
@@ -1043,7 +1043,7 @@ plugin's `hooks/hooks.json`, all of the shape
   at `PostToolUse` and `SessionStart` it is said as failed, nothing else. Why: an HTTP MCP tool is nibux's own
   connection (§26), not confined, so a guard that could not run must not let it pass (decided 2026-11-30, after
   the Linux proof: under Landlock alone every project-level hook cannot start).
-- Said to hook authors (review finding N18-1): a hook that STARTS and then fails (exit other than 0 and 2, or the time limit) lets
+- Said to hook authors: a hook that STARTS and then fails (exit other than 0 and 2, or the time limit) lets
   the call through, at `PreToolUse` too (also in front of an HTTP MCP tool): a hook used as a guard exits 2 on its own
   errors. And `/bin/sh` is often `dash`, which exits 2 when a redirection fails: end a hook with an explicit exit.
 - Limit, said: the sandbox gives the hook's two outputs as one stream; both are what the hook "says".
@@ -1056,18 +1056,18 @@ prefixed to the server's (`<plugin>-<server>`), so its tools are `mcp__<plugin>-
 runs confined like any other. Two pairs can compose one name (project plugin `a` + server `b-c`, user plugin `a-b` +
 server `c`: both `a-b-c`), and a plugin's server could take the name of an `mcp.json` server: a composed name already
 taken is refused by name (in the header's MCP refusals: the server, its file, the file of the one kept), never an
-override, or the person's allow rules and hook matchers on `mcp__a-b-c__*` would apply to another server (review finding M11-2).
+override, or the person's allow rules and hook matchers on `mcp__a-b-c__*` would apply to another server.
 The override of §26 (the project's `mcp.json` replacing the person's entry of the same name, once the project is
 trusted, said at start) is unchanged.
 
 **Tests (red first):** the manifest (read, a bad name, a missing manifest, disabled, a duplicate); namespaced commands,
 skills, subagents; a plugin's rule; hooks — the matcher, exit 0 appended (post, prompt), exit 2 blocks (pre, prompt),
 another exit said, the time limit, `${NIBUX_PLUGIN_ROOT}`, a hook confined (it cannot write outside the project, seen
-red unconfined), its environment scrubbed like a command's (review finding M11-5, teeth shown by a mutation), a project's
-`plugins.json` not disabling a user plugin (review finding M11-5, the same); end to end — a plugin's command run, a pre hook blocking a call, a post hook's line in a result, the
+red unconfined), its environment scrubbed like a command's (teeth shown by a mutation), a project's
+`plugins.json` not disabling a user plugin (the same); end to end — a plugin's command run, a pre hook blocking a call, a post hook's line in a result, the
 session verifying; a plugin's MCP server's tools (with L2).
 
-## 29. Trusting a project on first use (lot L5, 2026-11-30)
+## 29. Trusting a project on first use (2026-11-30)
 
 A cloned repository brings its `.nibux/`: plugins, hooks, MCP servers, skills, commands, subagents, rules, and the
 permission and network files that WIDEN what a call may do (`rules.json`, `network.json`). Everything there runs
@@ -1078,10 +1078,10 @@ person took; it decides nothing else; std, serde_json).
 - `Inventory::of(project)`: every file under `<project>/.nibux/` except nibux's own and the person's own — exactly
   `sessions/`, `.gitignore` and `nibux.local.md` at its top (and since L14 the chat's `history`, §36) (`PERSONS_OWN`,
   the one definition), nothing else: a loader
-  takes any other name, so `plugins/kit.local.x/` or `commands/x.local.md` counts (review finding B13-1) — as (kind, path),
+  takes any other name, so `plugins/kit.local.x/` or `commands/x.local.md` counts — as (kind, path),
   the kind being its first part (`plugins`, `hooks.json`, `skills`, …). A new or unknown file counts as well: the
   inventory is not a list of kinds we thought of.
-- Links are followed as the loaders follow them (review finding B13-2): a link's entry holds the path it resolves to
+- Links are followed as the loaders follow them: a link's entry holds the path it resolves to
   (relative to the canonical project) and what it reaches — a file's bytes, or a folder walked like any (each folder
   once, so a loop ends); a link to nothing counts by its text and changes when its target appears. A link that leaves
   the project (`.nibux` itself included) is refused by name: the session does not start, even with `--trust-project`.
@@ -1106,11 +1106,10 @@ person took; it decides nothing else; std, serde_json).
   `network.json` widen what is allowed; plugins may bring all three), and every name a repository chose (paths,
   link targets, a link refused) is printed through `nibux_trust::safe`: each control character (C0, DEL, C1: ESC,
   a newline) escaped as `\x1b`, `\n`, the backslash doubled, so a name cannot repaint the terminal and one file is
-  one line (review findings M13-1 and N3-1). Then it asks `Trust this project's .nibux/? [y/N]`; yes records it and the
+  one line. Then it asks `Trust this project's .nibux/? [y/N]`; yes records it and the
   session opens; anything else refuses the session by name. `nibux exec` asks nobody: it refuses by name, saying the
   list and the option. `--trust-project`, given to `nibux exec` or `nibux chat` (nothing asked), trusts it for that
-  run only, never kept (a script's flag never trusts a project for good, decided 2026-11-30; `chat` takes it too,
-  review finding M13-3). Exit 64, nothing started.
+  run only, never kept (a script's flag never trusts a project for good, decided 2026-11-30; `chat` takes it too). Exit 64, nothing started.
 - `nibux.md` and `nibux.local.md` are text the person can read in the repository: they are read without asking.
   The person's own `~/.nibux/` is never asked about.
 - `verify` runs nothing and asks nothing.
@@ -1124,9 +1123,9 @@ chat is kept and a second run needs no flag, a changed hook is refused again, a 
 nothing, chat asked and answered yes / no; links (a file or a folder link whose target changes is changed, a link
 leaving the project refused by name even with the flag, a loop ends). The end-to-end tests run with a test folder bound over
 `~/.nibux` by bubblewrap (skipped by name without it): the person's real `trusted.json` is never read or written by
-the test suite (review finding M13-4).
+the test suite.
 
-## 30. Subagents, started (lot L6, 2026-11-30)
+## 30. Subagents, started (2026-11-30)
 
 The plan: launch the subagents read in L1 (§25, brick 12 of §1): each has its own context, its own journal and
 the sandbox root of its ticket; a git worktree per parallel task; tools and model limited by the definition; the
@@ -1179,13 +1178,13 @@ project as `NIBUX_PROJECT_DIR`), the proxy and its allow-list.
 other value is refused by name in `refusals` and the subagent is not used) runs its child with the sandbox project
 root = a fresh `git worktree add --detach` of the project's `HEAD`, made BY NIBUX — not by a sandboxed command:
 `.git` is read-only to every command — in a folder of its own in the system's temporary directory
-(`nibux-worktree-<session>-a<N>-<16 hex>`). Since review finding M14-1 (a shared, predictable `nibux-worktrees/` base that
+(`nibux-worktree-<session>-a<N>-<16 hex>`). Since (a shared, predictable `nibux-worktrees/` base that
 `create_dir_all` accepted even when another user had made it) nibux makes that folder itself, mode 0700, under a name
 no one can guess (std's `RandomState`, seeded from the system's random source), and only if nothing is there: no
 other user can have made it or linked it elsewhere. One folder per worktree, removed with it; its path is recorded
 in the child's header and named in the result as before.
 git is run by nibux with `-c core.hooksPath=/dev/null -c core.fsmonitor=false`: making the worktree runs no program
-the repository's configuration names (a `post-checkout` hook would otherwise run unconfined). Since review finding B14-1 (a child
+the repository's configuration names (a `post-checkout` hook would otherwise run unconfined). Since (a child
 that writes `sub/.git` into an empty submodule folder, naming a git dir whose config defines a clean filter, had it run
 unconfined by the close's `git status`), every git nibux runs is built in ONE place (`worktree.rs` `command`): a
 rebuilt environment (PATH, HOME, XDG_CONFIG_HOME, `LANG=LC_ALL=C`, `GIT_CONFIG_NOSYSTEM`, `GIT_ATTR_NOSYSTEM`,
@@ -1233,12 +1232,11 @@ asks, is refused, and the line says how to allow it.
 
 **Limits of this lot, said:** no subagent inside a subagent; children never run at the same time (the loop's order);
 the child's steps are not shown live (its journal holds them); a kept worktree is the person's to merge or remove
-(`git -C <repo> worktree remove --force <path>`, reviewed with `git -C <path> diff --ignore-submodules=all`: review
-finding NB-2 — the message advises only commands that never go into a submodule folder, where the child may have
+(`git -C <repo> worktree remove --force <path>`, reviewed with `git -C <path> diff --ignore-submodules=all`: the message advises only commands that never go into a submodule folder, where the child may have
 written a `.git` naming a program, and warns loudly when it wrote in one); MCP servers and hooks stay the parent's (confined by the parent project's policy,
 not the worktree's).
 
-## 31. SessionStart and Stop hooks, recorded and replayed (lot L7, 2026-11-30)
+## 31. SessionStart and Stop hooks, recorded and replayed (2026-11-30)
 
 §28 left two moments out because `verify` would have had to run them again. They are built here with one rule:
 what a session-level hook said is RECORDED, and `verify` reads the record, it never runs a hook.
@@ -1261,7 +1259,7 @@ system message and the header, the session verifying; a SessionStart exit 2 refu
 the model back once, then letting it end, the session verifying; a Stop hook that never lets go ending the task by
 name after 3 rounds.
 
-## 32. Other OpenAI-compatible servers (lot L8, 2026-11-30)
+## 32. Other OpenAI-compatible servers (2026-11-30)
 
 nibux speaks to any OpenAI-compatible server (§1). One small task, the same on every server: the raw API (usage in the
 stream, tool calls as deltas, `tool_choice` "required", `response_format` json_schema plain and streamed), then
@@ -1281,7 +1279,7 @@ stream, tool calls as deltas, `tool_choice` "required", `response_format` json_s
   (`--calls auto`); (2) the repeat rule compares arguments by their JSON value (§13), recorded in the header; (3) a
   call whose arguments are not JSON is refused by name and nothing runs (already so; seen with vLLM's parser).
 
-## 33. Local packages: the binary, its checksums, a pip wheel (lot L9, 2026-11-30)
+## 33. Local packages: the binary, its checksums, a pip wheel (2026-11-30)
 
 The local build uploads nothing. What a machine builds for itself:
 - `packaging/build_local.sh [maturin]` → `dist/`: `nibux-<version>-<target>.tar.gz` (the release binary, `cargo build
@@ -1300,14 +1298,14 @@ The local build uploads nothing. What a machine builds for itself:
   `nibux --version` = Cargo's; the installed binary = the tarball's, byte for byte; it runs (exec without a task:
   usage, exit 64); `pip uninstall` removes it.
 - **macOS arm64:** the same two scripts on macOS (the wheel's tag is then maturin's macOS one).
-- **Nothing of the building machine ships** (review findings R20-1, R20-2): `build_local.sh` builds the LAST COMMIT (`git archive HEAD`)
+- **Nothing of the building machine ships**: `build_local.sh` builds the LAST COMMIT (`git archive HEAD`)
   in a neutral folder (`/tmp/nibux-build/nibux-<version>`, the wheel's SBOM records the crates' source paths) with
   `--remap-path-prefix` for that folder, `$CARGO_HOME` and `$RUSTUP_HOME` (`/nibux`, `/cargo`, `/rustup`); install
   check 7 greps the binary and every file of the wheel for the home, the toolchain and the repository's path. The
   release workflow remaps the same way, pins every action by its commit and installs maturin by hash
   (`packaging/build-requirements.txt`).
 
-## 34. https: the model's API and the MCP servers over TLS (lot L12, 2026-12-01)
+## 34. https: the model's API and the MCP servers over TLS (2026-12-01)
 
 The model's API and the MCP servers over https, in ONE new brick, with rustls. Before it an `https://` address was
 refused by name by both clients (§11, §26).
@@ -1379,9 +1377,9 @@ does on macOS and Windows it does); the model's and the MCP servers' connections
 through the proxy of §22 (since L14 they go through the person's own proxy when one is named: §36); a server that closes without TLS's `close_notify` ends a body read to the end of the
 connection as an error (a cut stream is never taken for a whole one); HTTP/2 is not spoken.
 
-## 35. nibux's own MCP connections obey the session's network (review finding M9-1, lot L12)
+## 35. nibux's own MCP connections obey the session's network
 
-Review finding M9-1: an HTTP MCP server was reached at any host and port, LAN and `169.254.169.254` included, even
+An HTTP MCP server was reached at any host and port, LAN and `169.254.169.254` included, even
 under `--network none`, and nothing said it on screen. The rule: nibux's OWN HTTP MCP connections obey the network level
 a command obeys. In `nibux-mcp`, `gate.rs`, data given by the session (`Reach { tls, gate }`):
 - **This machine, always.** A server whose host resolves to a loopback address (`127.0.0.0/8`, `::1`; `localhost`)
@@ -1416,7 +1414,7 @@ recorded; the gate's own table (the levels, a lookalike, `169.254.169.254`). Thr
 refused on screen and in the header; `--network proxy` with the host in the test's `network.json`: one line on
 screen (JSON and text), the header's `mcp.remote`; not listed: refused.
 
-## 36. Settings and the session's options (lot L14)
+## 36. Settings and the session's options
 
 Every option of the command line can also be set once, in the industry's hierarchy. Lowest first, the last layer
 that gives a key wins:

@@ -57,7 +57,7 @@ fn declarations(specs: &[ToolSpecView], calls: Calls, keeps_plan: bool) -> Vec<V
 }
 
 /// A request's event with what it asks of the server beyond today's (`Sampling::recorded`): a replay under another
-/// sampling departs from the record; a reproducible request is recorded as before lot L14.
+/// sampling departs from the record; a reproducible request is recorded as an older version did.
 fn with_sampling(mut event: Value, request: &Request) -> Value {
     if let Some(sampling) = request.sampling.recorded() {
         event["sampling"] = sampling;

@@ -1,4 +1,4 @@
-//! A session continued (lot L14, design page §14): `--continue` (the project's most recent session) and `--resume
+//! A session continued (design page §14): `--continue` (the project's most recent session) and `--resume
 //! <journal>` go on ON THE SAME journal, with the settings its header recorded; a model or an effort given on the
 //! command line is a switch recorded in each task's event, so `verify` still replays the whole journal. Each run has
 //! the test's own `~/.nibux` (`common`).
@@ -170,7 +170,7 @@ fn trust_is_checked_again_when_a_session_is_continued() {
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
 }
 
-/// Review finding C1, on the way a session is continued: a header whose `repeat_cycle` no build writes is refused by name
+/// On the way a session is continued: a header whose `repeat_cycle` no build writes is refused by name
 /// (exit 64) before anything is asked, and the journal gets nothing.
 #[test]
 fn a_header_with_a_repeat_cycle_no_build_writes_is_not_continued() {

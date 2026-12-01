@@ -226,7 +226,7 @@ fn an_unchanged_worktree_is_removed() {
     assert!(!path.exists());
 }
 
-/// Review finding B14-1: the child (its root is the worktree) writes `sub/.git`, a gitfile to a git dir it controls whose config
+/// The child (its root is the worktree) writes `sub/.git`, a gitfile to a git dir it controls whose config
 /// names a clean filter, and `sub/.gitattributes` naming it; the close must not run that filter.
 #[test]
 fn a_filter_planted_in_a_submodule_does_not_run_when_the_worktree_is_closed() {
@@ -271,7 +271,7 @@ fn advised(said: &str) -> Vec<Vec<String>> {
     found
 }
 
-/// Review finding NB-2: after a subagent wrote in a submodule folder, every command the kept worktree's message advises,
+/// After a subagent wrote in a submodule folder, every command the kept worktree's message advises,
 /// run as the person would (unconfined, plain git), never runs a program the subagent planted; the message says so.
 #[test]
 fn the_commands_a_kept_worktree_advises_never_run_a_filter_planted_in_a_submodule() {

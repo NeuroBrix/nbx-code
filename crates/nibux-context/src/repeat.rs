@@ -90,7 +90,7 @@ fn runs(events: &[Event], rule: RepeatRule) -> Runs {
 
 /// The shortest cycle (1 call: the same call in a row) the last calls have gone round at least twice. A cycle longer than
 /// the calls made divided by `TOLD_AT` cannot have gone round twice: the search stops there, whatever `longest` says
-/// (review finding C1: on replay it comes from a journal's header).
+/// (on replay it comes from a journal's header).
 fn cycle(done: &[Done], longest: usize) -> Option<Cycle> {
     (1..=longest.min(done.len() / TOLD_AT)).map(|calls| Cycle { calls, laps: laps(done, calls) }).find(|c| c.laps >= TOLD_AT)
 }

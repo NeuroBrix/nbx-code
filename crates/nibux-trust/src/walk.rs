@@ -1,4 +1,4 @@
-//! The walk of a project's `.nibux/` (review finding B13-2): what is fingerprinted is what the loaders use. A link is
+//! The walk of a project's `.nibux/`: what is fingerprinted is what the loaders use. A link is
 //! followed as they follow it: its entry holds the path it resolves to (relative to the project) and what it reaches,
 //! a file's bytes or a folder walked like any. Each folder is walked once, so a loop of links ends. A link that leaves
 //! the project is not fingerprinted: it is named, and the inventory refused with it.

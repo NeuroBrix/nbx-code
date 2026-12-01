@@ -1,4 +1,4 @@
-//! The two things the guard asks the operating system (review finding M8-2): open a path without following a link at its last
+//! The two things the guard asks the operating system: open a path without following a link at its last
 //! part, and name the file an open handle is. Flag values come from `libc` / `windows-sys`, never written here.
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};

@@ -1,4 +1,4 @@
-//! `nibux exec`: one task, nobody to ask, shown in the format asked (lot L14, design page §36): `stream-json` (one
+//! `nibux exec`: one task, nobody to ask, shown in the format asked (design page §36): `stream-json` (one
 //! JSON object per step, the last the end: the default), `text` (the screen of `chat`), `json` (ONE object at the
 //! end: the outcome, the answer or why, the session, the usage the server counted, the exit code).
 use crate::args::{Format, Options};
@@ -74,7 +74,7 @@ impl Shown {
         for (server, why) in &session.mcp_refused {             // a server that failed at start: said, the session goes on
             self.note(why, json!({"event": "mcp", "server": server, "refused": why, "level": self.level}));
         }
-        for contact in &session.mcp_remote {                    // a host not on this machine, reached: said (review finding M9-1)
+        for contact in &session.mcp_remote {                    // a host not on this machine, reached: said
             self.note(&remote_line(contact), json!({"event": "mcp", "server": contact.server, "allowed": true, "level": self.level,
                                                     "remote": format!("{}:{}", contact.host, contact.port)}));
         }

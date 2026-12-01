@@ -10,14 +10,14 @@
 //!   it), the refusals (server and why); `Servers::call(name, arguments)` -> the text handed to the model and whether
 //!   it is an error; `Servers::record()` -> what the session's header keeps (servers, transport, tools, overrides,
 //!   refusals, the variables stripped); `Servers::stopper()` -> what stops every stdio server from another thread,
-//!   bounded in time (a second Ctrl-C: review finding M9-4).
+//!   bounded in time (a second Ctrl-C).
 //! - The protocol: JSON-RPC 2.0, `initialize` then `notifications/initialized`, `tools/list` following `nextCursor`,
 //!   `tools/call`. Content of type `text` is the text; any other type is said by name, never dropped in silence;
 //!   `isError` makes an error result.
 //! - stdio: a long-lived child started by the sandbox brick (`nibux_sandbox::start`), confined by the session's
 //!   policy, never unconfined. HTTP: `http://` or `https://` POSTs, one connection of brick 16 (`nibux-tls`) each,
 //!   the certificate and the host always checked; a JSON or an event-stream answer, `Mcp-Session-Id` kept.
-//! - The network (review finding M9-1): an HTTP server on this machine (a loopback address) is always reached; another host only
+//! - The network: an HTTP server on this machine (a loopback address) is always reached; another host only
 //!   when the `Gate` opens it (`Open`, or `Proxy` with the host in the allow-list, the proxy's own matcher); each
 //!   such host is recorded (`Servers::remote()`, the header's `remote`) and each call's result says the connection.
 //! - Refuses by name: a malformed config (`Config::parse`: the file, the server, what is wrong); an address neither
@@ -55,7 +55,7 @@ pub struct Timeouts {
 }
 
 /// How an HTTP server is reached: the anchors an `https://` server's certificate is checked against, and the
-/// session's network its host must be allowed by (review finding M9-1).
+/// session's network its host must be allowed by.
 #[derive(Debug, Clone, Default)]
 pub struct Reach {
     pub tls: nibux_tls::Tls,
@@ -117,14 +117,14 @@ impl fmt::Display for McpError {
 
 impl std::error::Error for McpError {}
 
-/// The most bytes of a tool's description declared to the model; past it, cut and "… cut" said (review finding M9-5).
+/// The most bytes of a tool's description declared to the model; past it, cut and "… cut" said.
 pub const MOST_DESCRIPTION: usize = 2000;
 
-/// The most bytes of a tool's input schema (as JSON); a tool over it is refused by name, its server kept (review finding M9-5).
+/// The most bytes of a tool's input schema (as JSON); a tool over it is refused by name, its server kept.
 pub const MOST_SCHEMA: usize = 16 << 10;
-/// The most tools one server may declare (MIN review F3): past it the server is refused by name.
+/// The most tools one server may declare: past it the server is refused by name.
 pub const MOST_TOOLS: usize = 256;
-/// The most bytes of tools one server may declare, every page together (MIN review F3).
+/// The most bytes of tools one server may declare, every page together.
 pub const MOST_DECLARED: usize = 1 << 20;
 
 /// `text` up to `most` bytes, cut at a character boundary and the cut said.
@@ -140,7 +140,7 @@ fn cut(text: &str, most: usize) -> String {
 }
 
 /// Stops every stdio server of a session from another thread: what a second Ctrl-C does before it exits, since an
-/// exit runs no drop (review finding M9-4). An HTTP server is not ours to stop.
+/// exit runs no drop. An HTTP server is not ours to stop.
 #[derive(Clone)]
 pub struct Stopper(Vec<nibux_sandbox::Stopper>);
 

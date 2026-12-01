@@ -15,9 +15,9 @@
 //! - `start(argv, policy, env)`: the same, for a LONG-LIVED program (an MCP server): started under the same driver
 //!   and the same environment stripping, its stdin, stdout and stderr piped to the caller; gives `Running`, whose
 //!   drop stops the program and everything it started; `Running::stopper` gives a `Stopper` that does the same stop
-//!   from another thread (a second Ctrl-C exits without drops: review finding M9-4). Never started unconfined either. Its mounts
+//!   from another thread (a second Ctrl-C exits without drops). Never started unconfined either. Its mounts
 //!   are made once: under bubblewrap at the project level, a read-only directory missing at its start is made empty
-//!   to be laid read-only, and removed when it stops if still empty (`placeholder`, review finding B9-1).
+//!   to be laid read-only, and removed when it stops if still empty (`placeholder`).
 //! - Refuses by name: an operating system with no driver for the level asked, a driver not installed — never a
 //!   silent unconfined run.
 
@@ -68,7 +68,7 @@ pub enum SandboxError {
     NotInstalled { driver: &'static str, path: &'static str },
     /// Linux without bubblewrap: the project level cannot keep `.git` read-only (Landlock alone).
     NeedsBubblewrap,
-    /// At the project level, `.git` or `.nibux` is a link whose target does not exist (review finding B9-1, open point 1):
+    /// At the project level, `.git` or `.nibux` is a link whose target does not exist:
     /// a program could create the target, which nothing lays read-only, and plant a git hook there.
     DanglingReadOnly(std::path::PathBuf),
     /// The command could not be started.
