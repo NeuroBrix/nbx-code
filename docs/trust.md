@@ -11,7 +11,8 @@ The first time, and whenever that content changes:
 - `nibux chat` shows the list of what would be used (each kind with one line of what it can do: commands may
   pre-approve tools for their task, hooks and MCP servers run programs in the sandbox, `rules.json` and
   `network.json` widen what is allowed, `settings.json` and `settings.local.json` may change the server, the model,
-  the proxy, and widen the approval mode; a control character in a name is shown escaped, as `\x1b` or `\n`) and asks `Trust this project's .nibux/? [y/N]`. Yes is kept in
+  the proxy, and widen the approval mode (never the key file, the trusted authorities and roots, nor the opened
+  folders: those are refused from a project's files); a control character in a name is shown escaped, as `\x1b` or `\n`) and asks `Trust this project's .nibux/? [y/N]`. Yes is kept in
   `~/.nibux/trusted.json` for that exact content. Any other answer: the session does not start.
 - `nibux exec` asks nobody. It refuses by name and says how to proceed:
 

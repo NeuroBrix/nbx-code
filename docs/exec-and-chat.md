@@ -37,6 +37,10 @@ wins:
 4. `NIBUX_<KEY>` variables: `NIBUX_MODEL`, `NIBUX_BASE_URL`, `NIBUX_MAX_TOKENS`… (a list separated by `:`);
 5. the command line.
 
+Four keys are yours only, never a project's files (2 and 3 are refused by name): `api_key_file`, `ca_file`,
+`tls_roots` and `read` name your own files, what you trust and which of your folders are opened. Set them in
+`~/.nibux/settings.json`, a variable or a flag.
+
 A file is one JSON object; each key is a flag's name with `_` for `-`, each value what the flag takes:
 
 ```json

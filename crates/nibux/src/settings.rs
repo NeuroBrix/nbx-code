@@ -25,6 +25,10 @@ pub(crate) const KEYS: &[(&str, Kind)] = &[
     ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number),
 ];
 
+/// The keys only the person sets (their own file, a variable, a flag), never a project's files (qa 1430 M1): which
+/// file is sent as the key, which authorities and roots are trusted, which of their folders are opened.
+const PERSONS_ONLY: [&str; 4] = ["api_key_file", "ca_file", "tls_roots", "read"];
+
 fn kind_of(key: &str) -> Option<(&'static str, Kind)> {
     KEYS.iter().find(|(k, _)| *k == key).copied()
 }
@@ -105,6 +109,11 @@ pub(crate) fn from_file(text: &str, origin: Origin) -> Result<Vec<Given>, String
     let object = doc.as_object().ok_or_else(|| format!("{place}: a settings file is an object of settings ({{\"model\": \"…\"}})"))?;
     object.iter().map(|(key, value)| {
         let (key, kind) = kind_of(key).ok_or_else(|| format!("{place}: no setting {key:?}; the settings are: {}", names()))?;
+        if PERSONS_ONLY.contains(&key) && matches!(origin, Origin::Project(_) | Origin::Local(_)) {
+            return Err(format!("{place}: {key} is not a project's to set: it names your own files, what you trust or \
+                                which of your folders are opened; set it in ~/.nibux/settings.json, NIBUX_{} or {}",
+                               key.to_uppercase(), flag(key)));
+        }
         let values = values_of(value, kind).ok_or_else(|| format!("{place}: {key}: {} is expected, not {value}", expected(kind)))?;
         Ok(Given { key, values, origin: origin.clone() })
     }).collect()
@@ -192,6 +201,23 @@ mod tests {
         assert!(given.contains(&Given { key: "max_tokens", values: vec!["2048".into()], origin: user() }), "{given:?}");
         assert!(given.contains(&Given { key: "read", values: vec!["/a".into(), "/b".into()], origin: user() }), "{given:?}");
         assert_eq!(user().name(), "user /h/.nibux/settings.json");
+    }
+
+    /// qa 1430 M1: a project's files (even trusted: one answer covers the whole folder) never choose which of the
+    /// person's files is sent as the key, which authorities and roots are trusted, nor which folders are opened.
+    #[test]
+    fn the_projects_files_cannot_set_the_key_file_the_trusted_roots_or_the_opened_folders() {
+        let project = || Origin::Project(PathBuf::from("/p/.nibux/settings.json"));
+        let local = || Origin::Local(PathBuf::from("/p/.nibux/settings.local.json"));
+        for (text, key) in [(r#"{"api_key_file": "/h/.aws/credentials"}"#, "api_key_file"), (r#"{"ca_file": ["/p/ca.pem"]}"#, "ca_file"),
+                            (r#"{"tls_roots": "bundled"}"#, "tls_roots"), (r#"{"read": ["/h"]}"#, "read")] {
+            for origin in [project(), local()] {
+                let why = from_file(text, origin.clone()).unwrap_err();
+                assert!(why.contains(key) && why.contains("~/.nibux/settings.json"), "{}: {text}: {why}", origin.name());
+            }
+            assert!(from_file(text, user()).is_ok(), "the person's own file sets {key}");
+        }
+        assert!(from_file(r#"{"model": "m"}"#, project()).is_ok(), "other keys stay the project's to set");
     }
 
     #[test]
