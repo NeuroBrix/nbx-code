@@ -25,6 +25,18 @@ pub(crate) struct Tools {
     pub(super) catalogue: Option<Catalogue>,
     /// The hooks (§28): before a call (a block is an error result), after it (lines appended), on a task.
     pub(super) hooks: Hooks,
+    /// Last, so dropped after the MCP servers it confines have stopped: the session's project put back as it was.
+    pub(super) _released: Released,
+}
+
+/// When the session's tools go, its project is released: on Windows the access its containers were given is taken
+/// back, and their profiles deleted, now rather than when the process ends (`nibux_sandbox::release`).
+pub(crate) struct Released(std::path::PathBuf);
+
+impl Drop for Released {
+    fn drop(&mut self) {
+        nibux_sandbox::release(&self.0);
+    }
 }
 
 /// The session's sandbox policy and tool kind: a fresh set at the parent's root or a worktree's.
@@ -36,8 +48,13 @@ pub(crate) struct SetMaker {
 }
 
 impl SetMaker {
+    /// The sandbox's project at `root`: the folder as the file system names it.
+    fn project(root: &Path) -> std::path::PathBuf {
+        root.canonicalize().unwrap_or_else(|_| root.to_path_buf())
+    }
+
     fn at(&self, root: &Path) -> ToolSet {
-        let policy = Policy { project: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()), ..self.policy.clone() };
+        let policy = Policy { project: Self::project(root), ..self.policy.clone() };
         if self.full { ToolSet::full(policy, self.env.clone(), self.limit) } else { ToolSet::minimal(policy, self.env.clone(), self.limit) }
     }
 }
@@ -45,7 +62,10 @@ impl SetMaker {
 impl Tools {
     /// Run `inner` as this session's child would see its tools: a fresh set at `root` and the instruction files with
     /// nothing given yet, the MCP servers, hooks and proxy shared; the parent's set and files are put back after.
+    /// A child that worked in a project of its own (a worktree) has it released when it ends: its commands ran in
+    /// that project's own sandbox, and nothing of it stays given while the session goes on.
     pub(crate) fn as_child<T>(&mut self, root: &Path, inner: impl FnOnce(&mut Tools) -> T) -> T {
+        let project = SetMaker::project(root);
         let mut set = self.maker.at(root);
         let mut catalogue = self.catalogue.as_ref().map(Catalogue::unseen);
         std::mem::swap(&mut self.set, &mut set);
@@ -53,6 +73,10 @@ impl Tools {
         let out = inner(self);
         std::mem::swap(&mut self.set, &mut set);
         std::mem::swap(&mut self.catalogue, &mut catalogue);
+        drop(set);
+        if project != self.maker.policy.project {
+            nibux_sandbox::release(&project);
+        }
         out
     }
 
@@ -175,9 +199,10 @@ pub(super) fn tools_with(options: &Options, full: bool, project: &Path, home: &P
     stripped.extend(servers.stripped());
     let limit = Duration::from_secs(120);
     let hooks = Hooks::new(hooks, policy.clone(), env.clone());    // confined by the session's policy, as a command is
+    let released = Released(policy.project.clone());
     let maker = SetMaker { policy: policy.clone(), env, limit, full };
     let set = maker.at(project);
-    (Tools { set, maker, proxy, mcp: servers, catalogue: None, hooks }, Redactor::new(stripped))
+    (Tools { set, maker, proxy, mcp: servers, catalogue: None, hooks, _released: released }, Redactor::new(stripped))
 }
 
 /// The MCP tools a header recorded, as the loop sees them: their names and their effect, no server started.
