@@ -70,10 +70,10 @@ fn a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_and_the_earl
     let entry = |name: &str, source: &str| Config::parse(&format!(r#"{{"mcpServers": {{"{name}": {{"command": "x"}}}}}}"#), source).unwrap();
     let config = Config::none()
         .then(entry("kit-sh", "project mcp.json"))
-        .then_plugin("a-b", entry("c", "user plugin a-b"))
-        .then_plugin("a", entry("b-c", "project plugin a"))
-        .then_plugin("kit", entry("sh", "plugin kit"))
-        .then_plugin("kit", entry("web", "plugin kit"));
+        .then_plugin("a-b", false, entry("c", "user plugin a-b"))
+        .then_plugin("a", false, entry("b-c", "project plugin a"))
+        .then_plugin("kit", false, entry("sh", "plugin kit"))
+        .then_plugin("kit", false, entry("web", "plugin kit"));
     let names: Vec<(&str, &str)> = config.servers.iter().map(|e| (e.name.as_str(), e.source.as_str())).collect();
     assert_eq!(names, [("kit-sh", "project mcp.json"), ("a-b-c", "user plugin a-b"), ("kit-web", "plugin kit")]);
     assert!(config.overridden.is_empty(), "never an override: {:?}", config.overridden);
@@ -81,4 +81,25 @@ fn a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_and_the_earl
     assert_eq!(refused, ["a-b-c", "kit-sh"]);
     let why = &config.refused[0].1;
     assert!(why.contains("project plugin a") && why.contains("user plugin a-b"), "the file and the one it would have replaced: {why}");
+}
+
+/// MIN review F2 (M11-2 reversed): a project's server never takes a name that is the person's. A person's plugin whose
+/// composed name a project `mcp.json` server already holds keeps it, and the project's server is refused by name: the
+/// person's rules on `mcp__gh-api__*` are for the person's server. A project's plugin still never takes the person's.
+#[test]
+fn a_projects_server_never_takes_the_name_of_a_persons_plugin_server() {
+    let entry = |name: &str, source: &str| Config::parse(&format!(r#"{{"mcpServers": {{"{name}": {{"command": "x"}}}}}}"#), source).unwrap();
+    let config = Config::none()
+        .then_persons(entry("mine", "~/.nibux/mcp.json"))
+        .then(entry("gh-api", ".nibux/mcp.json"))
+        .then_plugin("gh", true, entry("api", "~/.nibux/plugins/gh"))
+        .then_plugin("mi", false, entry("ne", ".nibux/plugins/mi"))
+        .then_plugin("gh", false, entry("api", ".nibux/plugins/gh"));
+    let names: Vec<(&str, &str)> = config.servers.iter().map(|e| (e.name.as_str(), e.source.as_str())).collect();
+    assert_eq!(names, [("mine", "~/.nibux/mcp.json"), ("gh-api", "~/.nibux/plugins/gh"), ("mi-ne", ".nibux/plugins/mi")]);
+    let refused: Vec<(&str, &str)> = config.refused.iter().map(|(server, why)| (server.as_str(), why.as_str())).collect();
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert!(refused[0].0 == "gh-api" && refused[0].1.contains(".nibux/mcp.json") && refused[0].1.contains("~/.nibux/plugins/gh")
+            && refused[0].1.contains("yours"), "the project's server refused, naming both: {refused:?}");
+    assert!(refused[1].0 == "gh-api" && refused[1].1.contains(".nibux/plugins/gh"), "{refused:?}");
 }

@@ -1389,6 +1389,10 @@ a command obeys. In `nibux-mcp`, `gate.rs`, data given by the session (`Reach { 
 - **`--network proxy`:** another host is reached only when it is on the SAME allow-list as the commands' proxy,
   matched by the proxy's own `AllowList::allows` (exact host or `*.domain`, any case; a lookalike refused), never a
   copy. The connection is direct (nibux's own, as §22 says of the model's), not through the proxy.
+- **The name before the lookup (L12 review, MINOR-1):** `Gate::may_look_up` judges the host as written first: an
+  address written as one is judged as it is; `localhost` is this machine; any other name is looked up only where the
+  network could open it (open: always; proxy: only a name on the allow-list; none: never). A name refused here is
+  refused by name with no DNS query (a query is itself a message out); the address a name resolves to is judged again.
 - **The address judged is the address reached:** brick 16 gives `resolve(address)` then `connect_at(address, at,
   …)`, so a name resolved twice cannot be judged at one address and reached at another. The host is judged at each
   POST.

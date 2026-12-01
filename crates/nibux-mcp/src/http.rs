@@ -3,6 +3,7 @@
 //! `Mcp-Session-Id` kept and sent back.
 use crate::bounded::{self, MOST_MESSAGE};
 use crate::rpc::{self, Channel, Incoming};
+use crate::gate::Seen;
 use crate::{Contact, Gate, McpError, Reach};
 use serde_json::Value;
 use nibux_tls::{Address, Connection, Tls, TlsError};
@@ -88,34 +89,46 @@ impl Http {
 }
 
 impl Http {
-    /// One connection: its host resolved, judged by the session's network (a host not on this machine recorded,
-    /// refused by name when the network does not open it), then reached at the address judged. A host the person's
-    /// proxy reaches is judged by its name (the proxy resolves it) and reached through the proxy.
+    /// One connection. A host the person's proxy reaches is judged by its name (the proxy resolves it) and reached
+    /// through the proxy. Otherwise its name is judged first (no lookup of a name the network does not open), then it
+    /// is resolved and judged again by its address (a host not on this machine recorded, refused by name when the
+    /// network does not open it), then reached at the address judged.
     fn connect(&mut self, wait: Duration) -> Result<Connection, McpError> {
         let unreached = |e: TlsError, origin: String| match e {
             TlsError::Connect(why) => McpError::Start(format!("{origin} could not be reached: {why}")),
             other => McpError::Start(other.to_string()),
         };
         if self.tls.proxy_for(&self.address).is_some() {
-            self.judged(None)?;
+            self.judged(Seen::Proxied)?;
             return nibux_tls::connect(&self.address, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()));
         }
+        if !self.gate.may_look_up(&self.address.host) {
+            return Err(self.refused(crate::gate::literal(&self.address.host).map_or(Seen::Unresolved, Seen::At)));
+        }
         let at = nibux_tls::resolve(&self.address).map_err(|e| unreached(e, self.address.origin()))?;
-        self.judged(Some(at.ip()))?;
+        self.judged(Seen::At(at.ip()))?;
         nibux_tls::connect_at(&self.address, at, wait, &self.tls).map_err(|e| unreached(e, self.address.origin()))
     }
 
-    /// The network's verdict on this server's host (`at`: where it resolved, None through the proxy), recorded when
-    /// it is not this machine; a refusal, by name.
-    fn judged(&mut self, at: Option<std::net::IpAddr>) -> Result<(), McpError> {
-        if let Some(allowed) = self.gate.judge(&self.address.host, at) {
-            let contact = Contact { server: self.server.clone(), host: self.address.host.clone(), port: self.address.port, allowed };
-            self.contacts.push(contact.clone());
-            if !allowed {
-                return Err(McpError::Network(contact, self.gate.refusal(&self.address.host, self.address.port, at)));
+    /// The network's verdict on this server's host as it was `seen`, recorded when it is not this machine; a refusal,
+    /// by name.
+    fn judged(&mut self, seen: Seen) -> Result<(), McpError> {
+        match self.gate.judge(&self.address.host, seen.address()) {
+            Some(false) => Err(self.refused(seen)),
+            Some(true) => {
+                self.contacts.push(Contact { server: self.server.clone(), host: self.address.host.clone(), port: self.address.port,
+                                             allowed: true });
+                Ok(())
             }
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// The connection refused by the network, recorded.
+    fn refused(&mut self, seen: Seen) -> McpError {
+        let contact = Contact { server: self.server.clone(), host: self.address.host.clone(), port: self.address.port, allowed: false };
+        self.contacts.push(contact.clone());
+        McpError::Network(contact, self.gate.refusal(&self.address.host, self.address.port, seen))
     }
 }
 

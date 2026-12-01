@@ -119,15 +119,30 @@ impl Journal {
 
     /// Make `<project>/.nibux/sessions/` and the git ignore, as `create` does; gives the sessions directory. A session
     /// calls it before it starts any program: the sandbox lays `.nibux/` read-only only if it exists then (§26).
+    /// Never through a link (review finding M-a): `.nibux`, `.nibux/sessions` or `.nibux/.gitignore` that is a link, even
+    /// to nothing, is refused by name; the git ignore is created only where nothing is (`create_new`: no link followed).
     pub fn make_dir(project: &Path) -> Result<PathBuf, JournalError> {
         let root = project.join(DIR);
         let sessions = root.join(SESSIONS);
-        fs::create_dir_all(&sessions).map_err(|e| JournalError::io(&sessions, e))?;
         let ignore = root.join(".gitignore");
-        if !ignore.exists() {
-            fs::write(&ignore, IGNORE).map_err(|e| JournalError::io(&ignore, e))?;
+        for own in [&root, &sessions, &ignore] {
+            not_a_link(own)?;
+        }
+        fs::create_dir_all(&sessions).map_err(|e| JournalError::io(&sessions, e))?;
+        match fs::OpenOptions::new().write(true).create_new(true).open(&ignore) {
+            Ok(mut file) => std::io::Write::write_all(&mut file, IGNORE.as_bytes()).map_err(|e| JournalError::io(&ignore, e))?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => not_a_link(&ignore)?,   // made meanwhile: still no link
+            Err(e) => return Err(JournalError::io(&ignore, e)),
         }
         Ok(sessions)
+    }
+}
+
+/// Refused by name when `path` is a link (whatever it points to, or nothing).
+fn not_a_link(path: &Path) -> Result<(), JournalError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(JournalError::Link(path.to_path_buf())),
+        _ => Ok(()),
     }
 }
 

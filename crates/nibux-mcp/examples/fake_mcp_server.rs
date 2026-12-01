@@ -3,7 +3,8 @@
 //! `--write-outside PATH` (tries to write PATH when it starts: the sandbox must refuse it), `--flood` (one more tool,
 //! flood, whose answer is a 5 MiB line: over the client's bound on a message), `--deaf` (stops reading its stdin once
 //! its tools are listed: a write to it fills the pipe and blocks), `--big` (two more tools: verbose, a 5 000-byte
-//! description; huge, a 20 KiB input schema).
+//! description; huge, a 20 KiB input schema), `--many N` (N more small tools, `t0`…), `--heavy` (80 more tools of
+//! about 15 KiB each: 1.2 MiB declared in all), `--long-name` (one more tool whose name is 65 characters).
 //! Its tools: echo, picture (blocks that are not text), fails (`isError`), refuses (a JSON-RPC error), slow (never
 //! answers), die (exits with 3), readonly (annotated read-only), and `bad.name` (a name no function may hold).
 use serde_json::{json, Value};
@@ -34,6 +35,15 @@ fn extra(args: &[String]) -> Vec<Value> {
         let huge = json!({"type": "object", "properties": {"x": {"type": "string", "description": "s".repeat(20 << 10)}}});
         more.push(json!({"name": "verbose", "description": "d".repeat(5000), "inputSchema": none}));
         more.push(json!({"name": "huge", "description": "A huge schema.", "inputSchema": huge}));
+    }
+    let count: usize = args.iter().position(|a| a == "--many").and_then(|i| args.get(i + 1)).and_then(|n| n.parse().ok()).unwrap_or(0);
+    more.extend((0..count).map(|i| json!({"name": format!("t{i}"), "description": "One of many.", "inputSchema": none})));
+    if args.iter().any(|a| a == "--heavy") {
+        let schema = json!({"type": "object", "properties": {"x": {"type": "string", "description": "h".repeat(15 << 10)}}});
+        more.extend((0..80).map(|i| json!({"name": format!("h{i}"), "description": "Heavy.", "inputSchema": schema})));
+    }
+    if args.iter().any(|a| a == "--long-name") {
+        more.push(json!({"name": "n".repeat(65), "description": "A long name.", "inputSchema": none}));
     }
     more
 }

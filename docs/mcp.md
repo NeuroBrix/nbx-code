@@ -25,7 +25,8 @@ with the same name as yours replaces it, and the session's record says so.
   sandbox, but it obeys the session's network: a server on this machine (`localhost`, `127.0.0.1`, `::1`) is always
   reached; any other host is refused by name under `--network none` (the default), and reached under `--network
   proxy` only when it is in `~/.nibux/network.json` or the project's `.nibux/network.json` — the same list, matched
-  the same way, as the commands' proxy. Each remote host a server reaches at start is shown on screen, one line each,
+  the same way, as the commands' proxy. A host name the network does not open is refused from its name alone: NBX
+  Code does not even look it up (a DNS query is itself a message out). Each remote host a server reaches at start is shown on screen, one line each,
   and recorded in the session's header (`mcp.remote`); each call to it adds `[network] host:port allowed` to its
   result.
 
@@ -95,6 +96,14 @@ A rule can allow or deny it by its full name (an MCP call has no command line or
 ```json
 {"rules": [{"tool": "mcp__words__count", "pattern": "*", "verdict": "allow"}]}
 ```
+
+## Limits
+
+What a server may declare is bounded, and anything past a bound is refused by name: a server or tool name holds only
+`A-Z a-z 0-9 _ -`, at most 64 of them (a tool with another name is refused, the others kept); a server declares at
+most 256 tools and 1 MiB of tools in all, over at most 100 pages of `tools/list` (past that, the server is refused);
+one tool's input schema is at most 16 KiB (the tool is refused) and its description is cut at 2 000 bytes; one
+message from a server is at most 4 MiB.
 
 ## Replaying
 

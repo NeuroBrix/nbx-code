@@ -18,6 +18,8 @@ pub enum JournalError {
     NoSuchSeq(u64),
     /// An event could not be written as JSON.
     Encode(String),
+    /// One of nibux's own paths (`.nibux`, `.nibux/sessions`, `.nibux/.gitignore`) is a link: never written through.
+    Link(PathBuf),
     /// The file system refused.
     Io { path: PathBuf, why: String },
 }
@@ -42,6 +44,9 @@ impl fmt::Display for JournalError {
             JournalError::NothingToRepair => write!(f, "the journal is whole: nothing to repair"),
             JournalError::NoSuchSeq(seq) => write!(f, "the journal holds no event {seq}"),
             JournalError::Encode(why) => write!(f, "an event could not be written: {why}"),
+            JournalError::Link(path) => write!(
+                f, "{} is a link: nibux writes its own files only in real folders and files of the project, never \
+                    through a link (remove it; nibux makes it again)", path.display()),
             JournalError::Io { path, why } => write!(f, "{}: {why}", path.display()),
         }
     }

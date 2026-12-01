@@ -64,9 +64,9 @@ impl Server {
         Ok(protocol)
     }
 
-    /// Every page of `tools/list`, following `nextCursor`.
+    /// Every page of `tools/list`, following `nextCursor`; at most `MOST_TOOLS` tools and `MOST_DECLARED` bytes of them.
     fn list(&mut self, wait: Duration) -> Result<Vec<Value>, McpError> {
-        let (mut tools, mut cursor) = (Vec::new(), None::<String>);
+        let (mut tools, mut cursor, mut declared) = (Vec::new(), None::<String>, 0usize);
         for _ in 0..MOST_PAGES {
             let params = match &cursor {
                 Some(c) => json!({"cursor": c}),
@@ -75,7 +75,15 @@ impl Server {
             let page = self.channel.request("tools/list", params, wait)?;
             let listed = page.get("tools").and_then(Value::as_array)
                 .ok_or_else(|| McpError::Protocol(format!("tools/list: no list `tools` in {page:.200}")))?;
+            declared += listed.iter().map(|t| t.to_string().len()).sum::<usize>();
             tools.extend(listed.iter().cloned());
+            if tools.len() > crate::MOST_TOOLS {
+                return Err(McpError::Protocol(format!("tools/list: more than {} tools (a limit of this client)", crate::MOST_TOOLS)));
+            }
+            if declared > crate::MOST_DECLARED {
+                return Err(McpError::Protocol(format!("tools/list: more than {} MiB of tools declared (a limit of this client)",
+                                                      crate::MOST_DECLARED >> 20)));
+            }
             cursor = page.get("nextCursor").and_then(Value::as_str).map(str::to_string);
             if cursor.is_none() {
                 return Ok(tools);

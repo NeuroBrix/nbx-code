@@ -1,7 +1,7 @@
 //! What a session reads of its two roots before it starts (design pages §15, §22, §25, §26, §28, §29): each file
 //! optional, a malformed one a refusal by name; the project's only once trusted.
 use crate::args::Options;
-use nibux_memory::{Catalogue, Plugin};
+use nibux_memory::{Catalogue, Plugin, Scope};
 use nibux_hooks::Hook;
 use nibux_mcp::{Config as McpConfig, Entry as McpEntry, Spec as McpSpec};
 use nibux_permissions::Rules;
@@ -113,7 +113,7 @@ pub(super) fn extensions(project: &Path, home: &Path) -> Result<(Catalogue, McpC
     let mut hook_files = vec![(home.join(".nibux").join("hooks.json"), None), (project.join(".nibux").join("hooks.json"), None)];
     for plugin in &catalogue.plugins {
         if let Some(file) = &plugin.mcp {
-            mcp = mcp.then_plugin(&plugin.name, plugin_servers(project, plugin, file)?);
+            mcp = mcp.then_plugin(&plugin.name, plugin.found_in == Scope::User, plugin_servers(project, plugin, file)?);
         }
         if let Some(file) = &plugin.hooks {
             hook_files.push((file.clone(), Some(plugin.root.clone())));
@@ -153,9 +153,10 @@ pub(super) fn hooks_from(project: &Path, files: &[(PathBuf, Option<PathBuf>)]) -
 /// user entry of the same name; both optional; a malformed one stops the session by name.
 pub(super) fn mcp_config(project: &Path, home: &Path) -> Result<McpConfig, String> {
     let mut config = McpConfig::none();
-    for file in [home.join(".nibux").join("mcp.json"), project.join(".nibux").join("mcp.json")] {
+    for (file, persons) in [(home.join(".nibux").join("mcp.json"), true), (project.join(".nibux").join("mcp.json"), false)] {
         if let Some(text) = config_text(project, &file)? {
-            config = config.then(McpConfig::parse(&text, &file.display().to_string())?);
+            let entries = McpConfig::parse(&text, &file.display().to_string())?;
+            config = if persons { config.then_persons(entries) } else { config.then(entries) };
         }
     }
     Ok(config)

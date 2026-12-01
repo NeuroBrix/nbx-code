@@ -33,7 +33,44 @@ impl Contact {
     }
 }
 
+/// How a host was seen when the network judged it: at the address it resolved to, through the person's proxy (which
+/// resolves it), or not looked up at all (refused from its name, L12 review MINOR-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seen {
+    At(IpAddr),
+    Proxied,
+    Unresolved,
+}
+
+impl Seen {
+    /// The address, when one is known.
+    pub(crate) fn address(self) -> Option<IpAddr> {
+        match self {
+            Seen::At(at) => Some(at),
+            _ => None,
+        }
+    }
+}
+
 impl Gate {
+    /// Whether `host`, as written, may be looked up at all (L12 review, MINOR-1: a DNS query is itself a message out).
+    /// An address written as such is judged as it is; `localhost` is this machine; any other name only where the
+    /// network could open it: always when open, through the proxy only when the allow-list names it, never when closed.
+    /// The address it resolves to is judged again (`judge`).
+    pub(crate) fn may_look_up(&self, host: &str) -> bool {
+        if let Some(at) = literal(host) {
+            return self.judge(host, Some(at)) != Some(false);
+        }
+        if host.eq_ignore_ascii_case("localhost") {
+            return true;
+        }
+        match self {
+            Gate::Isolated => false,
+            Gate::Proxy(allow) => allow.allows(host),
+            Gate::Open => true,
+        }
+    }
+
     /// None for this machine's own address (a loopback one: always reached, not recorded); otherwise whether the
     /// network lets `host` be reached. `at` is None for a host reached through the person's proxy: it resolves the
     /// name, so the name alone is judged (this machine is never proxied).
@@ -48,10 +85,13 @@ impl Gate {
         })
     }
 
-    /// Why `host:port` (at `at`, or through the proxy) is refused, and the way to reach it.
-    pub(crate) fn refusal(&self, host: &str, port: u16, at: Option<IpAddr>) -> String {
-        let at = at.map_or("through the proxy".to_string(), |ip| ip.to_string());
-        let place = format!("{host}:{port} ({at}) is not on this machine");
+    /// Why `host:port` (as it was `seen`) is refused, and the way to reach it.
+    pub(crate) fn refusal(&self, host: &str, port: u16, seen: Seen) -> String {
+        let place = match seen {
+            Seen::At(at) => format!("{host}:{port} ({at}) is not on this machine"),
+            Seen::Proxied => format!("{host}:{port} (through the proxy) is not on this machine"),
+            Seen::Unresolved => format!("{host}:{port} is not on this machine"),
+        };
         match self {
             Gate::Proxy(_) => format!("{place}, and {host:?} is not in the network's allow-list; to reach it, add it to \
                                        ~/.nibux/network.json or the project's .nibux/network.json"),
@@ -59,6 +99,11 @@ impl Gate {
                           {host:?} in ~/.nibux/network.json or the project's .nibux/network.json"),
         }
     }
+}
+
+/// The address `host` is, when it is written as one (`192.0.2.7`, `[::1]`): no lookup needed to know it.
+pub(crate) fn literal(host: &str) -> Option<IpAddr> {
+    host.trim_start_matches('[').trim_end_matches(']').parse().ok()
 }
 
 #[cfg(test)]
@@ -82,18 +127,18 @@ mod tests {
         assert_eq!(Gate::Open.judge("anything.example", ip("192.0.2.7")), Some(true));
         let proxy = Gate::Proxy(allow);
         assert_eq!(proxy.judge("mcp.example.com", ip("192.0.2.7")), Some(true));
-        assert_eq!(proxy.judge("tools.corp.example", ip("10.0.0.2")), Some(true));
+        assert_eq!(proxy.judge("tools.corp.example", ip("198.51.100.2")), Some(true));
         assert_eq!(proxy.judge("evilmcp.example.com", ip("192.0.2.8")), Some(false), "the proxy's matcher: a lookalike refused");
     }
 
     #[test]
     fn a_refusal_says_the_host_and_the_way() {
-        let closed = Gate::Isolated.refusal("mcp.example.com", 443, ip("192.0.2.7"));
+        let closed = Gate::Isolated.refusal("mcp.example.com", 443, Seen::At(ip("192.0.2.7").unwrap()));
         assert!(closed.contains("mcp.example.com:443 (192.0.2.7) is not on this machine") && closed.contains("--network proxy")
                 && closed.contains("network.json"), "{closed}");
-        let listed = Gate::Proxy(AllowList::none()).refusal("mcp.example.com", 443, ip("192.0.2.7"));
+        let listed = Gate::Proxy(AllowList::none()).refusal("mcp.example.com", 443, Seen::At(ip("192.0.2.7").unwrap()));
         assert!(listed.contains("not in the network's allow-list") && listed.contains("~/.nibux/network.json"), "{listed}");
-        assert!(Gate::Isolated.refusal("mcp.example.com", 443, None).contains("mcp.example.com:443 (through the proxy)"));
+        assert!(Gate::Isolated.refusal("mcp.example.com", 443, Seen::Proxied).contains("mcp.example.com:443 (through the proxy)"));
     }
 
     #[test]

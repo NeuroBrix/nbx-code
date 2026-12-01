@@ -62,7 +62,9 @@ as one piece:
 `<plugin>:<name>` (`/guard:check`), so they never shadow yours: when one of your own files already has that name
 (`~/.nibux/commands/guard/check.md` is `guard:check` too), yours is kept and the plugin's is refused by name in the
 session's header. Its MCP servers are named `<plugin>-<server>`; one whose name is already a server's (of your
-`mcp.json`, the project's, or another plugin's) is not started, refused by name in the header.
+`mcp.json`, the project's, or another plugin's) is not started, refused by name in the header. One exception: a
+project's server never takes the name of one of your plugins' servers: yours is started and the project's is
+refused by name, so your rules on `mcp__<plugin>-<server>__*` apply only to your server.
 Every plugin found is active; `.nibux/plugins.json` can turn one off: `{"disabled": ["guard"]}`.
 
 ## An example: a plugin whose hook refuses `rm`

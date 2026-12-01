@@ -78,3 +78,32 @@ fn a_loopback_server_is_reached_under_a_closed_network_and_not_recorded() {
     assert!(s.remote().is_empty() && s.refused().is_empty(), "{:?}", s.refused());
     assert_eq!(s.call("mcp__far__echo", &json!({"text": "hi"})).unwrap().0, "https echo: hi");
 }
+
+fn start_url(url: &str, gate: Gate) -> Servers {
+    let entry = Entry { name: "far".to_string(), source: "test".to_string(), spec: Spec::Http { url: url.to_string(), headers: Vec::new() } };
+    let dir = std::env::temp_dir();
+    let policy = Policy::new(&dir, &dir, Level::Project, Network::Isolated);
+    let timeouts = Timeouts { start: Duration::from_secs(5), call: Duration::from_secs(5) };
+    Servers::start(&Config { servers: vec![entry], ..Config::none() }, &policy, &[], &Reach { gate, ..Reach::default() }, timeouts)
+}
+
+/// L12 review, MINOR-1: a host the network does not open is refused from its name, BEFORE any lookup (a DNS query is itself
+/// a message out). `.invalid` never resolves: a refusal by the network, not "could not be reached", shows no lookup ran.
+#[test]
+fn a_remote_name_the_network_does_not_open_is_refused_before_any_lookup() {
+    for (gate, said) in [(Gate::Isolated, "--network none"), (Gate::Proxy(listing("mcp.example.com")), "allow-list")] {
+        let s = start_url("http://nbx-test.invalid:9/mcp", gate);
+        let why = &s.refused()[0].1;
+        assert!(why.contains("nbx-test.invalid:9 is not on this machine") && why.contains(said) && !why.contains("could not be reached"),
+                "{why}");
+        assert_eq!(s.remote(), [Contact { server: "far".into(), host: "nbx-test.invalid".into(), port: 9, allowed: false }]);
+    }
+}
+
+#[test]
+fn control_the_name_localhost_is_still_looked_up_and_reached_under_a_closed_network() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let port = support::serve_mcp_plain("127.0.0.1".parse().unwrap(), seen);
+    let s = start_url(&format!("http://localhost:{port}/mcp"), Gate::Isolated);
+    assert!(s.remote().is_empty() && s.refused().is_empty(), "{:?}", s.refused());
+}

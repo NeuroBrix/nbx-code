@@ -23,6 +23,7 @@ At both levels:
 A secret file, at the project level:
 
 ```
+…
 ›  Run: cat .env
 ▸ shell  cat .env
 │ cat: .env: Permission denied
@@ -33,6 +34,7 @@ A secret file, at the project level:
   command with sudo to see if that resolves the issue.
 
   Run: sudo cat .env
+…
 ```
 
 (The model only suggested `sudo` in its text; nothing ran. Even if it ran, `sudo` would not get past the sandbox.)
@@ -57,6 +59,7 @@ qwen2.5-7b-instruct · server 127.0.0.1:18080 · sandbox read-only
 Closed by default:
 
 ```
+…
 ›  Run: curl -sS -o /dev/null -w '%{http_code}' https://pypi.org/simple/
 ▸ shell  curl -sS -o /dev/null -w '%{http_code}' https://pypi.org/simple/
 │ curl: (6) Could not resolve host: pypi.org
@@ -76,11 +79,13 @@ Closed by default:
 With `pypi.org` listed, the same command:
 
 ```
+…
 ›  Run: curl -sS -o /dev/null -w '%{http_code}' https://pypi.org/simple/
 ▸ shell  curl -sS -o /dev/null -w '%{http_code}' https://pypi.org/simple/
 │ 200
 │ [network] pypi.org:443 allowed (970 bytes out, 0 bytes in)
 ── turn 1 · 5.9 s ──────────────────────────────────────────────────────────────────────────────────
+…
 ```
 
 Every connection is shown with its result and kept in the journal. Any other host is refused, with the file that
