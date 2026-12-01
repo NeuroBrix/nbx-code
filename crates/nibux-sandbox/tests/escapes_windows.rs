@@ -350,6 +350,32 @@ fn a_ledger_that_cannot_be_written_refuses_the_command_and_changes_nothing() {
 }
 
 #[test]
+fn while_another_holds_the_homes_lock_on_the_access_lists_a_command_waits_and_changes_nothing() {
+    // two nibux of one person share its containers: one putting a project back while another gives it could leave
+    // `.git` inheriting the project's modify entry again; so the lists under a home change under one lock of it
+    let w = world("lock");
+    fs::create_dir_all(w.home.join(".nibux")).unwrap();
+    let held = fs::OpenOptions::new().create(true).truncate(false).write(true).open(w.home.join(".nibux").join("sandbox.lock")).unwrap();
+    held.lock().unwrap();
+    let places = [w.project.clone(), w.project.join(".git"), w.project.join(".env")];
+    let before = lists(&places);
+    let p = policy(&w, Level::Project);
+    let (said, heard) = std::sync::mpsc::channel();
+    let waiting = p.clone();
+    std::thread::spawn(move || {
+        let out = run("Set-Content made x", &waiting, &env(), Duration::from_secs(60)).map(|o| o.exit).map_err(|e| e.to_string());
+        let _ = said.send(out);
+    });
+    assert!(heard.recv_timeout(Duration::from_secs(5)).is_err(), "a command ran while another held the home's lock");
+    assert!(!w.project.join("made").exists(), "a command ran while another held the home's lock");
+    assert_eq!(lists(&places), before, "a list changed while another held the home's lock");
+    held.unlock().unwrap();
+    let exit = heard.recv_timeout(Duration::from_secs(60)).expect("the command runs once the lock is let go");
+    assert!(w.project.join("made").exists(), "control: once the lock is let go the command runs: {exit:?}");
+    release(&p.project);
+}
+
+#[test]
 fn a_command_that_outlives_its_time_is_stopped_with_everything_it_started() {
     // the command starts another PowerShell, which says it began, waits, then writes `late`
     let script = |wait: u32| format!(r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "[IO.File]::WriteAllText('begun', 'x'); [Threading.Thread]::Sleep({wait}000); [IO.File]::WriteAllText('late', 'x')""#);
