@@ -213,11 +213,29 @@ fn a_licence_accepted_at_the_terminal_is_recorded_then_the_file_is_fetched_verif
     assert_eq!(names_in(&at.folder), [FILE_NAME], "nothing else left in the folder");
     let argv = recorded(&at).unwrap_or_else(|| panic!("neurobrix import was not run: {screen}"));
     #[cfg(unix)]
-    assert_eq!(argv.lines().collect::<Vec<_>>(), ["import", SLUG, "--container", &file.display().to_string(), "--registry", &url], "{screen}");
+    assert_eq!(argv.lines().collect::<Vec<_>>(), ["import", SLUG, "--container", &file.display().to_string(), "--registry", &url,
+                                                   "--accept-license"], "the person's yes of this run goes to the engine: {screen}");
     #[cfg(windows)]
-    assert!(argv.contains(&format!("import {SLUG} --container {}", file.display())), "{argv}");
+    assert!(argv.contains(&format!("import {SLUG} --container {}", file.display())) && argv.contains("--accept-license"), "{argv}");
     assert!(screen.contains("neurobrix import exited with code 0"), "{screen}");
     assert!(!screen.contains(TOKEN), "the token is never shown: {screen}");
+}
+
+/// A licence recorded on the hub before this run (the download is handed out at once): the person typed nothing now,
+/// so nibux never accepts for them: no `--accept-license` to the engine, which may ask its own question.
+#[test]
+fn a_licence_accepted_before_this_run_is_never_accepted_for_the_person_by_the_engine() {
+    if !common::test_home("a_licence_accepted_before_this_run_is_never_accepted_for_the_person_by_the_engine") { return; }
+    let pki = Pki::new("models-get-before");
+    let at = place("before", &pki);
+    fake_neurobrix(&at);
+    let (host, _) = file_host(&pki, vec![("/f/coder-7b.nbx", Hosted::File(CONTENT))]);
+    let (url, _) = hub_with(vec![(DOWNLOAD, vec![ready(&format!("{host}/f/coder-7b.nbx"), SHA256)])]);
+    logged_in(&at, &url);
+    let out = get(&at);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let argv = recorded(&at).unwrap_or_else(|| panic!("neurobrix import was not run: {}", said(&out)));
+    assert!(argv.contains("import") && !argv.contains("--accept-license"), "accepted for the person without a yes: {argv}");
 }
 
 /// Anything but `yes` refuses: nothing is posted, nothing fetched, exit 1 by name. A licence with no page on the hub
