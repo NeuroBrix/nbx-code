@@ -5,6 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod common;
+use common::{for_sh, plain, sh};
+
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t", "-C"]).arg(dir).args(args).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -14,7 +17,7 @@ fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("nibux-agents-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    plain(&dir.canonicalize().unwrap())
 }
 
 /// A repository with one commit.
@@ -39,7 +42,8 @@ fn assert_private(path: &Path, project: &Path) {
 /// Windows: in the person's own temporary folder (`%TEMP%`, closed to other users by its profile's rights).
 #[cfg(windows)]
 fn assert_private(path: &Path, _project: &Path) {
-    assert!(path.starts_with(std::env::temp_dir()), "{} is not in the person's own temporary folder", path.display());
+    let temp = plain(&std::env::temp_dir().canonicalize().unwrap());
+    assert!(plain(&path.canonicalize().unwrap()).starts_with(&temp), "{} is not in {}", path.display(), temp.display());
 }
 
 #[test]
@@ -69,7 +73,8 @@ fn hooked(name: &str, marker: &Path) -> PathBuf {
     let p = repository(name);
     for hook in ["post-checkout", "reference-transaction"] {
         let script = format!("printf '#!/bin/sh\\necho {hook} >> %s\\n' \"$1\" > \"$2\" && chmod 755 \"$2\"");
-        let ok = Command::new("/bin/sh").args(["-c", &script, "sh"]).arg(marker).arg(p.join(".git/hooks").join(hook)).status().unwrap();
+        let ok = Command::new(sh()).args(["-c", &script, "sh"]).arg(for_sh(marker).trim_matches('\'')).arg(p.join(".git/hooks").join(hook))
+            .status().unwrap();
         assert!(ok.success());
     }
     p

@@ -32,10 +32,15 @@ pub enum Place {
     Worktree { repo: PathBuf, path: PathBuf, root: PathBuf },
 }
 
-/// Config given to every git nibux runs (above all the files git reads).
-const HARDENING: [&str; 14] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
+/// Config given to every git nibux runs (above all the files git reads), after its hooks' path (`hooks_path`).
+const HARDENING: [&str; 12] = ["-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
                                "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false",
                                "-c", "submodule.recurse=false", "-c", "diff.external="];
+
+/// The folder git looks in for a hook (`<it>/<hook>`), given so that none can be there: a path that is no folder.
+fn hooks_path() -> String {
+    "/dev/null".to_string()
+}
 /// The only variables kept from nibux's environment: where git is, and where the person's own config is.
 const KEPT: [&str; 3] = ["PATH", "HOME", "XDG_CONFIG_HOME"];
 /// Set for every git nibux runs.
@@ -55,7 +60,7 @@ fn command(dir: &Path) -> Command {
             c.env(name, value);
         }
     }
-    c.envs(SET).args(HARDENING).arg("-C").arg(dir);
+    c.envs(SET).arg("-c").arg(format!("core.hooksPath={}", hooks_path())).args(HARDENING).arg("-C").arg(dir);
     c
 }
 
@@ -182,4 +187,17 @@ fn submodule_warning(submodules: &[String]) -> String {
     format!("\nWARNING: the subagent wrote inside submodule folders ({}): a git command run in them, or in the worktree \
              without --ignore-submodules=all, can run a program the subagent wrote. Use only the commands above.",
             submodules.join(", "))
+}
+
+#[cfg(test)]
+mod hooks {
+    /// Git runs `<core.hooksPath>/<hook>`: the path nibux gives must be one under which nothing can ever be made — an
+    /// existing file or device. A folder, or a path that does not exist (whose folders anyone may make: on Windows
+    /// `/dev/null` is `\dev\null` on the current drive, and any user may create `C:\dev`), would run a planted hook.
+    #[test]
+    fn the_hooks_path_given_to_git_can_hold_no_hook() {
+        let path = super::hooks_path();
+        let found = std::fs::metadata(&path);
+        assert!(found.as_ref().is_ok_and(|m| !m.is_dir()), "{path}: not an existing file or device ({found:?})");
+    }
 }
