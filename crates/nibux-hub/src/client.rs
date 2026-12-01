@@ -70,9 +70,10 @@ impl Hub {
         Ok(Hub { address, tls })
     }
 
-    /// The hub's address as it is said: `https://host:port`, and its path when it has one.
+    /// The hub's address as the person writes it (`https://neurobrix.org`): its port only when it is not the scheme's
+    /// own, its path when it has one.
     pub fn name(&self) -> String {
-        format!("{}{}", self.address.origin(), self.address.path.trim_end_matches('/'))
+        http::name_of(&self.address)
     }
 
     fn call(&self, method: &str, path: &str, body: Option<&Value>, bearer: Option<&Token>) -> Result<Answer, HubError> {

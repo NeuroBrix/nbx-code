@@ -1,7 +1,7 @@
 //! One request to the hub over HTTP/1.1, plain or over TLS (`nibux-tls`): one connection, `Connection: close`, a JSON
 //! body sent with its Content-Length, the answer read within a bound of time and of size.
 use crate::{HubError, Token};
-use nibux_tls::{Address, Connection, Tls};
+use nibux_tls::{Address, Connection, Scheme, Tls};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::time::Duration;
@@ -32,10 +32,23 @@ impl Answer {
     }
 }
 
+/// The hub's address as the person writes it: its scheme and host, its port only when it is not the scheme's own,
+/// and its path when it has one (`https://neurobrix.org`, `http://127.0.0.1:8080`).
+pub(crate) fn name_of(hub: &Address) -> String {
+    let default = if hub.scheme == Scheme::Https { 443 } else { 80 };
+    let origin = if hub.port == default {
+        let host = if hub.host.contains(':') { format!("[{}]", hub.host) } else { hub.host.clone() };
+        format!("{}://{host}", if hub.scheme == Scheme::Https { "https" } else { "http" })
+    } else {
+        hub.origin()
+    };
+    format!("{origin}{}", hub.path.trim_end_matches('/'))
+}
+
 /// One request: `method path` under the hub's address, a JSON body when given, the token as a Bearer when given.
 pub(crate) fn request(hub: &Address, tls: &Tls, method: &str, path: &str, body: Option<&Value>, bearer: Option<&Token>)
                       -> Result<Answer, HubError> {
-    let unreached = |why: String| HubError::Unreached { hub: hub.origin(), why };
+    let unreached = |why: String| HubError::Unreached { hub: name_of(hub), why };
     let mut connection = nibux_tls::connect(hub, CONNECT, tls).map_err(|e| unreached(e.to_string()))?;
     let _ = connection.set_read_timeout(Some(WAIT));
     let _ = connection.set_write_timeout(Some(WAIT));
@@ -149,6 +162,15 @@ mod tests {
         assert_eq!(e.kind(), ErrorKind::FileTooLarge);
         let e = read_body(&mut BufReader::new(&b""[..]), false, Some(MOST_BODY + 1)).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::FileTooLarge, "said by its head: never read");
+    }
+
+    #[test]
+    fn the_hub_is_named_as_the_person_writes_it_its_default_port_left_out() {
+        for (url, name) in [("https://neurobrix.org", "https://neurobrix.org"), ("https://neurobrix.org:443/", "https://neurobrix.org"),
+                            ("http://127.0.0.1:8080", "http://127.0.0.1:8080"), ("https://hub.example:8443/nbx", "https://hub.example:8443/nbx"),
+                            ("http://[::1]", "http://[::1]")] {
+            assert_eq!(name_of(&Address::parse(url).unwrap()), name, "{url}");
+        }
     }
 
     #[test]
