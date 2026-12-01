@@ -28,8 +28,9 @@ pub struct Stored {
 
 impl Stored {
     /// The login `grant` of the hub named `hub`, granted at `now` (seconds since 1970).
-    pub fn of(hub: &str, grant: Grant, now: u64) -> Stored {
-        Stored { hub: hub.to_string(), token: grant.token, expires_at: now.saturating_add(grant.expires_in), scope: grant.scope,
+    /// The login `grant` of the hub named `hub`: until the instant the hub stored for the token.
+    pub fn of(hub: &str, grant: Grant) -> Stored {
+        Stored { hub: hub.to_string(), token: grant.token, expires_at: grant.expires_at.seconds, scope: grant.scope,
                  account: grant.account }
     }
 
@@ -110,14 +111,4 @@ pub fn day(seconds: u64) -> String {
     let m = if shifted < 10 { shifted + 3 } else { shifted - 9 };
     let y = year_of_era + era * 400 + i64::from(m <= 2);
     format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// The hub's `expires_at` as a day: seconds since 1970, or a date written `YYYY-MM-DD…` (taken as it starts), else
-/// the stored expiry.
-pub fn expiry_day(said: &Value, stored: u64) -> String {
-    match said {
-        Value::Number(n) => n.as_u64().map_or_else(|| day(stored), day),
-        Value::String(s) if s.len() >= 10 && s.is_char_boundary(10) => crate::plain(&s[..10]),
-        _ => day(stored),
-    }
 }

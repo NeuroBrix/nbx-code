@@ -1,6 +1,6 @@
 //! The token file `~/.nibux/hub.json`: the person's alone, never read nor written through a link.
 use nibux_hub::store::{self, Stored};
-use nibux_hub::{Account, Grant, Token};
+use nibux_hub::{Account, Expiry, Grant, Token};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -14,9 +14,9 @@ fn home(name: &str) -> PathBuf {
 }
 
 fn login() -> Stored {
-    let grant = Grant { token: Token::parse(TOKEN).unwrap(), expires_in: 2_592_000, scope: "models:read agent".to_string(),
-                        account: Account { id: "acc-7".to_string(), display_name: "Ana".to_string() } };
-    Stored::of("https://hub.example", grant, 1_764_547_200)
+    let grant = Grant { token: Token::parse(TOKEN).unwrap(), expires_in: 2_592_000, expires_at: Expiry::parse("2025-12-31T00:00:00.000Z").unwrap(),
+                        scope: "models:read agent".to_string(), account: Account { id: "acc-7".to_string(), display_name: "Ana".to_string() } };
+    Stored::of("https://hub.example", grant)
 }
 
 #[test]
@@ -84,7 +84,4 @@ fn a_login_is_debugged_without_its_token_and_an_expiry_is_said_as_a_day() {
     assert!(shown.contains("nbxu_…cdef") && !shown.contains(TOKEN), "{shown}");
     assert_eq!(store::day(0), "1970-01-01");
     assert_eq!(store::day(1_709_208_000), "2024-02-29");
-    assert_eq!(store::expiry_day(&json!("2026-12-31T10:00:00Z"), 0), "2026-12-31");
-    assert_eq!(store::expiry_day(&json!(1_609_459_200u64), 0), "2021-01-01");
-    assert_eq!(store::expiry_day(&serde_json::Value::Null, 1_609_459_200), "2021-01-01", "the stored expiry when the hub says none");
 }

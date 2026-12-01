@@ -27,7 +27,7 @@ pub mod models;
 pub mod store;
 mod token;
 
-pub use client::{Account, DeviceCode, Grant, Hub, Poll, WhoAmI};
+pub use client::{Account, AgentModel, AgentModels, DeviceCode, Expiry, Grant, Hub, Poll, WhoAmI};
 pub use token::{scrub, Token};
 
 use std::fmt;

@@ -25,7 +25,9 @@ Authorization Grant, RFC 8628):
 1. nibux asks the hub for a one-time code.
 2. It shows you the code and the page to type it on. When nibux runs at a terminal it also tries to open the page in
    your browser (`xdg-open` on Linux, `open` on macOS, the URL handler on Windows). If no browser opens, copy the
-   address yourself: the login works the same way. When nibux runs in a script, it opens nothing.
+   address yourself: the login works the same way. When nibux runs in a script, it opens nothing. nibux opens the page
+   only when it is on the hub you log in to (the same scheme, host and port); a page elsewhere is shown, marked as
+   such, and never opened. What the hub sends is shown escaped: it cannot redraw your terminal.
 3. On that page you sign in to your hub account (or create one), check that the code matches, and confirm. The page
    names the client ("NBX Code") and what it may do.
 4. Meanwhile nibux asks the hub every few seconds whether you confirmed. When the hub asks it to slow down, it waits
@@ -74,7 +76,7 @@ $ nibux whoami
 logged in as Ana on https://neurobrix.org, expires on 2026-12-31
 
 $ nibux models
-qwen/qwen2.5-coder-7b-instruct  family qwen2.5, parameters 7.6B, size 15.2 GB, context 32768, tools hermes, vision no, licence apache-2.0, version 1.0.0
+Qwen/Qwen2.5-Coder-7B-Instruct  family llm, parameters 7.6B, size 15.2 GB, context 32768, tools json, vision no, licence apache-2.0
 ```
 
 `nibux whoami` asks the hub who the token belongs to and until when. Not logged in, it says so and ends with exit code
@@ -82,8 +84,12 @@ qwen/qwen2.5-coder-7b-instruct  family qwen2.5, parameters 7.6B, size 15.2 GB, c
 
 `nibux models` lists the models the hub lets the coding agent use: models whose container declares tool calls, text
 output and a large enough context. Each line shows what the hub says about the model: its family, size in parameters
-and on disk, declared context, tool-call dialect, whether it reads images, its licence, and its container's version. A
-field the hub does not give is left out.
+and on disk, the context the engine serves, the tool-call dialect, whether it reads images, and its licence. A field
+the hub leaves empty (parameters, licence) is left out.
+
+NBX Code reads the hub's answers exactly as the hub publishes them (field names, types, times in RFC 3339 UTC). An
+answer of another shape is refused by name ("… the hub gave has no …", "… a field nibux does not know: …"), never
+guessed at: update NBX Code when the hub's answers change.
 
 ## Logging out
 

@@ -1,47 +1,19 @@
-//! The agent-capable models as the person reads them: one line per record, with what the record gives (its fields
-//! read under the names a hub may use; one absent is left out, an unknown one passed over).
-use serde_json::Value;
+//! The agent's models as the person reads them: one line per record, from the fields the hub's schema gives.
+use crate::AgentModel;
 
-/// Each column: what it is called on the line, and the record's keys it may come from (the first present wins).
-const COLUMNS: [(&str, &[&str]); 8] = [
-    ("family", &["family"]),
-    ("parameters", &["parameters", "parameter_count", "params"]),
-    ("size", &["container_size", "size", "size_bytes"]),
-    ("context", &["declared_context", "context", "context_length"]),
-    ("tools", &["tool_dialect", "dialect"]),
-    ("vision", &["vision"]),
-    ("licence", &["licence", "license"]),
-    ("version", &["container_version", "version"]),
-];
-
-/// The record's name: its hub slug, else its id or name.
-fn name(record: &Value) -> String {
-    ["slug", "hub_slug", "id", "name"].iter().find_map(|k| text(&record[k])).unwrap_or_else(|| "(unnamed)".to_string())
-}
-
-/// A field as words: a text as it is, a number of bytes as GB or a count as B (billions) when the column says so, a
-/// yes/no as yes or no.
-fn text(v: &Value) -> Option<String> {
-    match v {
-        Value::String(s) if !s.is_empty() => Some(crate::plain(s)),
-        Value::Number(n) => Some(n.to_string()),
-        Value::Bool(b) => Some(if *b { "yes" } else { "no" }.to_string()),
-        _ => None,
+/// One line: the slug, then the family, the parameters (in billions), the container's size, the context, the tool
+/// dialect, vision and the licence; a field the hub left null is left out.
+pub fn line(model: &AgentModel) -> String {
+    let mut fields = vec![format!("family {}", crate::plain(&model.family))];
+    if let Some(count) = model.parameters {
+        fields.push(format!("parameters {:.1}B", count as f64 / 1e9));
     }
-}
-
-fn shown(column: &str, v: &Value) -> Option<String> {
-    match (column, v.as_f64()) {
-        ("size", Some(bytes)) if bytes >= 1e9 => Some(format!("{:.1} GB", bytes / 1e9)),
-        ("parameters", Some(count)) if count >= 1e9 => Some(format!("{:.1}B", count / 1e9)),
-        _ => text(v),
+    fields.push(format!("size {:.1} GB", model.container_bytes as f64 / 1e9));
+    fields.push(format!("context {}", model.context_tokens));
+    fields.push(format!("tools {}", crate::plain(&model.tool_dialect)));
+    fields.push(format!("vision {}", if model.vision { "yes" } else { "no" }));
+    if let Some(license) = &model.license {
+        fields.push(format!("licence {}", crate::plain(license)));
     }
-}
-
-/// One line: the name, then `column value` for each field present.
-pub fn line(record: &Value) -> String {
-    let fields: Vec<String> = COLUMNS.iter().filter_map(|(column, keys)| {
-        keys.iter().find_map(|k| shown(column, &record[k])).map(|value| format!("{column} {value}"))
-    }).collect();
-    if fields.is_empty() { name(record) } else { format!("{}  {}", name(record), fields.join(", ")) }
+    format!("{}  {}", crate::plain(&model.slug), fields.join(", "))
 }
