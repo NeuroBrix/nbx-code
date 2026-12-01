@@ -1,0 +1,26 @@
+# The package `nibux`: the command's own name on PyPI, so `pip install nibux` works too. It holds no code: it
+# depends on nbx-code (the wheel that carries the binary) at exactly its own version. @VERSION@ is filled in at
+# build time from the nbx-code wheel built in the same run (packaging/build_meta.sh): the version is Cargo's, never
+# typed here. Nothing is published from this file.
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nibux"
+version = "@VERSION@"
+description = "nibux, the command of NBX Code: this package installs nbx-code, which carries it."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.8"
+dependencies = ["nbx-code==@VERSION@"]
+classifiers = ["Environment :: Console", "Operating System :: POSIX :: Linux", "Operating System :: MacOS",
+               "Operating System :: Microsoft :: Windows"]
+
+[project.urls]
+Homepage = "https://github.com/NeuroBrix/nbx-code"
+
+[tool.setuptools]
+packages = []
+py-modules = []

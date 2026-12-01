@@ -1,0 +1,5 @@
+# The build backend of the package nibux (packaging/meta), pinned by hash: `pip install --require-hashes -r`, then
+# `pip wheel --no-build-isolation`. setuptools alone: one pure wheel with no dependency of its own (flit_core
+# refuses a package without a module; hatchling brings four more packages to pin). Python 3.10 or later.
+setuptools==84.2.1 \
+  --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
