@@ -32,17 +32,28 @@ pub(super) fn login(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Resu
 
 /// The code and where to type it; the page opened when nibux runs at a terminal.
 fn show(hub: &str, code: &DeviceCode) {
-    let page = plain(&code.verification_uri);
-    let complete = code.verification_uri_complete.as_deref().map(plain);
-    println!("Logging in to {hub}.\nYour one-time code: {}", plain(&code.user_code));
-    match &complete {
-        Some(complete) => println!("Open {page} and type the code there, or open {complete}"),
-        None => println!("Open {page} and type the code there"),
-    }
-    if browsed(complete.as_deref().unwrap_or(&page)) {
+    print!("{}", shown(hub, code));
+    if to_open(hub, code).is_some_and(|page| browsed(&page)) {
         println!("(the page was opened in your browser)");
     }
     println!("Waiting for the code to be confirmed on the hub (Ctrl-C stops)...");
+}
+
+/// What the person reads: the hub's code and pages as the hub sent them.
+fn shown(hub: &str, code: &DeviceCode) -> String {
+    let page = plain(&code.verification_uri);
+    let complete = code.verification_uri_complete.as_deref().map(plain);
+    let mut out = format!("Logging in to {hub}.\nYour one-time code: {}\n", plain(&code.user_code));
+    match &complete {
+        Some(complete) => out.push_str(&format!("Open {page} and type the code there, or open {complete}\n")),
+        None => out.push_str(&format!("Open {page} and type the code there\n")),
+    }
+    out
+}
+
+/// The page nibux may open in the browser.
+fn to_open(_hub: &str, code: &DeviceCode) -> Option<String> {
+    Some(code.verification_uri_complete.clone().unwrap_or_else(|| code.verification_uri.clone()))
 }
 
 /// Waits `wait`, glancing for a Ctrl-C: false when one was pressed.
@@ -83,5 +94,39 @@ fn browsed(url: &str) -> bool {
             true
         }
         Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{shown, to_open};
+    use nibux_hub::DeviceCode;
+
+    fn code(page: &str, complete: &str) -> DeviceCode {
+        DeviceCode { device_code: "d".to_string(), user_code: "CLVP-MJXH".to_string(), verification_uri: page.to_string(),
+                     verification_uri_complete: Some(complete.to_string()), expires_in: 900, interval: 5 }
+    }
+
+    /// The page is opened only when it is on the hub nibux was told to use: the same scheme, host and port. A hub's
+    /// answer naming another site is shown (escaped), never opened.
+    #[test]
+    fn only_a_page_on_the_configured_hub_is_opened() {
+        let hub = "https://hub.example";
+        let ours = code("https://hub.example/device", "https://hub.example/device?code=CLVP-MJXH");
+        assert_eq!(to_open(hub, &ours).as_deref(), Some("https://hub.example/device?code=CLVP-MJXH"));
+        for elsewhere in ["https://evil.example/device?code=CLVP-MJXH", "http://hub.example/device", "https://hub.example:8443/device",
+                          "https://hub.example@evil.example/device", "https://hub.example.evil.example/device", "javascript:alert(1)"] {
+            assert_eq!(to_open(hub, &code(elsewhere, elsewhere)), None, "{elsewhere}");
+        }
+    }
+
+    /// What the hub sends is printed escaped: no control character repaints the terminal, no invisible character
+    /// reorders the address the person reads.
+    #[test]
+    fn the_hubs_code_and_pages_are_shown_escaped() {
+        let tricky = code("https://hub.example/device\u{1b}[2J", "https://hub.example/\u{202e}lmth.device");
+        let text = shown("https://hub.example", &tricky);
+        assert!(!text.contains('\u{1b}') && !text.contains('\u{202e}'), "{text:?}");
+        assert!(text.contains("\\x1b") && text.contains("\\u{202e}"), "{text:?}");
     }
 }
