@@ -55,6 +55,13 @@ mod tests {
     use super::home_of_passwd_entry;
     use std::path::PathBuf;
 
+    /// Every system nibux is built for reads the person's home from the system's own record of the account.
+    #[test]
+    fn the_home_is_read_from_the_system_on_every_system() {
+        let home = super::from_user_database().unwrap();
+        assert!(home.is_absolute() && home.is_dir(), "{}", home.display());
+    }
+
     #[test]
     fn the_home_is_the_sixth_field_of_a_passwd_entry() {
         assert_eq!(home_of_passwd_entry("ana:x:1000:1000:Ana,,,:/home/ana:/bin/bash\n").unwrap(), PathBuf::from("/home/ana"));
