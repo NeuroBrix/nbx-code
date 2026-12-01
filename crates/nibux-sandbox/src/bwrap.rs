@@ -30,9 +30,15 @@ pub(crate) fn gather(policy: &Policy) -> Found {
     let home_secrets = policy.home_secrets.iter().map(|s| policy.home.join(s))
         .filter_map(|p| std::fs::symlink_metadata(&p).ok().map(|m| (p, m.is_dir()))).collect();
     let read_only = policy.project_read_only.iter().map(|n| policy.project.join(n)).filter(|p| p.exists()).collect();
-    let mut secret_files = Vec::new();
-    walk(&policy.project, &mut secret_files);
-    Found { home_secrets, personal: policy.personal_found(), read_only, secret_files }
+    Found { home_secrets, personal: policy.personal_found(), read_only, secret_files: secret_files(&policy.project) }
+}
+
+/// The files of `project` whose name is a secret's, as they are now: looked for again before each command, on
+/// every system that hides them one by one (a secret file made during the session is hidden from the next command).
+pub(crate) fn secret_files(project: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    walk(project, &mut found);
+    found
 }
 
 /// The project's files whose name is a secret's; `.git` is not walked (read-only already, and large).

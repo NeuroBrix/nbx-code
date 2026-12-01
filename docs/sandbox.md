@@ -116,7 +116,70 @@ the hosts the session's own proxy can reach directly.
 |---|---|
 | Linux | bubblewrap (no root needed): both levels, and the proxied network. Without bubblewrap, Landlock and seccomp run the read-only level; the project level and the proxy are refused by name, with the way (install bubblewrap, or `--level read-only`). Neither: a refusal by name. |
 | macOS | Seatbelt: both levels. |
-| Windows | inside WSL2, where the Linux sandbox runs. Native Windows is refused with that instruction. |
+| Windows | an AppContainer and a Job Object (no administrator needed): both levels, the network closed. The proxied network is refused by name (below). Inside WSL2, the Linux sandbox runs. |
+
+## On Windows
+
+A command is a Windows PowerShell 5.1 script, run by `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`
+(its full path, whatever `PATH` says), reading and writing UTF-8. It runs in an AppContainer, a kind of process
+Windows gives no network and no file to, except where a file's access list names the container:
+
+- **What a command reads:** Windows itself and the programs installed for everyone (`C:\Windows`,
+  `C:\Program Files`), the project, its private temporary directory, and each folder opened with `--read FOLDER`.
+  **Nothing else under your profile**, whatever the network level: not your documents, not `~/.ssh`. So a tool
+  installed under your profile (`%USERPROFILE%\.cargo`, `%LOCALAPPDATA%\Programs\Python`, `%APPDATA%\npm`, scoop,
+  nvm) does not start until its folder is opened: `--read %USERPROFILE%\.cargo`. The project's secret files
+  (`.env*`, `*.pem`, `id_*`) are not read, and a secret under an opened folder stays closed.
+- **What it writes:** at the project level the project, never `.git` nor `.nibux` (a missing one is made empty
+  while NBX Code runs, so that no command makes it; if either is a link, no command runs at this level, refused by
+  name); at both levels its private temporary directory (`TEMP`, `TMP`), removed after the command.
+- **The network:** closed. `--network proxy` is refused by name on Windows in this version, with the way out
+  (`--network none`): an AppContainer reaches a proxy on the same machine only with an exemption an administrator
+  gives.
+- **Stopping:** the command and everything it started are in one Job Object: the time limit, Ctrl-C and the end
+  of NBX Code stop them all.
+- **Its environment:** what NBX Code gives every command, plus the few variables no Windows program starts
+  without (`SystemRoot`, `windir`, `SystemDrive`, `ComSpec`, `PATHEXT`). `TEMP`, `TMP` and `LOCALAPPDATA` name the
+  private directory, never your own.
+
+### Inside a command: the project is also `Project:\`
+
+The container cannot look at `C:\` nor at `C:\Users`, and PowerShell wants to before it accepts a location under
+them. So NBX Code makes the project a PowerShell drive, `Project:`, and starts the command there:
+
+```
+PS> Get-Location            Project:\
+PS> (Get-Location).ProviderPath     C:\Users\you\work\project\
+```
+
+- Relative paths, `cd sub`, `cd ..`, and programs you run (they start in the real folder) work as usual.
+- `Set-Location` also takes the project's real path (`cd C:\Users\you\work\project\src`).
+- A path printed by PowerShell may read `Project:\src\main.rs`; a program that is not PowerShell does not know that
+  name: give it a relative path (the real folder is `(Get-Location).ProviderPath`).
+- The script's exit code is its `exit`, or 1 when its last statement failed; to pass on a program's own, end with
+  `exit $LASTEXITCODE`.
+- The commands of PowerShell's own modules under `System32` are there (`Get-Content`, `Get-ChildItem`,
+  `Get-Acl`…); modules installed elsewhere (`C:\Program Files\WindowsPowerShell\Modules`, your
+  profile) are not loaded.
+
+### What NBX Code changes on disk, and puts back
+
+To give the container the project, NBX Code changes access lists, for two identities of its own,
+`nibux.sandbox.project` and `nibux.sandbox.read-only` (one per level: Windows registers them as AppContainer
+profiles of your account):
+
+- the project (and each folder opened with `--read`) gets an entry for the container, which Windows carries to
+  every file in it — between one and two seconds for a project of 10 000 files on the CI's Windows machines, once, at
+  the first command (and about as long to take back at the end);
+- `.git`, `.nibux` and each secret file are cut out of that: while NBX Code runs their access lists stop
+  inheriting from the project (a copy of every inherited entry is kept, so your own rights do not change), without
+  the container's entry — `.git` and `.nibux` keep one for reading. (A "deny" entry does not do this: Windows
+  ignores one that names an AppContainer.)
+
+Each change is first written in a file under `~/.nibux` (`sandbox-acl-<process>.txt`: the path, and the list as it
+was), and put back when NBX Code ends. If NBX Code is killed, the next one you start puts back what the killed one
+left, before it does anything else. If that file cannot be written, no command runs (refused by name). `icacls
+<project>` shows the entry while NBX Code runs: a line naming an identifier that starts with `S-1-15-2-`.
 
 ## Limits
 
@@ -126,6 +189,24 @@ the hosts the session's own proxy can reach directly.
   one on this machine (loopback) always; another host only with `--network proxy` and the host in `network.json`
   (see [mcp.md](mcp.md)).
 - There is no mode that lets the agent act outside the project.
+- On Windows:
+  - the proxied network is not available in this version;
+  - a tool installed under your profile needs its folder opened with `--read`;
+  - `Remove-Item`, `Rename-Item` and `Move-Item` are given their item by its real path (PowerShell otherwise looks
+    at every folder from `C:\` down, and is refused); they take `-Path`, `-LiteralPath`, `-Destination`, `-Filter`,
+    `-Include`, `-Exclude`, `-Recurse`, `-Force`, `-PassThru`, `-WhatIf`, `-Confirm`, not their rarer parameters;
+  - `cmd /c dir` fails in the container ("Access is denied"), anywhere: use PowerShell's `dir` (`Get-ChildItem`);
+  - on Windows Server 2025, Git for Windows does not start in the container (it "could not open '/dev/null'");
+    on Windows 11 it does;
+  - a long-running MCP server is started directly (found on the `PATH` given to it), without what is set up for a
+    command (`Project:`, the modules); one that is a batch file (`npx.cmd`) is refused by name — start the program
+    it calls (`node …\npx-cli.js`), or `cmd.exe /d /c npx …`;
+  - a command longer than about 32 000 characters is refused by name (its text is one command line for Windows);
+  - a project on a volume that keeps no permissions (FAT, exFAT) is refused by name;
+  - while NBX Code runs, a change you make to the access list of the project is not carried into `.git`, `.nibux`
+    or a secret file, and one you make to theirs is undone when NBX Code ends;
+  - two NBX Code running in the same project at once share the container's access to it, and the first to end
+    takes it back (the other gives it again at its next command).
 - Of what a command (a shell call, a hook, the editor's read) prints, NBX Code keeps the first 16 MiB and the last
   8 KiB; what lies between is counted and said where it was cut. The model sees at most 30 000 bytes of it. The
   editor refuses a file larger than that bound by name and leaves it unchanged: it never writes back a cut file.

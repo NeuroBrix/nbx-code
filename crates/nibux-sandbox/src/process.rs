@@ -1,13 +1,52 @@
 //! Runs a command line to its end or to its time limit, its two outputs read as one stream.
-use std::io::{Read, Write};
+//! One builder of a process per system: `prepared` here on Unix, `windows::spawn` on Windows (the standard
+//! library's `Command` cannot start a process in an AppContainer).
+use std::io::Read;
+#[cfg(unix)]
+use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::{Child, Command, Stdio};
+use std::process::{ChildStderr, ChildStdin, ChildStdout};
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+pub(crate) use crate::windows::spawn::{run, start, Hook, Leader};
 
 /// What the child runs between fork and exec (an enforcer that confines the process itself: Landlock, seccomp).
 /// It allocates nothing: everything it reads was made before the fork.
+#[cfg(unix)]
 pub(crate) type Hook = Box<dyn Fn() -> std::io::Result<()> + Send + Sync>;
+
+/// A long-lived program as it was started: its pipes, and the handle by which it is stopped.
+pub(crate) struct Started {
+    pub(crate) stdin: Option<ChildStdin>,
+    pub(crate) stdout: Option<ChildStdout>,
+    pub(crate) stderr: Option<ChildStderr>,
+    pub(crate) leader: Leader,
+}
+
+/// Unix: the leader of the program's process group.
+#[cfg(unix)]
+pub(crate) struct Leader(Child);
+
+#[cfg(unix)]
+impl Leader {
+    /// The exit code when the program has ended (-1: ended by a signal); None while it runs.
+    pub(crate) fn exited(&mut self) -> Option<i32> {
+        self.0.try_wait().ok().flatten().map(|status| status.code().unwrap_or(-1))
+    }
+
+    /// Kill the whole process group, then reap the leader.
+    pub(crate) fn stop(&mut self) {
+        if self.exited().is_none() {
+            stop_group(self.0.id());
+        }
+        let _ = self.0.wait();
+    }
+}
 
 /// A private temporary directory for one command, removed when dropped.
 pub(crate) struct Scratch(PathBuf);
@@ -45,6 +84,7 @@ pub(crate) struct Kept {
 }
 
 /// (exit code, combined output, stopped by the time limit).
+#[cfg(unix)]
 pub(crate) fn run(argv: &[String], input: &[u8], cwd: &Path, env: &[(String, String)], limit: Duration, hook: Option<Hook>)
                   -> Result<(i32, Kept, bool), String> {
     let (mut reader, writer) = std::io::pipe().map_err(|e| e.to_string())?;
@@ -79,7 +119,7 @@ pub(crate) fn run(argv: &[String], input: &[u8], cwd: &Path, env: &[(String, Str
 
 /// `reader` read to its end (the command never blocks on a full pipe), keeping its first `HEAD` bytes and its last
 /// `TAIL`: what lies between is counted, and said where it was cut.
-fn kept(reader: &mut impl Read) -> Kept {
+pub(crate) fn kept(reader: &mut impl Read) -> Kept {
     let (mut head, mut tail, mut cut) = (Vec::new(), Vec::new(), 0u64);
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
@@ -111,48 +151,32 @@ fn kept(reader: &mut impl Read) -> Kept {
     Kept { text, cut }
 }
 
-/// The ONE builder of a process (design page §9.3 (d)): the driver's argv, the project as its directory, only the
+/// The ONE builder of a process on Unix (design page §9.3 (d)): the driver's argv, the project as its directory, only the
 /// environment given, its own process group (so it is stopped whole), the enforcer's hook when there is one.
-fn prepared(argv: &[String], cwd: &Path, env: &[(String, String)], hook: Option<Hook>) -> Command {
-    let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]).current_dir(cwd).env_clear().envs(env.iter().cloned());
-    own_group(&mut command, hook);
-    command
-}
-
-/// Unix: its own process group, and the enforcer's hook run between fork and exec.
 #[cfg(unix)]
-fn own_group(command: &mut Command, hook: Option<Hook>) {
+fn prepared(argv: &[String], cwd: &Path, env: &[(String, String)], hook: Option<Hook>) -> Command {
     use std::os::unix::process::CommandExt;
-    command.process_group(0);
+    let mut command = Command::new(&argv[0]);
+    command.args(&argv[1..]).current_dir(cwd).env_clear().envs(env.iter().cloned()).process_group(0);
     if let Some(hook) = hook {
         // SAFETY: the hook makes system calls only, on data built before the fork (see `Hook`)
         unsafe { command.pre_exec(hook) };
     }
-}
-
-/// Windows: no driver gives a hook (the sandbox refuses by name before any start, `confined`).
-#[cfg(windows)]
-fn own_group(_command: &mut Command, hook: Option<Hook>) {
-    debug_assert!(hook.is_none(), "no Windows driver gives a hook");
+    command
 }
 
 /// A long-lived program, its three outputs piped to the caller (design page §26).
-pub(crate) fn start(argv: &[String], cwd: &Path, env: &[(String, String)], hook: Option<Hook>) -> Result<Child, String> {
-    prepared(argv, cwd, env, hook).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-        .spawn().map_err(|e| format!("{}: {e}", argv[0]))
+#[cfg(unix)]
+pub(crate) fn start(argv: &[String], cwd: &Path, env: &[(String, String)], hook: Option<Hook>) -> Result<Started, String> {
+    let mut child = prepared(argv, cwd, env, hook).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|e| format!("{}: {e}", argv[0]))?;
+    Ok(Started { stdin: child.stdin.take(), stdout: child.stdout.take(), stderr: child.stderr.take(), leader: Leader(child) })
 }
 
 /// Stop the command and everything it started: the whole process group, so no grandchild keeps the pipe open.
 #[cfg(unix)]
 pub(crate) fn stop_group(leader: u32) {
     let _ = Command::new("/bin/kill").args(["-KILL", "--", &format!("-{leader}")]).status();
-}
-
-/// Windows: the process and its descendants.
-#[cfg(windows)]
-pub(crate) fn stop_group(leader: u32) {
-    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &leader.to_string()]).status();
 }
 
 #[cfg(test)]

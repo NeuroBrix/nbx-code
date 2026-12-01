@@ -242,6 +242,27 @@ fn controls_the_ordinary_tools_of_a_project_run_confined() {
     }
 }
 
+/// Every line of the library's sources that holds `what` and is not a comment, as `file:line: text`, in order.
+fn lines_with(what: &str) -> Vec<String> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (mut found, mut folders) = (Vec::new(), vec![src.clone()]);
+    while let Some(folder) = folders.pop() {
+        let mut paths: Vec<PathBuf> = fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().path()).collect();
+        paths.sort();
+        for path in paths {
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+            let text = fs::read_to_string(&path).unwrap();
+            found.extend(text.lines().enumerate().filter(|(_, line)| line.contains(what) && !line.trim_start().starts_with("//"))
+                .map(|(i, line)| format!("{name}:{}: {}", i + 1, line.trim())));
+        }
+    }
+    found
+}
+
 #[test]
 fn the_library_has_exactly_two_levels_and_both_are_confined() {
     // Red if a level is added (this match stops compiling): the design's third level, `Host`, is not in this build.
@@ -250,37 +271,57 @@ fn the_library_has_exactly_two_levels_and_both_are_confined() {
             Level::ReadOnly | Level::Project => {}
         }
     }
-    // The one place a tool command is started is the driver: no other spawn in the library's sources.
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut spawns = Vec::new();
-    for entry in fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        let text = fs::read_to_string(&path).unwrap();
-        for (i, line) in text.lines().enumerate() {
-            if line.contains("Command::new(") {
-                spawns.push(format!("{}:{}: {}", path.file_name().unwrap().to_string_lossy(), i + 1, line.trim()));
-            }
-        }
-    }
-    // the builder, and the stop of a whole group: `kill` on Unix, `taskkill` on Windows (each its system's only)
-    assert_eq!(spawns.len(), 3, "{spawns:#?}");
+    // The one place a tool command is started is the driver: no other spawn in the library's sources. On Unix: the
+    // builder, and the stop of a whole group (`kill`); the Windows spawner has its own test below.
+    let spawns = lines_with("Command::new(");
+    assert_eq!(spawns.len(), 2, "{spawns:#?}");
     assert!(spawns[0].starts_with("process.rs") && spawns[0].contains("Command::new(&argv[0])"), "{spawns:#?}");
     assert!(spawns[1].starts_with("process.rs") && spawns[1].contains("\"/bin/kill\""), "{spawns:#?}");
-    assert!(spawns[2].starts_with("process.rs") && spawns[2].contains("\"taskkill\""), "{spawns:#?}");
     // The one builder of a `Command` is used by both ways a process starts: to completion (`run`) and long-lived
     // (`start`, an MCP server, design page §26).
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let process = fs::read_to_string(src.join("process.rs")).unwrap();
     assert_eq!(process.matches("prepared(argv, ").count(), 2, "run and start both build their process with `prepared`");
     let lib = fs::read_to_string(src.join("lib.rs")).unwrap();
     assert_eq!(lib.matches("process::run(").count(), 1, "one call runs a command, and it takes the driver's argv");
     assert_eq!(lib.matches("process::start(").count(), 1, "one call starts a long-lived program, and it takes the driver's argv");
     assert_eq!(lib.matches("= confined(").count(), 2, "both ask the driver of this system for the argv and the hook");
-    assert!(lib.contains("let (argv, hook) = confined(command, policy, scratch.path())?;"),
+    assert!(lib.contains("let (argv, hook) = confined(Asked::Line(command), policy, scratch.path(), &child_env)?;"),
             "the command's argv and its hook come from the driver of this system, and only from it");
-    assert!(lib.contains("let (argv, hook) = confined(&line, policy, scratch.path())?;"),
+    assert!(lib.contains("let (argv, hook) = confined(Asked::Program(argv), policy, scratch.path(), &child_env)?;"),
             "a long-lived program's argv and hook come from the same driver");
     assert!(lib.contains("process::run(&argv, input, &policy.project, &child_env, limit, hook)"));
     assert!(lib.contains("process::start(&argv, &policy.project, &child_env, hook)"));
+}
+
+/// The Windows spawner, read as text on every system (the standard library's `Command` cannot start a process in an
+/// AppContainer, so the call is the library's own): ONE call creates a process, and it is the one that names the
+/// container with no capability, lists the handles inherited, starts suspended, and lets the process run only once
+/// it is in its job — which stops it whole: no program is run to stop another.
+#[test]
+fn on_windows_one_spawner_creates_every_process_in_its_container_and_its_job() {
+    let created = lines_with("CreateProcess");
+    let calls: Vec<&String> = created.iter().filter(|line| !line.contains("use ") && line.contains("CreateProcessW(")).collect();
+    assert_eq!(calls.len(), 1, "{created:#?}");
+    assert!(calls[0].starts_with("windows/spawn.rs") && calls[0].contains("CreateProcessW(application.as_ptr(), line.as_mut_ptr()"), "{created:#?}");
+    assert!(created.iter().all(|line| line.starts_with("windows/spawn.rs")), "no other way to create a process is named: {created:#?}");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let spawn = fs::read_to_string(src.join("windows").join("spawn.rs")).unwrap();
+    let at = |what: &str| spawn.find(what).unwrap_or_else(|| panic!("the Windows spawner no longer has `{what}`"));
+    let create = at("CreateProcessW(application.as_ptr()");
+    assert!(at("attributes.set(PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, std::ptr::from_ref(&container).cast()") < create,
+            "the container is an attribute of the process before it is created");
+    assert!(at("attributes.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited.as_ptr().cast()") < create, "and so are the only handles it inherits");
+    assert!(spawn.contains("let flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW;"));
+    assert!(spawn.contains("AppContainerSid: hook.container.sid(), Capabilities: std::ptr::null_mut(), CapabilityCount: 0"), "no capability: no network");
+    assert!(create < at("job.assign(process.as_raw_handle())") && at("job.assign(process.as_raw_handle())") < at("ResumeThread(thread.as_raw_handle())"),
+            "created suspended, put in its job, then let run");
+    assert_eq!(spawn.matches("let hook = hook.ok_or_else(|| NO_CONTAINER.to_string())?;").count(), 2, "without a container nothing starts");
+    assert_eq!(spawn.matches("spawned(argv, cwd, env, &hook, ").count(), 2, "run and start both build their process with `spawned`");
+    let lib = fs::read_to_string(src.join("lib.rs")).unwrap();
+    assert!(lib.contains("let (argv, container) = windows::confine(asked, policy, scratch, env)?;\n    Ok((argv, Some(container)))"),
+            "on Windows what `confined` gives as the hook is the container, always");
+    assert!(lines_with("taskkill").is_empty(), "the job stops a command whole");
 }
 
 /// An upstream answering every HTTP request with `hello` (the internet, played locally). Used by the macOS proxy test.
