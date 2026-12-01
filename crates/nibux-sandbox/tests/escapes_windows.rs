@@ -635,7 +635,9 @@ fn when_the_process_ends_the_access_lists_are_as_they_were() {
     let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && w.project.join("made").exists(), "the other process ran its command: {said}");
     assert_eq!(lists(&changed(&w)), before, "left by a process that ended");
-    let ledgers: Vec<String> = fs::read_dir(w.home.join(".nibux")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    // the home's lock (`sandbox.lock`, empty) stays: only the ledgers go
+    let ledgers: Vec<String> = fs::read_dir(w.home.join(".nibux")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|name| name.starts_with("sandbox-acl-")).collect();
     assert!(ledgers.is_empty(), "its ledger is removed once everything is put back: {ledgers:?}");
 }
 
