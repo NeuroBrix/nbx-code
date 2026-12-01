@@ -103,6 +103,9 @@ impl Chat {
     fn opened(&self) {
         let server = crate::args::server_place(self.options.base_url.as_deref().unwrap_or(""));
         self.board.write(&format!("{}\n", self.screen.borrow().banner(&self.session.current.model, server, self.session.level)));
+        for warning in &self.session.in_clear {
+            self.board.write(&format!("{warning}\n"));
+        }
         for (_, why) in &self.session.mcp_refused {
             self.board.write(&format!("{why}\n"));
         }

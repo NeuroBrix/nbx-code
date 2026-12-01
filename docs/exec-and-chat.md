@@ -22,6 +22,10 @@ model samples (the defaults keep a run reproducible; the header records them and
 `--tls-roots system|bundled` and `--ca-file F` (below), `--proxy URL|none` (below), `--trust-project` (accept an untrusted project's
 `.nibux/` for that run only, never kept: see [trust.md](trust.md)), `--continue` and `--resume <journal>` (below).
 
+If the API key (`--api-key-file`), or an MCP server's headers, would go over plain `http://` to a host that is not
+this machine, the session says so once at its start (`WARNING: … in clear …`; in JSON lines a `{"event": "warning"}`)
+and runs: a server on your own network over plain http is common, but anyone on the network path can read the key.
+
 ## Settings
 
 Any option but `--trust-project` can be set once instead of typed each time. Lowest first, the last that sets a key

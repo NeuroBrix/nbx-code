@@ -26,6 +26,8 @@ pub(super) struct Base {
     catalogue: Catalogue,
     tools: Tools,
     redactor: Redactor,
+    /// What would travel in clear (`in_clear`).
+    in_clear: Vec<String>,
 }
 
 impl Base {
@@ -41,24 +43,25 @@ impl Base {
         let allow_record = allow.as_ref().map(nibux_proxy::AllowList::to_json);
         let rules = rules_for(&project, &home)?;
         let (catalogue, mcp, hooks) = extensions(&project, &home)?;
+        let in_clear = crate::in_clear::warnings(options.base_url.as_deref().unwrap_or(""), options.api_key_file.is_some(), &mcp);
         let proxy = match allow { Some(list) => Some(start_proxy(list)?), None => None };
         // `.nibux/` exists BEFORE the first program starts (MCP servers here, SessionStart hooks next): a long-lived
         // server's mounts are made once, and only an existing `.nibux/` is laid read-only (review finding B9-1, design page §26)
         Journal::make_dir(&project).map_err(|e| e.to_string())?;
         let started = Started { proxy, mcp: &mcp, reach: nibux_mcp::Reach { tls, gate }, hooks };
         let (tools, redactor) = tools_with(options, options.full_tools, &project, &home, started);
-        Ok(Base { project, trust, transport, allow_record, rules, catalogue, tools, redactor })
+        Ok(Base { project, trust, transport, allow_record, rules, catalogue, tools, redactor, in_clear })
     }
 
     /// The session around this base, its journal and setup given.
     fn session(self, parts: Begun, options: &Options) -> Session {
-        let Base { project, transport, catalogue, mut tools, redactor, .. } = self;
+        let Base { project, transport, catalogue, mut tools, redactor, in_clear, .. } = self;
         let mcp_refused = tools.mcp.refused().to_vec();
         let mcp_remote = tools.mcp.remote().iter().filter(|c| c.allowed).cloned().collect();
         tools.catalogue = Some(catalogue);
         let children = crate::resume::children_of(&project, &parts.name);
         Session { transport, tools, journal: parts.journal, setup: parts.setup, rules: parts.rules, level: level_name(options.level),
-                  mcp_refused, mcp_remote, project, name: parts.name, header: parts.header, redactor, children,
+                  mcp_refused, mcp_remote, in_clear, project, name: parts.name, header: parts.header, redactor, children,
                   recorded: parts.recorded, current: parts.current }
     }
 }

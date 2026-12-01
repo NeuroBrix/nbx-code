@@ -11,8 +11,14 @@ use std::thread;
 
 /// A server that answers each connection with the next scripted completion (as an event stream).
 fn server(answers: Vec<Value>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    server_on("127.0.0.1".parse().unwrap(), answers)
+}
+
+/// The same server, listening on `ip`.
+fn server_on(ip: std::net::IpAddr, answers: Vec<Value>) -> String {
+    let listener = TcpListener::bind((ip, 0)).unwrap();
+    let place = std::net::SocketAddr::new(ip, listener.local_addr().unwrap().port());
+    let url = format!("http://{place}/v1");
     thread::spawn(move || {
         for answer in answers {
             let (mut stream, _) = listener.accept().unwrap();
@@ -559,4 +565,30 @@ fn verify_refuses_a_repeat_cycle_no_build_writes_by_name() {
     for good in [json!(1), json!(2), json!(3)] {
         assert_ne!(with(good.clone()).status.code(), Some(64), "{good} is a value a build writes");
     }
+}
+
+/// L12 review, MINOR-2: an API key that would go over plain http to another machine is said at start, as a warning event
+/// (the session still runs: a server on the person's own network is a common setup); none for this machine.
+#[test]
+fn a_key_over_plain_http_to_another_machine_is_warned_at_start() {
+    let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    let ip = probe.connect("192.0.2.1:9").ok().and_then(|_| probe.local_addr().ok()).map(|a| a.ip())
+        .filter(|ip| !ip.is_loopback() && !ip.is_unspecified() && TcpListener::bind((*ip, 0)).is_ok());
+    let Some(ip) = ip else {
+        eprintln!("skipped a_key_over_plain_http_to_another_machine_is_warned_at_start: no address but loopback");
+        return;
+    };
+    let p = project("inclear");
+    let key = p.with_extension("key");
+    fs::write(&key, "sk-test-key\n").unwrap();
+    let url = server_on(ip, vec![json!({"content": "Done."})]);
+    let out = nibux(&p, &["exec", "Say done.", "--base-url", &url, "--model", "m", "--api-key-file", key.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    let warned: Vec<Value> = lines(&out).into_iter().filter(|e| e["event"] == "warning").collect();
+    assert_eq!(warned.len(), 1, "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(warned[0]["text"].as_str().unwrap().contains(&format!("{ip}")), "{}", warned[0]);
+    let here = server(vec![json!({"content": "Done."})]);
+    let quiet = nibux(&p, &["exec", "Say done.", "--base-url", &here, "--model", "m", "--api-key-file", key.to_str().unwrap()]);
+    assert!(!lines(&quiet).iter().any(|e| e["event"] == "warning"), "this machine: no warning");
+    let _ = fs::remove_file(&key);
 }

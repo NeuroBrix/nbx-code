@@ -118,6 +118,8 @@ pub(crate) struct Session {
     pub(crate) mcp_refused: Vec<(String, String)>,
     /// The hosts not on this machine the MCP servers reached at start, one line each on the screen (review finding M9-1).
     pub(crate) mcp_remote: Vec<nibux_mcp::Contact>,
+    /// What would travel in clear (`in_clear`): one warning line each, said at start.
+    pub(crate) in_clear: Vec<String>,
     /// What a subagent's child takes of the session (design page §30): its project, name, header and redactor, and
     /// how many children it has started.
     project: PathBuf,

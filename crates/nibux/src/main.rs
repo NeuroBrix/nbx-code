@@ -37,6 +37,7 @@ mod chat;
 mod effort;
 mod headless;
 mod home;
+mod in_clear;
 mod interrupt;
 mod proxied;
 mod recorded;
