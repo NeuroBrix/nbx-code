@@ -288,6 +288,7 @@ name = "nibux-sandbox"
 version = "0.1.0"
 dependencies = [
  "nibux-proxy",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

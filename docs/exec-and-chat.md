@@ -34,7 +34,7 @@ wins:
 1. `~/.nibux/settings.json` (yours);
 2. `<project>/.nibux/settings.json` (the project's: asked about first, see [trust.md](trust.md));
 3. `<project>/.nibux/settings.local.json` (yours, in this project; git ignores it);
-4. `NIBUX_<KEY>` variables: `NIBUX_MODEL`, `NIBUX_BASE_URL`, `NIBUX_MAX_TOKENS`… (a list separated by `:`);
+4. `NIBUX_<KEY>` variables: `NIBUX_MODEL`, `NIBUX_BASE_URL`, `NIBUX_MAX_TOKENS`… (a list separated by `:`, by `;` on Windows);
 5. the command line.
 
 A file is one JSON object; each key is a flag's name with `_` for `-`, each value what the flag takes:

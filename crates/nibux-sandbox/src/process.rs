@@ -158,24 +158,21 @@ pub(crate) fn stop_group(leader: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn sh(line: &str) -> (i32, Kept, bool) {
-        let argv = ["/bin/sh".to_string(), "-c".to_string(), line.to_string()];
-        run(&argv, &[], Path::new("/"), &[("PATH".to_string(), "/usr/bin:/bin".to_string())], Duration::from_secs(30), None).unwrap()
-    }
+    use std::io::Cursor;
 
     /// Review note M11-4, at its root: a command's output is read whole before any cut, so a command that floods
     /// (`yes`) fills nibux's memory until its time limit. Kept: the first `HEAD` bytes and the last `TAIL` (a
-    /// wrapper's last word is there), the rest counted; the pipe is still read to its end (the command never blocks).
+    /// wrapper's last word is there), the rest counted; the reader is still read to its end (the command never blocks).
     #[test]
     fn a_flood_of_output_keeps_its_head_and_its_last_words_and_counts_the_rest() {
-        let (exit, kept, timed_out) = sh("printf FIRST; head -c 20000000 /dev/zero | tr '\\0' a; printf LAST");
-        assert_eq!((exit, timed_out), (0, false));
+        let mut flood = Cursor::new("FIRST").chain(std::io::repeat(b'a').take(20_000_000)).chain(Cursor::new("LAST"));
+        let kept = kept(&mut flood);
         assert!(kept.text.len() < HEAD + TAIL + 200, "{} bytes kept in memory", kept.text.len());
         assert!(kept.text.starts_with("FIRST") && kept.text.ends_with("aaaLAST"), "the head and the last words");
         assert_eq!(kept.cut, (5 + 20_000_000 + 4 - HEAD - TAIL) as u64, "every byte not kept is counted");
         assert!(kept.text.contains(&format!("[{} bytes of output not kept]", kept.cut)), "said where it was cut");
-        let (_, small, _) = sh("printf 'one\\ntwo'");
+        assert_eq!(flood.read(&mut [0u8; 1]).unwrap(), 0, "read to its end");
+        let small = super::kept(&mut Cursor::new("one\ntwo"));
         assert_eq!((small.text.as_str(), small.cut), ("one\ntwo", 0), "an ordinary output is whole");
     }
 }
