@@ -39,21 +39,32 @@ fn show(hub: &str, code: &DeviceCode) {
     println!("Waiting for the code to be confirmed on the hub (Ctrl-C stops)...");
 }
 
-/// What the person reads: the hub's code and pages as the hub sent them.
+/// What the person reads: the hub's code and pages, each escaped (`nibux_trust::safe`: no control character repaints
+/// the terminal, no invisible one reorders the address); a page not on the hub is said to be elsewhere.
 fn shown(hub: &str, code: &DeviceCode) -> String {
-    let page = plain(&code.verification_uri);
-    let complete = code.verification_uri_complete.as_deref().map(plain);
-    let mut out = format!("Logging in to {hub}.\nYour one-time code: {}\n", plain(&code.user_code));
-    match &complete {
+    let safe = nibux_trust::safe;
+    let page = safe(&code.verification_uri);
+    let mut out = format!("Logging in to {hub}.\nYour one-time code: {}\n", safe(&code.user_code));
+    match code.verification_uri_complete.as_deref().map(safe) {
         Some(complete) => out.push_str(&format!("Open {page} and type the code there, or open {complete}\n")),
         None => out.push_str(&format!("Open {page} and type the code there\n")),
+    }
+    if to_open(hub, code).is_none() {
+        out.push_str(&format!("(that page is not on {hub}: nibux does not open it; check where it leads before typing the code)\n"));
     }
     out
 }
 
-/// The page nibux may open in the browser.
-fn to_open(_hub: &str, code: &DeviceCode) -> Option<String> {
-    Some(code.verification_uri_complete.clone().unwrap_or_else(|| code.verification_uri.clone()))
+/// The page nibux may open in the browser: the hub's page with the code in it (else the plain one), only when it is
+/// on the hub nibux was told to use — the same scheme, host and port. A hub's answer naming another site is shown,
+/// never opened.
+fn to_open(hub: &str, code: &DeviceCode) -> Option<String> {
+    let page = code.verification_uri_complete.as_deref().unwrap_or(&code.verification_uri);
+    let origin = |url: &str| nibux_tls::Address::parse(url).ok().map(|address| address.origin());
+    match (origin(hub), origin(page)) {
+        (Some(hub), Some(at)) if hub == at => Some(page.to_string()),
+        _ => None,
+    }
 }
 
 /// Waits `wait`, glancing for a Ctrl-C: false when one was pressed.

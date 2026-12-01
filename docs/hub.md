@@ -25,7 +25,9 @@ Authorization Grant, RFC 8628):
 1. nibux asks the hub for a one-time code.
 2. It shows you the code and the page to type it on. When nibux runs at a terminal it also tries to open the page in
    your browser (`xdg-open` on Linux, `open` on macOS, the URL handler on Windows). If no browser opens, copy the
-   address yourself: the login works the same way. When nibux runs in a script, it opens nothing.
+   address yourself: the login works the same way. When nibux runs in a script, it opens nothing. nibux opens the page
+   only when it is on the hub you log in to (the same scheme, host and port); a page elsewhere is shown, marked as
+   such, and never opened. What the hub sends is shown escaped: it cannot redraw your terminal.
 3. On that page you sign in to your hub account (or create one), check that the code matches, and confirm. The page
    names the client ("NBX Code") and what it may do.
 4. Meanwhile nibux asks the hub every few seconds whether you confirmed. When the hub asks it to slow down, it waits
