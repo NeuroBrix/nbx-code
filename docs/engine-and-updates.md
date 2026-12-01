@@ -29,11 +29,32 @@ NeuroBrix needs a build of torch that matches your GPU's driver. NeuroBrix choos
 ```
 nibux engine setup: running /tmp/nbx/bin/neurobrix setup, outside the sandbox, with your rights: it installs into the Python environment it belongs to
 NeuroBrix setup: this is a stand-in for the real one
-nibux engine setup: /tmp/nbx/bin/neurobrix setup exited with code 0
+nibux engine setup: neurobrix setup exited with code 0
 ```
 
 (This run: nibux in `/tmp/nbx/bin`, beside a stand-in `neurobrix` script that prints one line; the real one prints
 its own report there.)
+
+### Passing options to `neurobrix setup`
+
+Everything after `--` goes to `neurobrix setup` exactly as you typed it, one argument for each one you gave: nibux
+reads none of it, so an argument starting with `-` (even another `--`) is passed too, and one with a space stays one
+argument.
+
+    nibux engine setup -- --help
+    nibux engine setup -- --some-option "a value with spaces"
+
+The first line shows the exact command that runs: the program and each argument, quoted only when it has to be (on
+Linux and macOS as a POSIX shell quotes, `'a value with spaces'`; on Windows with double quotes), so you can read
+what runs, or type it again yourself:
+
+```
+nibux engine setup: running /tmp/nbx/bin/neurobrix setup --some-option 'a value with spaces', outside the sandbox, with your rights: it installs into the Python environment it belongs to
+```
+
+Before `--`, `nibux engine setup` takes nothing of its own: an option given there (`nibux engine setup --help`) is
+refused by name, with where it goes (`nibux engine setup -- --help`), and nothing runs. No other nibux command takes
+`--`. Which options `neurobrix setup` takes is NeuroBrix's to say: `nibux engine setup -- --help` asks it.
 
 - **Which `neurobrix`.** The one installed next to `nibux` first (the same environment's `bin` folder, `Scripts` on
   Windows: pip puts both there), else the first on your `PATH` (a relative `PATH` entry is passed over). On Windows
@@ -49,7 +70,8 @@ its own report there.)
   may ask you questions). The command's first line says so.
 - **Exit code**: `neurobrix setup`'s own; 4 when it could not be started or ended without a code (killed).
 
-`nibux engine setup` takes no option and reads no project file.
+`nibux engine setup` takes no option of its own (only what follows `--`, for `neurobrix setup`) and reads no
+project file.
 
 ## The update check
 

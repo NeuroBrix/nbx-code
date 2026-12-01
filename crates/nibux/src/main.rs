@@ -31,8 +31,9 @@
 //! - `nibux login`, `nibux logout`, `nibux whoami`, `nibux models` (`hub/`): the person's login on the NeuroBrix hub
 //!   (`--hub-url`, setting `hub_url`, the person's only; default `https://neurobrix.org`), kept in `~/.nibux/hub.json`;
 //!   the models the hub lets the coding agent propose. Their exit codes are said in `hub/mod.rs`.
-//! - `nibux engine setup` (`engine.rs`): NeuroBrix's own `neurobrix setup`, the one installed next to nibux first,
-//!   run OUTSIDE the sandbox and reported; nibux exits with its code.
+//! - `nibux engine setup [-- ARG...]` (`engine.rs`): NeuroBrix's own `neurobrix setup`, the one installed next to nibux
+//!   first, run OUTSIDE the sandbox with what follows `--` passed as typed, the exact command said first; nibux exits
+//!   with its code.
 //! - The update check (`update.rs`): before a command, a newer `nbx-code` seen by an earlier check is said in one line
 //!   on standard error (never under `exec`'s JSON outputs); once a day at most, a new check runs in the background and
 //!   never holds the command up. `nibux update` asks now and says the pip line; nothing is ever installed. Settings
@@ -43,6 +44,7 @@
 mod args;
 mod builtins;
 mod chat;
+mod command_line;
 mod effort;
 mod engine;
 mod headless;
@@ -68,7 +70,7 @@ const USAGE: &str = "usage: nibux exec \"<task>\" --base-url http(s)://host:port
 nibux chat --base-url http(s)://host:port/v1 --model <id> [the options of exec]\n       nibux verify <journal> [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--model <id>] [--max-tokens N] [--max-turns N] [--context-tokens N]\n       \
 nibux login | logout | whoami | models [--hub-url http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
 nibux update [--update-index http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
-nibux engine setup     (runs NeuroBrix's neurobrix setup, outside the sandbox)\n       \
+nibux engine setup [-- ARG...]     (runs NeuroBrix's neurobrix setup ARG..., outside the sandbox)\n       \
 every option but --trust-project, --continue and --resume may also be set in ~/.nibux/settings.json, <project>/.nibux/settings.json, <project>/.nibux/settings.local.json or NIBUX_<KEY>";
 
 fn main() -> ExitCode {
@@ -106,7 +108,7 @@ fn main() -> ExitCode {
         args::Command::Chat => resume::resumed(&options).and_then(|options| chat::chat(&options)),
         args::Command::Verify => session::verify(&options),
         args::Command::Update => update::run(&options),
-        args::Command::Engine => engine::setup(),
+        args::Command::Engine => engine::setup(&options.passed),
         _ => hub::run(&options),
     };
     match done {

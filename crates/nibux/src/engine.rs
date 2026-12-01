@@ -1,10 +1,13 @@
 //! `nibux engine setup`: NeuroBrix's own `neurobrix setup`, run and reported — never done again here: the engine knows
-//! which torch build each driver needs, nibux does not.
+//! which torch build each driver needs, nibux does not. What follows `--` on nibux's line is passed to it as typed
+//! (`nibux engine setup -- --help`). `nibux models get` hands the file it fetched to `neurobrix import` the same way
+//! (`run`).
 //! - The `neurobrix` run is the one installed next to `nibux` (the same environment's scripts folder: pip puts both
 //!   there), else the first on PATH (absolute folders only); none found is refused by name with the pip line.
 //! - It runs OUTSIDE the sandbox, with the person's own rights, standard streams and environment: it installs into
-//!   the person's Python environment. The first line says so; the output is passed through as it comes; the last
-//!   line says the exit code, which is nibux's own.
+//!   the person's Python environment. The first line says so, with the exact command (`command_line`: each argument
+//!   quoted when it has to be); the output is passed through as it comes; the last line says the exit code, which is
+//!   nibux's own.
 //! - Exit codes: neurobrix's own (4 when it could not be started, or was ended without one); 64 a refusal (none
 //!   found).
 use std::io::Write;
@@ -51,33 +54,46 @@ fn found(own: Option<&Path>, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> 
     own.and_then(in_folder).or_else(on_path)
 }
 
-/// `nibux engine setup`.
-pub(crate) fn setup() -> Result<u8, String> {
+/// The `neurobrix` nibux runs, or why there is none: where it looked, and the pip line; `then` is what to run after
+/// installing it.
+pub(crate) fn neurobrix(then: &str) -> Result<PathBuf, String> {
     let own = own_folder();
-    let Some(neurobrix) = found(own.as_deref(), std::env::var_os("PATH").as_deref()) else {
+    found(own.as_deref(), std::env::var_os("PATH").as_deref()).ok_or_else(|| {
         let next_to = own.map_or_else(|| "nibux's folder".to_string(), |dir| dir.display().to_string());
-        return Err(format!("neurobrix was found neither next to nibux ({next_to}) nor on PATH: install NeuroBrix in the \
-                            Python environment nibux is installed in, with {PIP_LINE}, then run nibux engine setup again"));
-    };
-    let shown = neurobrix.display();
-    println!("nibux engine setup: running {shown} setup, outside the sandbox, with your rights: it installs into the \
-              Python environment it belongs to");
+        format!("neurobrix was found neither next to nibux ({next_to}) nor on PATH: install NeuroBrix in the Python \
+                 environment nibux is installed in, with {PIP_LINE}, then {then}")
+    })
+}
+
+/// `nibux engine setup [-- ARG...]`: `neurobrix setup ARG...`.
+pub(crate) fn setup(passed: &[String]) -> Result<u8, String> {
+    let neurobrix = neurobrix("run nibux engine setup again")?;
+    let args: Vec<String> = std::iter::once("setup".to_string()).chain(passed.iter().cloned()).collect();
+    Ok(run(&neurobrix, &args, "nibux engine setup", "it installs into the Python environment it belongs to"))
+}
+
+/// `neurobrix` run with `args` outside the sandbox, with the person's rights and standard streams, said first as the
+/// exact command (`said_by` names the nibux command, `what_it_does` why it runs outside); its exit code, said last.
+pub(crate) fn run(neurobrix: &Path, args: &[String], said_by: &str, what_it_does: &str) -> u8 {
+    let command = crate::command_line::shown(neurobrix, args);
+    let name = format!("neurobrix {}", args.first().map_or("", String::as_str));
+    println!("{said_by}: running {command}, outside the sandbox, with your rights: {what_it_does}");
     let _ = std::io::stdout().flush();
-    let status = match std::process::Command::new(&neurobrix).arg("setup").status() {
+    let status = match std::process::Command::new(neurobrix).args(args).status() {
         Ok(status) => status,
         Err(e) => {
-            eprintln!("nibux: {shown} could not be started: {e}");
-            return Ok(FAILED);
+            eprintln!("nibux: {} could not be started: {e}", neurobrix.display());
+            return FAILED;
         }
     };
     match status.code() {
         Some(code) => {
-            println!("nibux engine setup: {shown} setup exited with code {code}");
-            Ok(u8::try_from(code).unwrap_or(FAILED))
+            println!("{said_by}: {name} exited with code {code}");
+            u8::try_from(code).unwrap_or(FAILED)
         }
         None => {
-            println!("nibux engine setup: {shown} setup was ended without an exit code ({status})");
-            Ok(FAILED)
+            println!("{said_by}: {name} was ended without an exit code ({status})");
+            FAILED
         }
     }
 }

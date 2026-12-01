@@ -1703,7 +1703,9 @@ The files stay artifacts of the run; PyPI only by hand (`publish=yes`), the GitH
 engine knows which torch each driver needs. The program is the one next to `nibux` (`current_exe`'s folder: pip
 puts both in the environment's scripts folder), else the first on PATH (absolute entries only); none is refused by
 name with the pip line. It runs OUTSIDE the sandbox (it installs into the person's environment), said in its first
-line; output passed through, exit code passed on.
+line with the exact command (`command_line.rs`: each argument quoted only when needed, POSIX shell quoting or the C
+runtime's on Windows); output passed through, exit code passed on. What follows the first `--` is passed to it
+verbatim (`Options::passed`); before `--`, `engine` takes no option, and no other command takes `--`.
 
 **The update check** (`update.rs`, `nibux_hub::index`). Chosen: before a command, the record of an earlier check
 (`~/.nibux/update.json`) is read and a newer version said in one line on standard error (not under `exec`'s JSON

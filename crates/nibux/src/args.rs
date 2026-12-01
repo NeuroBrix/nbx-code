@@ -145,6 +145,8 @@ pub(crate) struct Options {
     pub(crate) origins: BTreeMap<&'static str, String>,
     /// `--continue` or `--resume <journal>`: the session goes on on that journal, with its header's settings.
     pub(crate) resume: Option<Resume>,
+    /// `engine setup -- ARG...`: what follows the first `--`, passed to `neurobrix setup` as it was typed.
+    pub(crate) passed: Vec<String>,
 }
 
 /// The command line alone (the tests' parse: no settings file, no variable).
@@ -157,11 +159,13 @@ pub(crate) fn parse(argv: &[String]) -> Result<Options, String> {
 /// the last layer that gives a key wins; the origin of each key given is kept.
 pub(crate) fn parse_over(argv: &[String], below: Vec<Given>) -> Result<Options, String> {
     let command = command_of(argv)?;
-    let line = settings::from_flags(argv.get(1..).unwrap_or(&[]))?;
+    let (own, passed) = split_passed(command, argv.get(1..).unwrap_or(&[]))?;
+    let line = settings::from_flags(own)?;
     if command.is_persons() {
         persons_line(command, &line)?;
     }
     let mut options = defaults(command, subject_of(command, &line.words)?);
+    options.passed = passed.to_vec();
     options.trust_project = line.trust_project;
     options.resume = resume_of(command, &line)?;
     for given in below.iter().chain(&line.given) {
@@ -179,6 +183,27 @@ pub(crate) fn command_of(argv: &[String]) -> Result<Command, String> {
     match argv.first() {
         Some(word) => COMMANDS.into_iter().find(|c| c.name() == word).ok_or_else(|| format!("no command {word:?}; the commands are: {}", names())),
         None => Err(format!("a command is required: {}", names())),
+    }
+}
+
+/// The words that are nibux's, and those after the first `--`, which only `engine setup` takes: they are
+/// `neurobrix setup`'s, passed as typed. Before it, `engine` takes no option: one there is refused by name, with where
+/// it goes.
+fn split_passed(command: Command, words: &[String]) -> Result<(&[String], &[String]), String> {
+    let (own, passed) = match words.iter().position(|w| w == "--") {
+        Some(at) => (&words[..at], &words[at + 1..]),
+        None => (words, &[][..]),
+    };
+    if command != Command::Engine && own.len() < words.len() {
+        return Err(format!("{} takes no --: only engine setup passes what follows it (to neurobrix setup)", command.name()));
+    }
+    if command != Command::Engine {
+        return Ok((own, passed));
+    }
+    match own.iter().find(|w| w.starts_with('-')) {
+        Some(flag) => Err(format!("{flag} is not an option of engine setup, which takes none: what neurobrix setup takes goes \
+                                   after --, as in nibux engine setup -- {flag}")),
+        None => Ok((own, passed)),
     }
 }
 
@@ -233,7 +258,8 @@ pub(crate) fn defaults(command: Command, subject: String) -> Options {
               wait_first: 900, wait_between: 300, trust_project: false, ca_files: Vec::new(), tls_roots: nibux_tls::Roots::System,
               sampling: Sampling::REPRODUCIBLE, effort: None, effort_param: None, compact_at: None, proxy: crate::proxied::Choice::Environment,
               hub_url: nibux_hub::DEFAULT_HUB.to_string(), update_check: true,
-              update_index: nibux_hub::index::DEFAULT_INDEX.to_string(), origins: BTreeMap::new(), resume: None }
+              update_index: nibux_hub::index::DEFAULT_INDEX.to_string(), origins: BTreeMap::new(), resume: None,
+              passed: Vec::new() }
 }
 
 /// One layer's value of one key. A list given by a higher layer replaces the lower one's (repeated flags add up);
@@ -431,7 +457,21 @@ mod tests {
         assert_eq!(line(&["whoami", "me"]).unwrap_err(), "no option me");
         assert!(line(&["logout", "--continue"]).unwrap_err().contains("runs no session"));
         assert!(line(&["login", "--hub-url", "ftp://hub.example"]).unwrap_err().starts_with("--hub-url: "));
+        assert!(line(&["whoami", "--", "x"]).unwrap_err().starts_with("whoami takes no --"));
         let e = line(&["hub"]).unwrap_err();
         assert!(e.contains("exec, chat, verify, login, logout, whoami, models, update, engine"), "{e}");
+    }
+
+    /// After the first `--`, every word is neurobrix setup's, as typed (a `--` and a `-v` among them); before it,
+    /// `engine` takes `setup` and no option.
+    #[test]
+    fn engine_setup_passes_what_follows_the_double_dash_and_takes_no_option_before_it() {
+        let options = line(&["engine", "setup", "--", "--torch", "two words", "--", "-v"]).unwrap();
+        assert_eq!((options.subject.as_str(), options.passed.as_slice()), ("setup", &["--torch", "two words", "--", "-v"].map(String::from)[..]));
+        assert!(line(&["engine", "setup"]).unwrap().passed.is_empty());
+        let e = line(&["engine", "setup", "--torch", "cu128"]).unwrap_err();
+        assert!(e.starts_with("--torch is not an option of engine setup") && e.ends_with("nibux engine setup -- --torch"), "{e}");
+        assert!(line(&["engine", "setup", "-v", "--"]).unwrap_err().starts_with("-v is not an option"));
+        assert_eq!(line(&["engine", "--", "setup"]).unwrap_err(), "engine: what to do is required: nibux engine setup");
     }
 }
