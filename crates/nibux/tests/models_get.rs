@@ -24,6 +24,8 @@ use support::{serve, Pki, Served};
 const TOKEN: &str = "nbxu_0123456789abcdef0123456789abcdef0123456789abcdef";
 const SLUG: &str = "acme/coder-7b";
 const DOWNLOAD: &str = "/api/models/acme/coder-7b/download";
+/// The hub's list of the agent's models: where the published size of the model's file is read.
+const LIST: &str = "/api/models?agent=1";
 const LICENCE: &str = "/api/models/acme/coder-7b/accept-license";
 const FILE_NAME: &str = "coder-7b.nbx";
 /// The file the fake host serves, and its sha256.
@@ -120,6 +122,10 @@ fn fake_neurobrix(at: &Place) {
 #[derive(Clone)]
 enum Hosted {
     File(&'static [u8]),
+    /// The file with no Content-Length: its end is the connection's.
+    Unsized(&'static [u8]),
+    /// A Content-Length of this many bytes, then one byte every 20 ms until the client goes.
+    Trickle(u64),
     Redirect(String),
 }
 
@@ -139,6 +145,22 @@ fn file_host(pki: &Pki, routes: Vec<(&'static str, Hosted)>) -> (String, Arc<Mut
                                bytes.len());
                 served.write_all(bytes)
             }
+            Some(Hosted::Unsized(bytes)) => {
+                let _ = write!(served, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n");
+                served.write_all(bytes)
+            }
+            Some(Hosted::Trickle(length)) => {
+                let _ = write!(served, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
+                let mut sent = Ok(());
+                for _ in 0..length {
+                    sent = served.write_all(b"x").and_then(|_| served.flush());
+                    if sent.is_err() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                sent
+            }
             Some(Hosted::Redirect(to)) => write!(served, "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
             None => write!(served, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
         };
@@ -150,8 +172,25 @@ fn ready(url: &str, sha256: &str) -> (u16, Value) {
     (200, json!({"url": url, "fileName": FILE_NAME, "sha256": sha256}))
 }
 
+/// One record of the agent's models as the hub publishes it: `slug`, its file `bytes` long.
+fn record(slug: &str, bytes: u64) -> Value {
+    json!({"slug": slug, "family": "llm", "parameters": 7_615_616_512u64, "containerBytes": bytes.to_string(), "contextTokens": 32768,
+           "toolDialect": "json", "vision": false, "license": "apache-2.0", "nbxVersion": "0.2",
+           "revision": "5127a9165d6055b92d2f9218736bdfd224ad02ce"})
+}
+
+/// The agent's models, SLUG among them with its file published as `bytes` long.
+fn listed(bytes: u64) -> (u16, Value) {
+    (200, json!({"models": [record("acme/other-1b", 1000), record(SLUG, bytes)], "total": 2}))
+}
+
+/// The list's route, SLUG published at the test file's own size.
+fn list() -> (&'static str, Vec<(u16, Value)>) {
+    (LIST, vec![listed(CONTENT.len() as u64)])
+}
+
 fn licence_needed() -> (u16, Value) {
-    (403, json!({"error": "licence_not_accepted", "message": "Accept this model's licence before downloading it.",
+    (403, json!({"error": "license_not_accepted", "message": "Accept this model's licence before downloading it.",
                  "acceptUrl": "http://hub.example/models/acme/coder-7b"}))
 }
 
@@ -192,16 +231,16 @@ fn a_licence_accepted_at_the_terminal_is_recorded_then_the_file_is_fetched_verif
                                              ("/cdn/coder-7b.nbx", Hosted::File(CONTENT))]);
     let signed = format!("{host}/resolve/coder-7b.nbx?sig=abc");
     let page = json!("https://hub.example/licenses/apache-2.0");
-    let (url, seen) = hub_with(vec![(DOWNLOAD, vec![licence_needed(), ready(&signed, SHA256)]),
+    let (url, seen) = hub_with(vec![list(), (DOWNLOAD, vec![licence_needed(), ready(&signed, SHA256)]),
                                     (LICENCE, vec![licence(page), (200, json!({"accepted": true}))])]);
     logged_in(&at, &url);
     let (screen, code) = get_at_terminal(&at, "yes");
     assert_eq!(code, Some(0), "{screen}");
     assert!(screen.contains(SLUG) && screen.contains("Apache 2.0") && screen.contains("https://hub.example/licenses/apache-2.0"), "{screen}");
     let asked = requests(&seen);
-    assert_eq!(lines(&asked), [format!("GET {DOWNLOAD} HTTP/1.1"), format!("GET {LICENCE} HTTP/1.1"), format!("POST {LICENCE} HTTP/1.1"),
-                               format!("GET {DOWNLOAD} HTTP/1.1")]);
-    assert_eq!(asked[2].body, json!({"accept": true}), "exactly the body the hub takes");
+    assert_eq!(lines(&asked), [format!("GET {LIST} HTTP/1.1"), format!("GET {DOWNLOAD} HTTP/1.1"), format!("GET {LICENCE} HTTP/1.1"),
+                               format!("POST {LICENCE} HTTP/1.1"), format!("GET {DOWNLOAD} HTTP/1.1")], "the size is read first");
+    assert_eq!(asked[3].body, json!({"accept": true}), "exactly the body the hub takes");
     assert!(asked.iter().all(|r| r.authorization.as_deref() == Some(&format!("Bearer {TOKEN}"))), "{asked:?}");
     let heads = heads.lock().unwrap().clone();
     assert_eq!(heads.len(), 2, "the link, then where it redirects: {heads:?}");
@@ -213,10 +252,11 @@ fn a_licence_accepted_at_the_terminal_is_recorded_then_the_file_is_fetched_verif
     assert_eq!(names_in(&at.folder), [FILE_NAME], "nothing else left in the folder");
     let argv = recorded(&at).unwrap_or_else(|| panic!("neurobrix import was not run: {screen}"));
     #[cfg(unix)]
-    assert_eq!(argv.lines().collect::<Vec<_>>(), ["import", SLUG, "--container", &file.display().to_string(), "--registry", &url,
-                                                   "--accept-license"], "the person's yes of this run goes to the engine: {screen}");
+    assert_eq!(argv.lines().collect::<Vec<_>>(), ["import", "--container", &file.display().to_string(), "--registry", &url,
+                                                   "--accept-license", "--", SLUG],
+               "the person's yes of this run goes to the engine, the model after --: {screen}");
     #[cfg(windows)]
-    assert!(argv.contains(&format!("import {SLUG} --container {}", file.display())) && argv.contains("--accept-license"), "{argv}");
+    assert!(argv.contains(&format!("import --container {}", file.display())) && argv.contains(&format!("--accept-license -- {SLUG}")), "{argv}");
     assert!(screen.contains("neurobrix import exited with code 0"), "{screen}");
     assert!(!screen.contains(TOKEN), "the token is never shown: {screen}");
 }
@@ -230,7 +270,7 @@ fn a_licence_accepted_before_this_run_is_never_accepted_for_the_person_by_the_en
     let at = place("before", &pki);
     fake_neurobrix(&at);
     let (host, _) = file_host(&pki, vec![("/f/coder-7b.nbx", Hosted::File(CONTENT))]);
-    let (url, _) = hub_with(vec![(DOWNLOAD, vec![ready(&format!("{host}/f/coder-7b.nbx"), SHA256)])]);
+    let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![ready(&format!("{host}/f/coder-7b.nbx"), SHA256)])]);
     logged_in(&at, &url);
     let out = get(&at);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
@@ -246,12 +286,13 @@ fn a_licence_not_accepted_posts_nothing_and_ends_1() {
     let pki = Pki::new("models-get-no");
     let at = place("no", &pki);
     fake_neurobrix(&at);
-    let (url, seen) = hub_with(vec![(DOWNLOAD, vec![licence_needed()]), (LICENCE, vec![licence(Value::Null)])]);
+    let (url, seen) = hub_with(vec![list(), (DOWNLOAD, vec![licence_needed()]), (LICENCE, vec![licence(Value::Null)])]);
     logged_in(&at, &url);
     let (screen, code) = get_at_terminal(&at, "no");
     assert_eq!(code, Some(1), "{screen}");
     assert!(screen.contains("no licence page") && screen.contains("not accepted"), "{screen}");
-    assert_eq!(lines(&requests(&seen)), [format!("GET {DOWNLOAD} HTTP/1.1"), format!("GET {LICENCE} HTTP/1.1")], "no POST");
+    assert_eq!(lines(&requests(&seen)), [format!("GET {LIST} HTTP/1.1"), format!("GET {DOWNLOAD} HTTP/1.1"), format!("GET {LICENCE} HTTP/1.1")],
+               "no POST");
     assert!(names_in(&at.folder).is_empty() && recorded(&at).is_none());
 }
 
@@ -261,7 +302,7 @@ fn without_a_terminal_the_licence_is_refused_by_name_and_nothing_is_posted() {
     if !common::test_home("without_a_terminal_the_licence_is_refused_by_name_and_nothing_is_posted") { return; }
     let pki = Pki::new("models-get-script");
     let at = place("script", &pki);
-    let (url, seen) = hub_with(vec![(DOWNLOAD, vec![licence_needed()]), (LICENCE, vec![licence(json!("https://hub.example/l"))])]);
+    let (url, seen) = hub_with(vec![list(), (DOWNLOAD, vec![licence_needed()]), (LICENCE, vec![licence(json!("https://hub.example/l"))])]);
     logged_in(&at, &url);
     let out = get(&at);
     assert_eq!(out.status.code(), Some(1), "{}", said(&out));
@@ -276,7 +317,7 @@ fn a_second_licence_refusal_after_accepting_is_not_retried_again_and_is_said() {
     if !common::test_home("a_second_licence_refusal_after_accepting_is_not_retried_again_and_is_said") { return; }
     let pki = Pki::new("models-get-twice");
     let at = place("twice", &pki);
-    let (url, seen) = hub_with(vec![(DOWNLOAD, vec![licence_needed(), licence_needed(), licence_needed()]),
+    let (url, seen) = hub_with(vec![list(), (DOWNLOAD, vec![licence_needed(), licence_needed(), licence_needed()]),
                                     (LICENCE, vec![licence(json!("https://hub.example/l")), (200, json!({"accepted": true}))])]);
     logged_in(&at, &url);
     let (screen, code) = get_at_terminal(&at, "yes");
@@ -294,7 +335,7 @@ fn a_file_name_that_is_not_a_plain_nbx_name_is_refused_by_name_and_nothing_is_fe
     let at = place("name", &pki);
     let (host, heads) = file_host(&pki, vec![("/f.nbx", Hosted::File(CONTENT))]);
     for name in ["../coder.nbx", "sub/coder.nbx", "sub\\coder.nbx", "coder.zip", ".nbx", "..", "/tmp/coder.nbx", "C:coder.nbx", "co\u{0}der.nbx"] {
-        let (url, _) = hub_with(vec![(DOWNLOAD, vec![(200, json!({"url": format!("{host}/f.nbx"), "fileName": name}))])]);
+        let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![(200, json!({"url": format!("{host}/f.nbx"), "fileName": name, "sha256": SHA256}))])]);
         logged_in(&at, &url);
         let out = get(&at);
         assert_eq!(out.status.code(), Some(4), "{name:?}: {}", said(&out));
@@ -302,6 +343,148 @@ fn a_file_name_that_is_not_a_plain_nbx_name_is_refused_by_name_and_nothing_is_fe
     }
     assert!(heads.lock().unwrap().is_empty(), "the file host heard nothing");
     assert!(names_in(&at.folder).is_empty());
+}
+
+/// A file name Windows reads as a device (`NUL`, `CON`, `COM1`… as the whole name before its first dot, in any case)
+/// is refused by name on every system: the same file name is valid everywhere or nowhere. Nothing is fetched.
+#[test]
+fn a_file_name_windows_reads_as_a_device_is_refused_by_name_on_every_system() {
+    if !common::test_home("a_file_name_windows_reads_as_a_device_is_refused_by_name_on_every_system") { return; }
+    let pki = Pki::new("models-get-device");
+    let at = place("device", &pki);
+    let (host, heads) = file_host(&pki, vec![("/f.nbx", Hosted::File(CONTENT))]);
+    for name in ["nul.nbx", "NUL.nbx", "Con.nbx", "prn.nbx", "aux.nbx", "COM1.model.nbx", "com0.nbx", "lpt9.nbx", "LPT1.x.nbx"] {
+        let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![(200, json!({"url": format!("{host}/f.nbx"), "fileName": name, "sha256": SHA256}))])]);
+        logged_in(&at, &url);
+        let out = get(&at);
+        assert_eq!(out.status.code(), Some(4), "{name:?}: {}", said(&out));
+        assert!(said(&out).contains("fileName") && said(&out).contains("device"), "{name:?}: {}", said(&out));
+    }
+    assert!(heads.lock().unwrap().is_empty(), "the file host heard nothing");
+    assert!(names_in(&at.folder).is_empty());
+}
+
+/// The licence refusal has one spelling, the hub's `license_not_accepted`: the old `licence_not_accepted` is a
+/// refusal nibux does not know, said with the hub's words, and no licence is asked for.
+#[test]
+fn the_old_spelling_of_the_licence_refusal_is_an_unknown_refusal() {
+    if !common::test_home("the_old_spelling_of_the_licence_refusal_is_an_unknown_refusal") { return; }
+    let pki = Pki::new("models-get-spelling");
+    let at = place("spelling", &pki);
+    let old = json!({"error": "licence_not_accepted", "message": "Accept this model's licence before downloading it."});
+    let (url, seen) = hub_with(vec![list(), (DOWNLOAD, vec![(403, old)]), (LICENCE, vec![licence(json!("https://hub.example/l"))])]);
+    logged_in(&at, &url);
+    let out = get(&at);
+    assert_eq!(out.status.code(), Some(4), "{}", said(&out));
+    assert!(said(&out).contains("403") && said(&out).contains("licence_not_accepted"), "{}", said(&out));
+    assert_eq!(lines(&requests(&seen)), [format!("GET {LIST} HTTP/1.1"), format!("GET {DOWNLOAD} HTTP/1.1")], "no licence asked");
+}
+
+/// The hub's sha256 is required: a download answer without one is refused by name and the file host never asked.
+#[test]
+fn a_download_without_the_hubs_sha256_is_refused_by_name_and_nothing_is_fetched() {
+    if !common::test_home("a_download_without_the_hubs_sha256_is_refused_by_name_and_nothing_is_fetched") { return; }
+    let pki = Pki::new("models-get-nosha");
+    let at = place("nosha", &pki);
+    fake_neurobrix(&at);
+    let (host, heads) = file_host(&pki, vec![("/f.nbx", Hosted::File(CONTENT))]);
+    let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![(200, json!({"url": format!("{host}/f.nbx"), "fileName": FILE_NAME}))])]);
+    logged_in(&at, &url);
+    let out = get(&at);
+    assert_eq!(out.status.code(), Some(4), "{}", said(&out));
+    assert!(said(&out).contains("sha256"), "{}", said(&out));
+    assert!(heads.lock().unwrap().is_empty(), "the file host heard nothing");
+    assert!(names_in(&at.folder).is_empty() && recorded(&at).is_none());
+}
+
+/// The size the hub publishes for the model's file is read from its list of the agent's models before anything else:
+/// a model it does not list there is refused by name, its link never asked.
+#[test]
+fn a_model_the_hub_does_not_list_is_refused_by_name_before_its_link_is_asked() {
+    if !common::test_home("a_model_the_hub_does_not_list_is_refused_by_name_before_its_link_is_asked") { return; }
+    let pki = Pki::new("models-get-unlisted");
+    let at = place("unlisted", &pki);
+    let others = (200, json!({"models": [record("acme/other-1b", 1000)], "total": 1}));
+    let (url, seen) = hub_with(vec![(LIST, vec![others]), (DOWNLOAD, vec![ready("https://localhost:1/f.nbx", SHA256)])]);
+    logged_in(&at, &url);
+    let out = get(&at);
+    assert_eq!(out.status.code(), Some(4), "{}", said(&out));
+    assert!(said(&out).contains(SLUG) && said(&out).contains("not listed"), "{}", said(&out));
+    assert_eq!(lines(&requests(&seen)), [format!("GET {LIST} HTTP/1.1")], "the link is never asked");
+    assert!(names_in(&at.folder).is_empty());
+}
+
+/// More bytes than the hub's published size: stopped by name, the partial file removed, the engine not run — whether
+/// the host declares it at once (a larger Content-Length) or sends it without a length.
+#[test]
+fn a_file_larger_than_its_published_size_is_stopped_and_the_partial_file_removed() {
+    if !common::test_home("a_file_larger_than_its_published_size_is_stopped_and_the_partial_file_removed") { return; }
+    let pki = Pki::new("models-get-larger");
+    let at = place("larger", &pki);
+    fake_neurobrix(&at);
+    let (host, heads) = file_host(&pki, vec![("/sized.nbx", Hosted::File(CONTENT)), ("/unsized.nbx", Hosted::Unsized(CONTENT))]);
+    for path in ["/sized.nbx", "/unsized.nbx"] {
+        let (url, _) = hub_with(vec![(LIST, vec![listed(10)]), (DOWNLOAD, vec![ready(&format!("{host}{path}"), SHA256)])]);
+        logged_in(&at, &url);
+        let out = get(&at);
+        assert_eq!(out.status.code(), Some(4), "{path}: {}", said(&out));
+        assert!(said(&out).contains("more than") && said(&out).contains("10 bytes"), "{path}: {}", said(&out));
+        assert!(names_in(&at.folder).is_empty(), "{path}: the partial file is removed: {:?}", names_in(&at.folder));
+    }
+    assert_eq!(heads.lock().unwrap().len(), 2, "each link asked once");
+    assert!(recorded(&at).is_none(), "neurobrix is not run");
+}
+
+/// A container already at the hub's file name is never replaced: refused by name, with the file and the command that
+/// installs it; nothing fetched, nothing written.
+#[test]
+fn a_container_already_in_the_folder_is_never_replaced() {
+    if !common::test_home("a_container_already_in_the_folder_is_never_replaced") { return; }
+    let pki = Pki::new("models-get-exists");
+    let at = place("exists", &pki);
+    fake_neurobrix(&at);
+    let file = at.folder.join(FILE_NAME);
+    fs::write(&file, b"the person's own container").unwrap();
+    let (host, heads) = file_host(&pki, vec![("/f.nbx", Hosted::File(CONTENT))]);
+    let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![ready(&format!("{host}/f.nbx"), SHA256)])]);
+    logged_in(&at, &url);
+    let out = get(&at);
+    assert_eq!(out.status.code(), Some(4), "{}", said(&out));
+    let shown = said(&out);
+    assert!(shown.contains("already") && shown.contains(&file.display().to_string()), "{shown}");
+    assert!(shown.contains(&format!("neurobrix import --container {}", file.display())) && shown.contains(&format!("-- {SLUG}")), "{shown}");
+    assert_eq!(fs::read(&file).unwrap(), b"the person's own container", "never replaced");
+    assert_eq!(names_in(&at.folder), [FILE_NAME], "nothing written beside it");
+    assert!(heads.lock().unwrap().is_empty(), "the file host heard nothing");
+    assert!(recorded(&at).is_none(), "neurobrix is not run");
+}
+
+/// Ctrl-C during the fetch stops it: the partial file is removed and nibux ends 5, as the other stops.
+#[test]
+fn ctrl_c_during_the_fetch_removes_the_partial_file_and_ends_5() {
+    if !common::test_home("ctrl_c_during_the_fetch_removes_the_partial_file_and_ends_5") { return; }
+    let pki = Pki::new("models-get-ctrl-c");
+    let at = place("ctrl-c", &pki);
+    fake_neurobrix(&at);
+    let (host, _) = file_host(&pki, vec![("/slow.nbx", Hosted::Trickle(1_000_000))]);
+    let (url, _) = hub_with(vec![(LIST, vec![listed(1_000_000)]), (DOWNLOAD, vec![ready(&format!("{host}/slow.nbx"), SHA256)])]);
+    logged_in(&at, &url);
+    let mut command = nibux(&at);
+    command.args(["models", "get", SLUG, "--download-folder"]).arg(&at.folder)
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let child = common::interruptible(&mut command).spawn().unwrap();
+    let started = std::time::Instant::now();
+    let partial = || fs::read_dir(&at.folder).unwrap().flatten().any(|e| e.metadata().is_ok_and(|m| m.len() > 0));
+    while !partial() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "no partial file appeared");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    common::interrupt(&child);
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(5), "{}", said(&out));
+    assert!(said(&out).contains("stopped"), "{}", said(&out));
+    assert!(names_in(&at.folder).is_empty(), "the partial file is removed: {:?}", names_in(&at.folder));
+    assert!(recorded(&at).is_none(), "neurobrix is not run");
 }
 
 /// A file whose sha256 is not the hub's is removed and refused by name; the engine is not run.
@@ -312,7 +495,7 @@ fn a_file_whose_sha256_differs_is_removed_and_refused_by_name() {
     let at = place("sha", &pki);
     fake_neurobrix(&at);
     let (host, _) = file_host(&pki, vec![("/f.nbx", Hosted::File(CONTENT))]);
-    let (url, _) = hub_with(vec![(DOWNLOAD, vec![ready(&format!("{host}/f.nbx"), &"0".repeat(64))])]);
+    let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![ready(&format!("{host}/f.nbx"), &"0".repeat(64))])]);
     logged_in(&at, &url);
     let out = get(&at);
     assert_eq!(out.status.code(), Some(4), "{}", said(&out));
@@ -336,7 +519,7 @@ fn the_hubs_refusals_are_said_with_its_reasons() {
                  ((403, hidden), vec!["withdrawn by its publisher", "2026-11-30"]),
                  ((503, door), vec!["this server has no Hugging Face key"])];
     for ((status, body), words) in cases {
-        let (url, _) = hub_with(vec![(DOWNLOAD, vec![(status, body)])]);
+        let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![(status, body)])]);
         logged_in(&at, &url);
         let out = get(&at);
         assert_eq!(out.status.code(), Some(4), "{status}: {}", said(&out));
@@ -352,7 +535,7 @@ fn a_link_that_is_not_https_is_refused() {
     if !common::test_home("a_link_that_is_not_https_is_refused") { return; }
     let pki = Pki::new("models-get-http");
     let at = place("http", &pki);
-    let (url, _) = hub_with(vec![(DOWNLOAD, vec![ready("http://127.0.0.1:9/f.nbx", SHA256)])]);
+    let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![ready("http://127.0.0.1:9/f.nbx", SHA256)])]);
     logged_in(&at, &url);
     let out = get(&at);
     assert_eq!(out.status.code(), Some(4), "{}", said(&out));
@@ -371,7 +554,7 @@ fn without_neurobrix_the_file_in_the_engines_store_and_the_command_to_run_are_sa
     let (host, _) = file_host(&pki, vec![("/f.nbx", Hosted::File(CONTENT))]);
     let answer = json!({"url": format!("{host}/f.nbx"), "fileName": FILE_NAME, "sha256": SHA256,
                         "deprecation": {"reason": "superseded by acme/coder-8b", "since": "2026-11-01T00:00:00.000Z"}});
-    let (url, _) = hub_with(vec![(DOWNLOAD, vec![(200, answer)])]);
+    let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![(200, answer)])]);
     logged_in(&at, &url);
     let out = nibux(&at).args(["models", "get", SLUG]).env("NEUROBRIX_STORE", &store).stdin(Stdio::null()).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
@@ -379,7 +562,7 @@ fn without_neurobrix_the_file_in_the_engines_store_and_the_command_to_run_are_sa
     assert_eq!(fs::read(&file).unwrap(), CONTENT);
     let shown = said(&out);
     assert!(shown.contains("deprecated") && shown.contains("superseded by acme/coder-8b") && shown.contains("2026-11-01"), "{shown}");
-    assert!(shown.contains(&file.display().to_string()) && shown.contains(&format!("import {SLUG} --container")), "{shown}");
+    assert!(shown.contains(&format!("import --container {}", file.display())) && shown.contains(&format!("-- {SLUG}")), "{shown}");
     assert!(shown.contains("pip install"), "{shown}");
 }
 
@@ -389,7 +572,7 @@ fn a_login_the_hub_no_longer_accepts_is_removed_and_said() {
     if !common::test_home("a_login_the_hub_no_longer_accepts_is_removed_and_said") { return; }
     let pki = Pki::new("models-get-401");
     let at = place("gone", &pki);
-    let (url, _) = hub_with(vec![(DOWNLOAD, vec![(401, json!({"error": "token_expired", "message": "The token has expired."}))])]);
+    let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![(401, json!({"error": "token_expired", "message": "The token has expired."}))])]);
     logged_in(&at, &url);
     let out = get(&at);
     assert_eq!(out.status.code(), Some(1), "{}", said(&out));
@@ -412,6 +595,23 @@ fn models_get_takes_one_org_slash_name_and_a_folder_that_exists() {
                   &["models", "--download-folder", "/tmp"], &["models", "get", SLUG, "--download-folder", missing]] {
         let out = nibux(&at).args(words).stdin(Stdio::null()).output().unwrap();
         assert_eq!(out.status.code(), Some(64), "{words:?}: {}", said(&out));
+    }
+    assert!(requests(&seen).is_empty(), "nothing asked of the hub");
+}
+
+/// A model whose org or name starts with `-` would read as an option to `neurobrix import`: refused by name before
+/// anything is asked of the hub.
+#[test]
+fn a_model_whose_org_or_name_starts_with_a_dash_is_refused_by_name_before_any_request() {
+    if !common::test_home("a_model_whose_org_or_name_starts_with_a_dash_is_refused_by_name_before_any_request") { return; }
+    let pki = Pki::new("models-get-dash");
+    let at = place("dash", &pki);
+    let (url, seen) = hub_with(vec![list()]);
+    logged_in(&at, &url);
+    for model in ["-x/y", "acme/-y", "-acme/-coder"] {
+        let out = nibux(&at).args(["models", "get", model, "--download-folder"]).arg(&at.folder).stdin(Stdio::null()).output().unwrap();
+        assert_eq!(out.status.code(), Some(64), "{model}: {}", said(&out));
+        assert!(said(&out).contains(model) && said(&out).contains("starts with -"), "{model}: {}", said(&out));
     }
     assert!(requests(&seen).is_empty(), "nothing asked of the hub");
 }

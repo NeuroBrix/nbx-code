@@ -169,6 +169,31 @@ mod tests {
     }
 
     #[test]
+    fn a_slug_whose_org_or_name_starts_with_a_dash_is_not_one() {
+        for slug in ["-x/y", "acme/-y", "-/y", "acme/-", "--registry/x"] {
+            assert!(!plain_slug(slug), "{slug}");
+        }
+        assert!(plain_slug("acme/coder-7b-"), "a dash inside or at the end is the name's");
+    }
+
+    #[test]
+    fn a_file_name_windows_reads_as_a_device_is_not_a_plain_name_on_any_system() {
+        for name in ["nul.nbx", "NUL.nbx", "Con.nbx", "prn.nbx", "AUX.nbx", "com0.nbx", "COM1.model.nbx", "com9.nbx", "lpt0.nbx",
+                     "LPT9.x.nbx", "COM\u{b9}.nbx", "lpt\u{b2}.nbx", "Com\u{b3}.nbx"] {
+            assert!(!plain_file_name(name), "{name:?}");
+        }
+        for name in ["null.nbx", "con-7b.nbx", "com10.nbx", "lpt.nbx", "aux1.nbx", "my.nul.nbx", "console.nbx"] {
+            assert!(plain_file_name(name), "{name:?}: not a device name");
+        }
+    }
+
+    #[test]
+    fn a_download_without_the_hubs_sha256_is_refused_by_name() {
+        let e = container(&json!({"url": "https://cdn.example/f", "fileName": "coder.nbx"})).unwrap_err().to_string();
+        assert!(e.contains("sha256"), "{e}");
+    }
+
+    #[test]
     fn a_file_name_is_a_plain_nbx_name() {
         for name in ["coder-7b.nbx", "Qwen2.5-Coder_20261101.nbx", "a+b.nbx"] {
             assert!(plain_file_name(name), "{name}");
@@ -187,14 +212,13 @@ mod tests {
                           "deprecation": {"reason": null, "since": "2026-11-01T00:00:00.000Z"}});
         let c = container(&full).unwrap();
         assert_eq!((c.sha256.as_deref(), c.deprecation.as_ref().map(|d| d.reason.clone())), (Some(sha.to_ascii_lowercase().as_str()), Some(None)));
-        assert_eq!(container(&json!({"url": "https://cdn.example/f", "fileName": "coder.nbx"})).unwrap().sha256, None);
         for (bad, said) in [(json!({"url": "u", "fileName": "coder.nbx", "size": 1}), "a field nibux does not know: size"),
                             (json!({"url": "u", "fileName": "coder.nbx", "sha256": null}), "sha256"),
                             (json!({"url": "u", "fileName": "coder.nbx", "sha256": "abc"}), "sha256"),
                             (json!({"fileName": "coder.nbx"}), "no url"),
                             (json!({"url": "u", "fileName": "../coder.nbx"}), "fileName"),
-                            (json!({"url": "u", "fileName": "coder.nbx", "deprecation": {"reason": null, "since": "2026-11-01"}}), "since"),
-                            (json!({"url": "u", "fileName": "coder.nbx", "deprecation": {"since": "2026-11-01T00:00:00.000Z"}}), "reason")] {
+                            (json!({"url": "u", "fileName": "coder.nbx", "sha256": sha, "deprecation": {"reason": null, "since": "2026-11-01"}}), "since"),
+                            (json!({"url": "u", "fileName": "coder.nbx", "sha256": sha, "deprecation": {"since": "2026-11-01T00:00:00.000Z"}}), "reason")] {
             let e = container(&bad).unwrap_err().to_string();
             assert!(e.contains(said), "{bad}: {e}");
         }
