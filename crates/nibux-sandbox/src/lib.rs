@@ -47,6 +47,34 @@ use std::time::Duration;
 /// The most bytes kept of the start of a command's output (its last few are kept too, the middle counted in `cut`).
 pub const MOST_KEPT: usize = process::HEAD;
 
+/// The language of a command line given to `run`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shell {
+    /// A `/bin/sh` line.
+    Posix,
+    /// A Windows PowerShell 5.1 script.
+    PowerShell,
+}
+
+/// The language `run` takes on this system: a caller writes its command in it.
+#[cfg(windows)]
+pub const SHELL: Shell = Shell::PowerShell;
+#[cfg(not(windows))]
+pub const SHELL: Shell = Shell::Posix;
+
+/// Windows: remove from `project` the access the sandbox was given there. Nothing yet: the Windows driver is not
+/// built, and the sandbox refuses every level there by name (its tests are written first, and are red).
+pub fn release(project: &std::path::Path) {
+    let _ = project;
+}
+
+/// Windows: how many entries of the access list of `path` name the sandbox. None yet (see `release`).
+#[cfg(windows)]
+pub fn access_entries(path: &std::path::Path) -> std::io::Result<usize> {
+    let _ = path;
+    Ok(0)
+}
+
 /// What a command did.
 #[derive(Debug)]
 pub struct Outcome {
