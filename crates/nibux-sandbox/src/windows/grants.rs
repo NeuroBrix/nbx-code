@@ -321,7 +321,14 @@ impl Ledger {
         let gone: BTreeSet<&PathBuf> = paths.collect();
         self.lines.retain(|line| !gone.contains(&line.path));
         let text: String = self.lines.iter().map(Line::written).collect();
-        let _ = self.file.set_len(0).and_then(|()| self.file.rewind()).and_then(|()| self.file.write_all(text.as_bytes()));
+        let _ = self.rewrite(&text, |file, bytes| file.write_all(bytes));
+    }
+
+    /// The ledger's whole content made `text`, `write` putting the bytes in the file.
+    fn rewrite(&mut self, text: &str, write: impl FnOnce(&mut File, &[u8]) -> std::io::Result<()>) -> std::io::Result<()> {
+        self.file.set_len(0)?;
+        self.file.rewind()?;
+        write(&mut self.file, text.as_bytes())
     }
 
     fn close(self) {
@@ -350,5 +357,34 @@ impl Ledger {
             drop(file);
             let _ = std::fs::remove_file(entry.path());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A process killed in the middle of rewriting its ledger (what `release` does) must leave a ledger that still
+    /// lists every change not yet put back: here the write stops after a few bytes, as a kill would stop it.
+    #[test]
+    fn a_rewrite_of_the_ledger_cut_short_keeps_every_line_it_had() {
+        let folder = std::env::temp_dir().join(format!("nibux-ledger-rewrite-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let mut ledger = Ledger::open(&folder).unwrap();
+        for name in ["a", "b", "c"] {
+            ledger.note(Line { path: PathBuf::from(format!(r"C:\project\{name}")), was: None }).unwrap();
+        }
+        let before = std::fs::read_to_string(&ledger.path).unwrap();
+        assert_eq!(before.lines().count(), 3, "control: the three lines are written: {before:?}");
+        let cut_short = ledger.rewrite("given\tC:\\project\\a\n", |file, bytes| {
+            file.write_all(&bytes[..5])?;
+            Err(std::io::Error::other("killed while writing"))
+        });
+        assert!(cut_short.is_err());
+        assert_eq!(std::fs::read_to_string(&ledger.path).unwrap(), before, "a rewrite cut short lost lines of the ledger");
+        ledger.rewrite("given\tC:\\project\\a\n", |file, bytes| file.write_all(bytes)).unwrap();
+        assert_eq!(std::fs::read_to_string(&ledger.path).unwrap(), "given\tC:\\project\\a\n", "a rewrite that ends is the whole new content");
+        ledger.close();
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

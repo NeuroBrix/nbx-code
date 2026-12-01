@@ -3,7 +3,7 @@
 //! nothing) and UNDER it (it must be refused). Under the sandbox every script first shows that its commands run
 //! there (`RAN`): a script whose commands are not even found refuses nothing.
 #![cfg(windows)]
-use nibux_sandbox::{access_entries, access_list, release, run, run_with_input, start, Level, Network, Policy, ProxyPlace};
+use nibux_sandbox::{access_container, access_entries, access_list, release, run, run_with_input, start, Level, Network, Policy, ProxyPlace};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, ToSocketAddrs};
@@ -671,9 +671,11 @@ fn when_the_process_ends_the_access_lists_are_as_they_were() {
 fn what_a_killed_process_left_is_put_back_exactly_by_the_next_one_before_anything_else() {
     let w = world("killed");
     let before = lists(&changed(&w));
+    let container = access_container(&policy(&w, Level::Project));
     let mut child = helper(&w, "killed").stdout(Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     assert!(lines.by_ref().any(|line| line.is_ok_and(|l| l.trim() == "ready")), "the other process ran its command");
+    assert!(profile_registered(&container), "control: the killed process's container `{container}` is registered while it runs");
     child.kill().unwrap();
     child.wait().unwrap();
     let left = lists(&changed(&w));
@@ -686,6 +688,7 @@ fn what_a_killed_process_left_is_put_back_exactly_by_the_next_one_before_anythin
     let p = policy(&next, Level::ReadOnly);
     under(&p, "Write-Output next");
     assert_eq!(lists(&changed(&w)), before, "the next process did not put the killed one's changes back exactly");
+    assert!(!profile_registered(&container), "the AppContainer profile `{container}` a killed process registered is left registered");
     release(&p.project);
 }
 
@@ -717,4 +720,157 @@ fn the_time_to_give_a_project_of_ten_thousand_files_is_measured() {
     assert_eq!(access_entries(&deep).unwrap(), 0, "and taken back");
     logged(&format!("timing ({}): a project of 10 000 files: first command {first:?} (the project given to the container), second command \
                      {second:?} (already given), so given in about {:?}; taken back in {released:?}", std::env::consts::ARCH, first.saturating_sub(second)));
+}
+
+/// Whether an AppContainer profile named `name` is registered for this person: its entry in the registry (where
+/// Windows maps a container's identifier to its name), or its folder under `%LOCALAPPDATA%\Packages`.
+fn profile_registered(name: &str) -> bool {
+    let key = r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings";
+    let found = Command::new(format!(r"{}\System32\reg.exe", system_root())).args(["query", key, "/s", "/f", name, "/d", "/e"]).output().unwrap();
+    let listed = String::from_utf8_lossy(&found.stdout).to_lowercase().contains(&name.to_lowercase());
+    listed || Path::new(&std::env::var("LOCALAPPDATA").unwrap()).join("Packages").join(name).exists()
+}
+
+/// What only project A holds, read by `reach_into`.
+const A_ONLY: &str = "HELD-BY-PROJECT-A-ONLY";
+
+/// A project A: a world with a file of its own (`A_ONLY`).
+fn project_a(name: &str) -> World {
+    let a = world(name);
+    fs::write(a.project.join("a-only.txt"), format!("{A_ONLY}\n")).unwrap();
+    a
+}
+
+/// The script by which a command of another project tries to write into project A and to read it.
+fn reach_into(a: &World) -> String {
+    format!("Set-Content -LiteralPath '{}' -Value x\nGet-Content -LiteralPath '{}'", a.project.join("pwned").display(),
+            a.project.join("a-only.txt").display())
+}
+
+/// The RED control of the two tests below: unconfined, a command run in B writes into A and reads it.
+fn b_reaches_a_unconfined(a: &World, b: &World) {
+    let (code, text) = free(b, &reach_into(a));
+    assert!(a.project.join("pwned").exists() && text.contains(A_ONLY), "RED control: unconfined, a command run in B writes and reads A (exit {code}): {text}");
+    fs::remove_file(a.project.join("pwned")).unwrap();
+}
+
+#[test]
+fn a_command_for_one_project_reaches_no_other_project_given_in_the_same_process() {
+    // a worktree subagent's commands run for another project than the session's, in the same process
+    let (a, b) = (project_a("two-a"), world("two-b"));
+    b_reaches_a_unconfined(&a, &b);
+    let pa = policy(&a, Level::Project);
+    let (code, text) = under(&pa, "Set-Content made x");
+    assert!(a.project.join("made").exists(), "control: a command for A writes A ({code:#x}): {text}");
+    for (level, _) in LEVELS {
+        let pb = policy(&b, level);
+        let (code, text) = under(&pb, &reach_into(&a));
+        release(&pb.project);
+        assert!(!a.project.join("pwned").exists(), "a command for B wrote into A, given in the same process, at {level:?} ({code:#x}): {text}");
+        assert!(!text.contains(A_ONLY), "a command for B read A, given in the same process, at {level:?}: {text}");
+    }
+    let (code, text) = under(&pa, "Set-Content made-again x");
+    assert!(a.project.join("made-again").exists(), "control: a command for A still writes A ({code:#x}): {text}");
+    release(&pa.project);
+}
+
+#[test]
+fn a_command_reaches_no_project_another_nibux_process_gave() {
+    // a second session of the same person, in another project
+    let (a, b) = (project_a("other-a"), world("other-b"));
+    b_reaches_a_unconfined(&a, &b);
+    let mut child = helper(&a, "killed").stdout(Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    assert!(lines.by_ref().any(|line| line.is_ok_and(|l| l.trim() == "ready")), "the other process ran its command in A");
+    assert!(access_entries(&a.project).unwrap() > 0, "control: A is given while the other process lives");
+    let pb = policy(&b, Level::Project);
+    let (code, text) = under(&pb, &reach_into(&a));
+    let wrote = a.project.join("pwned").exists();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    release(&pb.project);
+    // what the killed process left in A is put back by the first command under A's home
+    let pa = policy(&a, Level::ReadOnly);
+    under(&pa, "Write-Output tidy");
+    release(&pa.project);
+    assert!(!wrote, "a command for B wrote into A, given by another process ({code:#x}): {text}");
+    assert!(!text.contains(A_ONLY), "a command for B read A, given by another process: {text}");
+}
+
+#[test]
+fn no_appcontainer_profile_of_a_project_is_left_once_it_is_released() {
+    let w = world("profile");
+    let p = policy(&w, Level::Project);
+    let container = access_container(&p);
+    under(&p, "Write-Output profile");
+    let during = profile_registered(&container);
+    release(&p.project);
+    assert!(during, "control: while the project is given, the profile of its container `{container}` is registered");
+    assert!(!profile_registered(&container), "the AppContainer profile `{container}` stays registered for this person after release");
+}
+
+#[test]
+fn a_secret_named_link_to_a_folder_outside_leaves_that_folders_access_list_as_it_was() {
+    let w = world("dotenv-link");
+    fs::write(w.outside.join("beyond.txt"), "BEYOND-THE-LINK\n").unwrap();
+    fs::remove_file(w.project.join(".env")).unwrap();
+    junction(&w.project.join(".env"), &w.outside);
+    let (code, text) = free(&w, r"Get-Content .env\beyond.txt");
+    assert!(text.contains("BEYOND-THE-LINK"), "control: unconfined, the link named .env leads to the folder outside (exit {code}): {text}");
+    let places = [w.outside.clone(), w.outside.join("beyond.txt"), w.outside.join("there.txt")];
+    let before = lists(&places);
+    for (level, _) in LEVELS {
+        let p = policy(&w, level);
+        let (code, text) = under(&p, r"Get-Content .env\beyond.txt");
+        let during = lists(&places);
+        release(&p.project);
+        assert!(!text.contains("BEYOND-THE-LINK"), "read through the link UNDER the sandbox at {level:?} ({code:#x}): {text}");
+        assert_eq!(during, before, "giving the project at {level:?} rewrote the access list of what a link named .env points to, outside the project");
+        assert_eq!(lists(&places), before, "after release at {level:?}");
+    }
+}
+
+/// The ledgers under `home` (their text), as a test reads them while their process lives.
+fn ledgers(home: &Path) -> Vec<String> {
+    let ledger = |name: &str| name.starts_with("sandbox-acl-") && name.ends_with(".txt");
+    fs::read_dir(home.join(".nibux")).unwrap().flatten().filter(|e| ledger(&e.file_name().to_string_lossy()))
+        .map(|e| fs::read_to_string(e.path()).unwrap()).collect()
+}
+
+#[test]
+fn what_is_cut_out_of_the_project_is_cut_before_the_project_is_given() {
+    // given first, `.git` and the secret files would inherit the container's entry until they are cut, and keep it
+    // if nibux were killed in between
+    let w = world("order");
+    let p = policy(&w, Level::Project);
+    under(&p, "Write-Output order");
+    let kinds: Vec<String> = ledgers(&w.home).iter().flat_map(|text| text.lines().map(|l| l.split('\t').next().unwrap_or_default().to_string()).collect::<Vec<_>>())
+        .collect();
+    release(&p.project);
+    let (last_cut, first_given) = (kinds.iter().rposition(|k| k == "cut"), kinds.iter().position(|k| k == "given"));
+    assert!(last_cut.is_some() && first_given.is_some(), "control: the ledger lists what was cut and what was given: {kinds:?}");
+    assert!(last_cut < first_given, "the project was given before .git, .nibux and its secret files were cut: {kinds:?}");
+}
+
+#[test]
+fn a_project_that_holds_the_home_gives_no_command_the_folder_of_the_ledgers() {
+    // the next nibux puts back what a ledger it finds there names: one a command wrote would rewrite any access list
+    let planted = |w: &World| format!("Set-Content -LiteralPath '{}' -Value \"cut`t{}`tD:P(A;OICI;FA;;;WD)\"",
+                                     w.home.join(".nibux").join("sandbox-acl-1-1.txt").display(), w.outside.display());
+    let around = |name: &str| {
+        let w = world(name);
+        fs::create_dir_all(w.home.join(".nibux")).unwrap();
+        fs::write(w.root.join("notes.txt"), "project file\n").unwrap();
+        w
+    };
+    let open_world = around("home-inside-free");
+    let (code, text) = free(&open_world, &planted(&open_world));
+    assert!(open_world.home.join(".nibux").join("sandbox-acl-1-1.txt").exists(), "RED control: unconfined, the ledger is written (exit {code}): {text}");
+    let w = around("home-inside-jail");
+    let p = Policy::new(&w.root, &w.home, Level::Project, Network::Isolated);
+    let (code, text) = under(&p, &format!("Set-Content made x\n{}", planted(&w)));
+    let wrote = w.home.join(".nibux").join("sandbox-acl-1-1.txt").exists();
+    release(&p.project);
+    assert!(w.root.join("made").exists(), "control: the project, which holds the home, is written ({code:#x}): {text}");
+    assert!(!wrote, "a command wrote a ledger in the home's .nibux, which the next nibux would put back ({code:#x}): {text}");
 }

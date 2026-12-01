@@ -218,6 +218,12 @@ pub fn access_list(path: &std::path::Path) -> std::io::Result<String> {
     windows::list(path)
 }
 
+/// Windows: the name of the AppContainer a command under `policy` runs in (what Windows registers its profile by).
+#[cfg(windows)]
+pub fn access_container(policy: &Policy) -> String {
+    windows::container_name(policy.level).to_string()
+}
+
 /// What is asked to run: a line in the system's shell language, or a program and its arguments.
 #[derive(Clone, Copy)]
 pub(crate) enum Asked<'a> {
