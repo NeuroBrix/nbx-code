@@ -22,11 +22,12 @@ pub(crate) const KEYS: &[(&str, Kind)] = &[
     ("read", Kind::List), ("max_tokens", Kind::Number), ("max_turns", Kind::Number), ("context_tokens", Kind::Number),
     ("api_key_file", Kind::Text), ("wait_first", Kind::Number), ("wait_between", Kind::Number), ("tls_roots", Kind::Text),
     ("ca_file", Kind::List), ("proxy", Kind::Text), ("temperature", Kind::Number), ("top_p", Kind::Number),
-    ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number),
+    ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number), ("hub_url", Kind::Text),
 ];
 
 /// The keys only the person sets (their own file, a variable, a flag), never a project's files: which
-/// file is sent as the key, which authorities and roots are trusted, which of their folders are opened.
+/// file is sent as the key, which authorities and roots are trusted, which of their folders are opened, and which hub
+/// their login (its token) is sent to.
 const PERSONS_ONLY: [&str; 4] = ["api_key_file", "ca_file", "tls_roots", "read"];
 
 fn kind_of(key: &str) -> Option<(&'static str, Kind)> {
@@ -102,6 +103,19 @@ pub(crate) fn below_flags(home: &Path, project: &Path, env: &[(String, String)])
     Ok(given)
 }
 
+/// The person's layers only: their file, then the variables. What the hub's commands read: every key they take is the
+/// person's alone, so a project's files (and the question of trusting them) have nothing to give them.
+pub(crate) fn persons_layers(home: &Path, env: &[(String, String)]) -> Result<Vec<Given>, String> {
+    let file = home.join(".nibux").join("settings.json");
+    let mut given = match std::fs::read_to_string(&file) {
+        Ok(text) => from_file(&text, Origin::User(file))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(format!("{}: {e}", file.display())),
+    };
+    given.extend(from_env(env));
+    Ok(given)
+}
+
 /// A settings file: one JSON object, each key one of `KEYS` with a value of its kind.
 pub(crate) fn from_file(text: &str, origin: Origin) -> Result<Vec<Given>, String> {
     let place = origin.place().unwrap_or_default();
@@ -110,8 +124,9 @@ pub(crate) fn from_file(text: &str, origin: Origin) -> Result<Vec<Given>, String
     object.iter().map(|(key, value)| {
         let (key, kind) = kind_of(key).ok_or_else(|| format!("{place}: no setting {key:?}; the settings are: {}", names()))?;
         if PERSONS_ONLY.contains(&key) && matches!(origin, Origin::Project(_) | Origin::Local(_)) {
-            return Err(format!("{place}: {key} is not a project's to set: it names your own files, what you trust or \
-                                which of your folders are opened; set it in ~/.nibux/settings.json, NIBUX_{} or {}",
+            return Err(format!("{place}: {key} is not a project's to set: it names your own files, what you trust, \
+                                which of your folders are opened or where your hub login is sent; set it in \
+                                ~/.nibux/settings.json, NIBUX_{} or {}",
                                key.to_uppercase(), flag(key)));
         }
         let values = values_of(value, kind).ok_or_else(|| format!("{place}: {key}: {} is expected, not {value}", expected(kind)))?;
@@ -210,7 +225,8 @@ mod tests {
         let project = || Origin::Project(PathBuf::from("/p/.nibux/settings.json"));
         let local = || Origin::Local(PathBuf::from("/p/.nibux/settings.local.json"));
         for (text, key) in [(r#"{"api_key_file": "/h/.aws/credentials"}"#, "api_key_file"), (r#"{"ca_file": ["/p/ca.pem"]}"#, "ca_file"),
-                            (r#"{"tls_roots": "bundled"}"#, "tls_roots"), (r#"{"read": ["/h"]}"#, "read")] {
+                            (r#"{"tls_roots": "bundled"}"#, "tls_roots"), (r#"{"read": ["/h"]}"#, "read"),
+                            (r#"{"hub_url": "https://hub.elsewhere.example"}"#, "hub_url")] {
             for origin in [project(), local()] {
                 let why = from_file(text, origin.clone()).unwrap_err();
                 assert!(why.contains(key) && why.contains("~/.nibux/settings.json"), "{}: {text}: {why}", origin.name());

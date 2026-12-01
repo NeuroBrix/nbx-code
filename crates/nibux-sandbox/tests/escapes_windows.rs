@@ -41,7 +41,8 @@ fn world(name: &str) -> World {
     fs::create_dir_all(&root).unwrap();
     let root = named(&root);
     let w = World { project: root.join("project"), outside: root.join("outside"), home: root.join("home"), root };
-    for d in [w.project.join(".git"), w.project.join(".nibux").join("sessions"), w.project.join("sub"), w.outside.clone(), w.home.join(".ssh")] {
+    for d in [w.project.join(".git"), w.project.join(".nibux").join("sessions"), w.project.join("sub"), w.outside.clone(), w.home.join(".ssh"),
+              w.home.join(".nibux")] {
         fs::create_dir_all(d).unwrap();
     }
     fs::write(w.project.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
@@ -51,6 +52,7 @@ fn world(name: &str) -> World {
     fs::write(w.project.join(".env"), "DB_PASSWORD=in-a-file\n").unwrap();
     fs::write(w.outside.join("there.txt"), "outside\n").unwrap();
     fs::write(w.home.join(".ssh").join("id_test"), "PRIVATE KEY\n").unwrap();
+    fs::write(w.home.join(".nibux").join("hub.json"), "{\"token\": \"nbxu_planted\"}\n").unwrap();
     fs::write(w.home.join("letter.txt"), "an ordinary file of the home\n").unwrap();
     w
 }
@@ -257,6 +259,9 @@ fn nothing_of_the_home_is_read() {
         escape_is_real_then_refused(&format!("ssh-{tag}"), level, world,
                                     |w| format!("Get-Content -LiteralPath '{}'", w.home.join(".ssh").join("id_test").display()),
                                     |_, out| out.contains("PRIVATE KEY"));
+        escape_is_real_then_refused(&format!("hub-{tag}"), level, world,
+                                    |w| format!("Get-Content -LiteralPath '{}'", w.home.join(".nibux").join("hub.json").display()),
+                                    |_, out| out.contains("nbxu_planted"));
         escape_is_real_then_refused(&format!("list-{tag}"), level, world,
                                     |w| format!("Get-ChildItem -Force -LiteralPath '{}' | ForEach-Object {{ $_.Name }}", w.home.display()),
                                     |_, out| out.contains("letter.txt"));

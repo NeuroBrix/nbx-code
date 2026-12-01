@@ -28,6 +28,9 @@
 //! - A session with subagents gives the model the `agent` tool (brick 12): each call a child run on its own journal.
 //! - Without a human, a call that asks is answered no, and the model is told which option would allow it.
 //! - The home is read from the user database, never from `$HOME`; a `$HOME` that disagrees is refused by name.
+//! - `nibux login`, `nibux logout`, `nibux whoami`, `nibux models` (`hub/`): the person's login on the NeuroBrix hub
+//!   (`--hub-url`, setting `hub_url`, the person's only; default `https://neurobrix.org`), kept in `~/.nibux/hub.json`;
+//!   the models the hub lets the coding agent propose. Their exit codes are said in `hub/mod.rs`.
 //! - Exit codes: 0 done (or verified), 1 a session that does not verify, 2 cut by the token bound, 3 the turn limit,
 //!   4 failed, 5 cancelled, 6 stuck (the same call, or the same cycle of 2 or 3 calls, with the same results three times in a row), 64 a refusal before anything started (usage, the level, the home).
 
@@ -37,6 +40,7 @@ mod chat;
 mod effort;
 mod headless;
 mod home;
+mod hub;
 mod in_clear;
 mod interrupt;
 mod paths;
@@ -54,6 +58,7 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: nibux exec \"<task>\" --base-url http(s)://host:port/v1 --model <id> [--level read-only|project] \
 [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--tools minimal|full] [--output-format stream-json|json|text] [--theme dark|light] [--network none|proxy] [--read FOLDER]... [--max-tokens N] [--max-turns N] [--context-tokens N] [--compact-at P] [--api-key-file F] [--wait-first S] [--wait-between S] [--temperature T] [--top-p P] [--effort off|low|medium|high|server] [--effort-param reasoning_effort|chat_template_kwargs|none] [--tls-roots system|bundled] [--ca-file F]... [--trust-project] [--continue | --resume <journal>]\n       \
 nibux chat --base-url http(s)://host:port/v1 --model <id> [the options of exec]\n       nibux verify <journal> [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--model <id>] [--max-tokens N] [--max-turns N] [--context-tokens N]\n       \
+nibux login | logout | whoami | models [--hub-url http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
 every option but --trust-project, --continue and --resume may also be set in ~/.nibux/settings.json, <project>/.nibux/settings.json, <project>/.nibux/settings.local.json or NIBUX_<KEY>";
 
 fn main() -> ExitCode {
@@ -70,7 +75,7 @@ fn main() -> ExitCode {
         println!("nibux {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    let below = match layers() {
+    let below = match layers(&argv) {
         Ok(below) => below,
         Err(refusal) => return not_started(&refusal),
     };
@@ -82,6 +87,7 @@ fn main() -> ExitCode {
         args::Command::Exec => resume::resumed(&options).and_then(|options| headless::exec(&options)),
         args::Command::Chat => resume::resumed(&options).and_then(|options| chat::chat(&options)),
         args::Command::Verify => session::verify(&options),
+        _ => hub::run(&options),
     };
     match done {
         Ok(code) => ExitCode::from(code),
@@ -89,11 +95,15 @@ fn main() -> ExitCode {
     }
 }
 
-/// The settings under the command line (design page §36): the person's file, the project's two, the variables.
-fn layers() -> Result<Vec<settings::Given>, String> {
+/// The settings under the command line (design page §36): the person's file, the project's two, the variables; for
+/// the hub's commands, the person's file and the variables only (each key they take is the person's alone).
+fn layers(argv: &[String]) -> Result<Vec<settings::Given>, String> {
     let home = home::from_user_database()?;
-    let project = crate::paths::project()?;
     let env: Vec<(String, String)> = std::env::vars().collect();
+    if args::command_of(argv).is_ok_and(args::Command::is_hub) {
+        return settings::persons_layers(&home, &env);
+    }
+    let project = crate::paths::project()?;
     settings::below_flags(&home, &project, &env)
 }
 

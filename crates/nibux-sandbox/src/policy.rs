@@ -40,7 +40,7 @@ const SECRET_PATTERNS: [&str; 9] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSW
 
 /// Under the home, never readable (below the full-access level): where credentials live.
 /// nibux's own files under `~/.nibux/` are on it too: `mcp.json` may hold a server's `Authorization` header, `hooks.json`
-/// and `trusted.json` say what runs and what is trusted.
+/// and `trusted.json` say what runs and what is trusted, `hub.json` holds the person's hub token.
 const HOME_SECRETS: [&str; 15] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
                                   ".npmrc", ".pypirc", "Library/Keychains", ".nibux/mcp.json", ".nibux/hooks.json",
                                   ".nibux/trusted.json", ".nibux/settings.json"];
@@ -152,5 +152,13 @@ mod secrets {
         for file in ["settings.json", "mcp.json", "hooks.json", "trusted.json"] {
             assert!(is_secret_path(home, project, &home.join(".nibux").join(file)), "~/.nibux/{file}");
         }
+    }
+
+    /// The person's hub token (`nibux login`) is theirs: no command reads it, whatever the level.
+    #[test]
+    fn the_persons_hub_token_file_is_a_secret() {
+        let (home, project) = (Path::new("/h"), Path::new("/p"));
+        assert!(is_secret_path(home, project, &home.join(".nibux").join("hub.json")), "~/.nibux/hub.json");
+        assert!(!is_secret_path(home, project, &home.join(".nibux").join("sessions")), "not every file of ~/.nibux");
     }
 }

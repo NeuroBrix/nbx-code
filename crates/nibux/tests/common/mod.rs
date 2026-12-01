@@ -338,3 +338,56 @@ pub fn verified_with(mut verify: Command, journal: &Path, more: &[&str]) -> Resu
 pub fn says(text: &str) -> Value {
     json!({"content": text})
 }
+
+/// One request a fake hub received: its request line (`POST /api/auth/device/code HTTP/1.1`), its Authorization
+/// header, its JSON body (null when there is none).
+#[derive(Debug, Clone)]
+pub struct HubRequest {
+    pub line: String,
+    pub authorization: Option<String>,
+    pub body: Value,
+}
+
+/// A fake NeuroBrix hub on 127.0.0.1: each path answers with its next scripted (status, JSON body), a path with no
+/// answer left 404; every request goes to the receiver.
+pub fn hub_with(routes: Vec<(&str, Vec<(u16, Value)>)>) -> (String, mpsc::Receiver<HubRequest>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let mut routes: std::collections::HashMap<String, std::vec::IntoIter<(u16, Value)>> =
+        routes.into_iter().map(|(path, answers)| (path.to_string(), answers.into_iter())).collect();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let request = read_hub_request(&mut stream);
+            let path = request.line.split_whitespace().nth(1).unwrap_or_default().to_string();
+            let (status, body) = routes.get_mut(&path).and_then(Iterator::next).unwrap_or((404, json!({"error": "not_found"})));
+            let _ = tx.send(request);
+            let text = body.to_string();
+            let out = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                              text.len());
+            let _ = stream.write_all(out.as_bytes());
+        }
+    });
+    (url, rx)
+}
+
+fn read_hub_request(stream: &mut std::net::TcpStream) -> HubRequest {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let (mut line, mut length, mut authorization) = (String::new(), 0usize, None);
+    reader.read_line(&mut line).unwrap();
+    loop {
+        let mut header = String::new();
+        reader.read_line(&mut header).unwrap();
+        if header == "\r\n" || header.is_empty() { break; }
+        let (name, value) = header.split_once(':').unwrap_or((&header, ""));
+        match name.to_ascii_lowercase().as_str() {
+            "content-length" => length = value.trim().parse().unwrap(),
+            "authorization" => authorization = Some(value.trim().to_string()),
+            _ => {}
+        }
+    }
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body).unwrap();
+    HubRequest { line: line.trim_end().to_string(), authorization, body: serde_json::from_slice(&body).unwrap_or(Value::Null) }
+}

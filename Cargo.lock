@@ -167,6 +167,7 @@ dependencies = [
  "nibux-api",
  "nibux-context",
  "nibux-hooks",
+ "nibux-hub",
  "nibux-journal",
  "nibux-loop",
  "nibux-mcp",
@@ -222,6 +223,15 @@ version = "0.1.0"
 dependencies = [
  "nibux-permissions",
  "nibux-sandbox",
+ "serde_json",
+]
+
+[[package]]
+name = "nibux-hub"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "nibux-tls",
  "serde_json",
 ]
 

@@ -12,7 +12,38 @@ pub(crate) enum Command {
     Exec,
     Chat,
     Verify,
+    /// The hub's commands (`hub/`): log in, log out, who is logged in, the agent-capable models.
+    Login,
+    Logout,
+    Whoami,
+    Models,
 }
+
+impl Command {
+    /// One of the hub's commands: no session, no model server; only the hub's settings are taken.
+    pub(crate) fn is_hub(self) -> bool {
+        matches!(self, Command::Login | Command::Logout | Command::Whoami | Command::Models)
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Command::Exec => "exec",
+            Command::Chat => "chat",
+            Command::Verify => "verify",
+            Command::Login => "login",
+            Command::Logout => "logout",
+            Command::Whoami => "whoami",
+            Command::Models => "models",
+        }
+    }
+}
+
+/// The commands, as they are typed.
+const COMMANDS: [Command; 7] = [Command::Exec, Command::Chat, Command::Verify, Command::Login, Command::Logout, Command::Whoami,
+                                Command::Models];
+
+/// The flags the hub's commands take: where the hub is, and how nibux's own connections reach it.
+const HUB_KEYS: [&str; 4] = ["hub_url", "tls_roots", "ca_file", "proxy"];
 
 /// How `exec` shows its task (design page §36): JSON lines for scripts (`stream-json`, the default), the screen for a
 /// person (`text`), or one object at the end (`json`).
@@ -78,6 +109,9 @@ pub(crate) struct Options {
     /// `--proxy URL|none` (setting `proxy`): the proxy of nibux's own connections, above `HTTPS_PROXY` / `HTTP_PROXY`
     /// (design page §36); unset, the variables decide.
     pub(crate) proxy: crate::proxied::Choice,
+    /// `--hub-url` (setting `hub_url`, the person's only): the NeuroBrix hub nibux logs in to; `nibux_hub::DEFAULT_HUB`
+    /// unless set. Kept without a trailing `/`.
+    pub(crate) hub_url: String,
     /// Where each key given came from (`settings::Origin::name`); a key left at its default is absent.
     pub(crate) origins: BTreeMap<&'static str, String>,
     /// `--continue` or `--resume <journal>`: the session goes on on that journal, with its header's settings.
@@ -95,6 +129,9 @@ pub(crate) fn parse(argv: &[String]) -> Result<Options, String> {
 pub(crate) fn parse_over(argv: &[String], below: Vec<Given>) -> Result<Options, String> {
     let command = command_of(argv)?;
     let line = settings::from_flags(argv.get(1..).unwrap_or(&[]))?;
+    if command.is_hub() {
+        hub_line(command, &line)?;
+    }
     let mut options = defaults(command, subject_of(command, &line.words)?);
     options.trust_project = line.trust_project;
     options.resume = resume_of(command, &line)?;
@@ -102,30 +139,46 @@ pub(crate) fn parse_over(argv: &[String], below: Vec<Given>) -> Result<Options, 
         apply(&mut options, given)?;
     }
     let known = options.resume.is_some() || (options.base_url.is_some() && options.model.is_some());
-    if command != Command::Verify && !known {
+    if matches!(command, Command::Exec | Command::Chat) && !known {
         return Err("--base-url and --model are required (on the command line, in a settings file, or as NIBUX_BASE_URL and NIBUX_MODEL)".to_string());
     }
     Ok(options)
 }
 
-fn command_of(argv: &[String]) -> Result<Command, String> {
-    match argv.first().map(String::as_str) {
-        Some("exec") => Ok(Command::Exec),
-        Some("chat") => Ok(Command::Chat),
-        Some("verify") => Ok(Command::Verify),
-        Some(other) => Err(format!("no command {other:?}; the commands are: exec, chat, verify")),
-        None => Err("a command is required: exec, chat, verify".to_string()),
+pub(crate) fn command_of(argv: &[String]) -> Result<Command, String> {
+    let names = || COMMANDS.iter().map(|c| c.name()).collect::<Vec<_>>().join(", ");
+    match argv.first() {
+        Some(word) => COMMANDS.into_iter().find(|c| c.name() == word).ok_or_else(|| format!("no command {word:?}; the commands are: {}", names())),
+        None => Err(format!("a command is required: {}", names())),
+    }
+}
+
+/// A hub command's line: no word, no session to continue or project to trust, and only the hub's flags.
+fn hub_line(command: Command, line: &settings::Line) -> Result<(), String> {
+    let name = command.name();
+    if let Some(word) = line.words.first() {
+        return Err(format!("no option {word}"));
+    }
+    if line.trust_project || line.continue_last || line.resume.is_some() {
+        return Err(format!("{name} runs no session: --trust-project, --continue and --resume are for exec and chat"));
+    }
+    match line.given.iter().find(|g| !HUB_KEYS.contains(&g.key)) {
+        Some(given) => Err(format!("{} is not an option of {name}; it takes {}", settings::flag(given.key),
+                                   HUB_KEYS.map(settings::flag).join(", "))),
+        None => Ok(()),
     }
 }
 
 /// The task (`exec`) or the journal (`verify`): one word that is no flag; `chat` takes none.
 fn subject_of(command: Command, words: &[String]) -> Result<String, String> {
     match (command, words) {
-        (Command::Chat, []) => Ok(String::new()),
+        (Command::Chat | Command::Login | Command::Logout | Command::Whoami | Command::Models, []) => Ok(String::new()),
         (Command::Exec | Command::Verify, [subject]) => Ok(subject.clone()),
         (Command::Exec, []) => Err("exec: the task is required".to_string()),
         (Command::Verify, []) => Err("verify: the journal is required".to_string()),
-        (Command::Chat, [first, ..]) | (_, [_, first, ..]) => Err(format!("no option {first}")),
+        (Command::Chat | Command::Login | Command::Logout | Command::Whoami | Command::Models, [first, ..]) | (_, [_, first, ..]) => {
+            Err(format!("no option {first}"))
+        }
     }
 }
 
@@ -145,8 +198,8 @@ pub(crate) fn defaults(command: Command, subject: String) -> Options {
               full_tools: true, format: if command == Command::Chat { Format::Text } else { Format::StreamJson }, theme: "dark".to_string(),
               network_proxy: false, read: Vec::new(), max_tokens: 1024, max_turns: 30, context_tokens: 8192, api_key_file: None,
               wait_first: 900, wait_between: 300, trust_project: false, ca_files: Vec::new(), tls_roots: nibux_tls::Roots::System,
-              sampling: Sampling::REPRODUCIBLE, effort: None, effort_param: None, compact_at: None, proxy: crate::proxied::Choice::Environment, origins: BTreeMap::new(),
-              resume: None }
+              sampling: Sampling::REPRODUCIBLE, effort: None, effort_param: None, compact_at: None, proxy: crate::proxied::Choice::Environment,
+              hub_url: nibux_hub::DEFAULT_HUB.to_string(), origins: BTreeMap::new(), resume: None }
 }
 
 /// One layer's value of one key. A list given by a higher layer replaces the lower one's (repeated flags add up);
@@ -199,6 +252,7 @@ pub(crate) fn set(options: &mut Options, key: &str, value: &str, said_as: &str) 
         "ca_file" => options.ca_files.push(std::path::PathBuf::from(value)),
         "tls_roots" => options.tls_roots = nibux_tls::Roots::from_name(value).map_err(named)?,
         "proxy" => options.proxy = crate::proxied::choice(value).map_err(named)?,
+        "hub_url" => options.hub_url = hub_url(value).map_err(named)?,
         other => return set_asked(options, other, value, said_as),
     }
     Ok(())
@@ -217,6 +271,12 @@ fn set_asked(options: &mut Options, key: &str, value: &str, said_as: &str) -> Re
         other => return Err(format!("no option {other}")),
     }
     Ok(())
+}
+
+/// The hub's address: `http://` or `https://` and a host, kept without a trailing `/`.
+fn hub_url(value: &str) -> Result<String, String> {
+    nibux_tls::Address::parse(value).map_err(|e| e.to_string())?;
+    Ok(value.trim_end_matches('/').to_string())
 }
 
 /// One of a key's words, or the refusal naming them.
@@ -254,6 +314,7 @@ pub(crate) fn shown(options: &Options, key: &str) -> String {
         "api_key_file" => some(&options.api_key_file),
         "tls_roots" => options.tls_roots.name().to_string(),
         "proxy" => crate::proxied::shown(&options.proxy),
+        "hub_url" => options.hub_url.clone(),
         other => shown_number(options, other),
     }
 }
@@ -319,5 +380,20 @@ mod tests {
         assert_eq!(line(&["exec", "a", "b", "--continue"]).unwrap_err(), "no option b");
         assert_eq!(line(&["chat", "a"]).unwrap_err(), "no option a");
         assert_eq!(line(&["exec", "--continue"]).unwrap_err(), "exec: the task is required");
+    }
+
+    #[test]
+    fn the_hubs_commands_take_the_hubs_options_only_and_no_word() {
+        let options = line(&["login", "--hub-url", "https://hub.example/", "--ca-file", "/ca.pem"]).unwrap();
+        assert_eq!((options.command, options.hub_url.as_str()), (Command::Login, "https://hub.example"), "kept without its trailing /");
+        assert_eq!(line(&["whoami"]).unwrap().hub_url, nibux_hub::DEFAULT_HUB, "the default hub");
+        assert_eq!(line(&["models"]).unwrap().command, Command::Models, "no server nor model needed");
+        let e = line(&["login", "--model", "m"]).unwrap_err();
+        assert!(e.starts_with("--model is not an option of login; it takes --hub-url, --tls-roots, --ca-file, --proxy"), "{e}");
+        assert_eq!(line(&["whoami", "me"]).unwrap_err(), "no option me");
+        assert!(line(&["logout", "--continue"]).unwrap_err().contains("runs no session"));
+        assert!(line(&["login", "--hub-url", "ftp://hub.example"]).unwrap_err().starts_with("--hub-url: "));
+        let e = line(&["hub"]).unwrap_err();
+        assert!(e.contains("exec, chat, verify, login, logout, whoami, models"), "{e}");
     }
 }

@@ -16,6 +16,7 @@ nibux-context = { path = "../nibux-context" }
 nibux-journal = { path = "../nibux-journal" }
 nibux-loop = { path = "../nibux-loop" }
 nibux-hooks = { path = "../nibux-hooks" }
+nibux-hub = { path = "../nibux-hub" }
 nibux-mcp = { path = "../nibux-mcp" }
 nibux-memory = { path = "../nibux-memory" }
 nibux-permissions = { path = "../nibux-permissions" }
