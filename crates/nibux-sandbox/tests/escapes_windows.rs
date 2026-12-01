@@ -501,7 +501,7 @@ fn a_long_lived_program_talks_on_its_pipes_and_cannot_write_outside_the_project(
 fn a_stopped_program_takes_what_it_started_with_it_and_a_batch_file_is_refused_by_name() {
     let w = world("long-stop");
     // a long-lived program is started as it is, without the prologue of a command: this one uses .NET only (not even New-Object is found)
-    fs::write(w.project.join("server.ps1"), r#"$second = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", '-NoLogo -NoProfile -NonInteractive -Command "[Console]::Out.WriteLine(''begun''); [Threading.Thread]::Sleep(20000); [IO.File]::WriteAllText(''late'', ''x'')"'
+    fs::write(w.project.join("server.ps1"), r#"$second = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", '-NoLogo -NoProfile -NonInteractive -Command "[Console]::Out.WriteLine(''begun''); [Threading.Thread]::Sleep(20000); [IO.File]::WriteAllText(''late'', ''x'')"')
 $second.UseShellExecute = $false
 [Diagnostics.Process]::Start($second).WaitForExit()
 "#).unwrap();
