@@ -19,8 +19,10 @@ pub(crate) fn warnings(base_url: &str, has_key: bool, mcp: &McpConfig) -> Vec<St
 
 /// The person's hub login (its token, and the code that gets it) sent over plain `http://` to a host that is not this
 /// machine: said once by the hub's command, as the API key is.
-pub(crate) fn hub_warning(_hub: &str) -> Option<String> {
-    None
+pub(crate) fn hub_warning(hub: &str) -> Option<String> {
+    remote_plain(hub).map(|place| format!(
+        "WARNING: your hub login (its token) goes to {place} over plain http, in clear: anyone on the network path can read \
+         it; use https:// if the hub offers it"))
 }
 
 /// The `host:port` of a plain `http://` URL whose host is not this machine (a loopback address or `localhost`), as

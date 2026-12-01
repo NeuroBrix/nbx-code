@@ -137,7 +137,7 @@ fn the_agent_models_are_listed_as_the_hub_gives_them_and_each_said_on_one_line()
     let (url, seen) = hub(vec![("/api/models?agent=1", vec![(200, json!([qwen.clone(), bare.clone()])), (200, json!({"models": [bare.clone()]}))])]);
     let hub = client(&url);
     assert_eq!(hub.agent_models(&token).unwrap(), [qwen.clone(), bare.clone()], "every field kept, an unknown one too");
-    assert_eq!(hub.agent_models(&token).unwrap(), [bare.clone()], "a list under `models`");
+    assert_eq!(hub.agent_models(&token).unwrap(), std::slice::from_ref(&bare), "a list under `models`");
     let asked = seen.recv().unwrap();
     assert_eq!((asked.method.as_str(), asked.authorization), ("GET", Some(format!("Bearer {TOKEN}"))));
     assert_eq!(models::line(&qwen), "qwen/qwen3-coder-7b  family qwen3, parameters 7.6B, size 15.2 GB, context 32768, tools hermes, \

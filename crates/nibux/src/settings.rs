@@ -28,7 +28,7 @@ pub(crate) const KEYS: &[(&str, Kind)] = &[
 /// The keys only the person sets (their own file, a variable, a flag), never a project's files: which
 /// file is sent as the key, which authorities and roots are trusted, which of their folders are opened, and which hub
 /// their login (its token) is sent to.
-const PERSONS_ONLY: [&str; 4] = ["api_key_file", "ca_file", "tls_roots", "read"];
+const PERSONS_ONLY: [&str; 5] = ["api_key_file", "ca_file", "tls_roots", "read", "hub_url"];
 
 fn kind_of(key: &str) -> Option<(&'static str, Kind)> {
     KEYS.iter().find(|(k, _)| *k == key).copied()

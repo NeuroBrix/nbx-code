@@ -41,9 +41,9 @@ const SECRET_PATTERNS: [&str; 9] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSW
 /// Under the home, never readable (below the full-access level): where credentials live.
 /// nibux's own files under `~/.nibux/` are on it too: `mcp.json` may hold a server's `Authorization` header, `hooks.json`
 /// and `trusted.json` say what runs and what is trusted, `hub.json` holds the person's hub token.
-const HOME_SECRETS: [&str; 15] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
+const HOME_SECRETS: [&str; 16] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
                                   ".npmrc", ".pypirc", "Library/Keychains", ".nibux/mcp.json", ".nibux/hooks.json",
-                                  ".nibux/trusted.json", ".nibux/settings.json"];
+                                  ".nibux/trusted.json", ".nibux/settings.json", ".nibux/hub.json"];
 
 /// Under the home, never readable unless the person opens one (`with_opened`): the person's own files (documents,
 /// downloads, photos, mail, messages, the trash). macOS and Linux names; a name absent on this machine is skipped.
