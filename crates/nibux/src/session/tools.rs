@@ -168,9 +168,10 @@ pub(super) fn tools_with(options: &Options, full: bool, project: &Path, home: &P
         policy = policy.clone().with_proxy(place);
         running
     });
-    let env: Vec<(String, String)> = std::env::vars().collect();
+    let (env, settings) = without_settings(std::env::vars().collect());
     let servers = Servers::start(mcp, &policy, &env, &reach, MCP_TIMEOUTS);    // confined by the session's policy, as a command is
     let mut stripped: Vec<(String, String)> = env.iter().filter(|(name, _)| policy.strips(name)).cloned().collect();
+    stripped.extend(settings);
     stripped.extend(servers.stripped());
     let limit = Duration::from_secs(120);
     let hooks = Hooks::new(hooks, policy.clone(), env.clone());    // confined by the session's policy, as a command is
@@ -184,4 +185,35 @@ pub(super) fn recorded_mcp(header: &Value) -> Vec<ToolSpecView> {
     nibux_mcp::recorded_tools(&header["mcp"]).into_iter()
         .map(|name| ToolSpecView { name, description: String::new(), parameters: json!({}), effect: nibux_mcp::EFFECT, subject: None })
         .collect()
+}
+
+/// Variables as (name, value).
+type Pairs = Vec<(String, String)>;
+
+/// The person's environment less nibux's own settings variables (`NIBUX_<KEY>`, design page §36; `NIBUX_PROXY` may
+/// hold the proxy's credentials): (what commands, hooks and MCP servers get, what was taken out — kept out of the
+/// journal as every stripped variable is). qa 1430 M2.
+fn without_settings(env: Pairs) -> (Pairs, Pairs) {
+    let setting = |name: &str| crate::settings::KEYS.iter().any(|(key, _)| name == format!("NIBUX_{}", key.to_uppercase()));
+    env.into_iter().partition(|(name, _)| !setting(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_settings;
+
+    /// qa 1430 M2: nibux's own settings variables (`NIBUX_PROXY` may hold the proxy's credentials) never reach a
+    /// command, a hook or an MCP server; they are counted as stripped, so the journal keeps their values out. The
+    /// variables nibux gives its own scripts (`NIBUX_CWD`…) are not settings and are not touched.
+    #[test]
+    fn the_settings_variables_never_reach_a_command_and_are_kept_out_of_the_journal() {
+        let pair = |n: &str, v: &str| (n.to_string(), v.to_string());
+        let env = vec![pair("PATH", "/bin"), pair("NIBUX_PROXY", "http://alice:s3cret@proxy.example:3128"),
+                       pair("NIBUX_API_KEY_FILE", "/h/key"), pair("NIBUX_MODEL", "m"), pair("NIBUX_PLUGIN_ROOT", "/p"),
+                       pair("NIBUXX", "x")];
+        let (kept, stripped) = without_settings(env);
+        assert_eq!(kept, [pair("PATH", "/bin"), pair("NIBUX_PLUGIN_ROOT", "/p"), pair("NIBUXX", "x")]);
+        assert_eq!(stripped.len(), 3, "{stripped:?}");
+        assert!(stripped.contains(&pair("NIBUX_PROXY", "http://alice:s3cret@proxy.example:3128")));
+    }
 }

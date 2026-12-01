@@ -93,7 +93,18 @@ impl<'h> Edit<'h> {
         let room = room.max(1);
         let start = (self.cursor + 1).saturating_sub(room);
         let end = (start + room).min(self.chars.len());
-        (self.chars[start..end].iter().collect(), self.cursor - start)
+        (self.chars[start..end].iter().copied().map(visible).collect(), self.cursor - start)
+    }
+}
+
+/// A character as it is drawn: a control character (from a recalled or pasted line) never reaches the terminal, it is
+/// drawn as one visible character — its picture (`␛` for ESC), `␡` for DEL, `�` for the others (qa 1430 B2).
+fn visible(c: char) -> char {
+    match c {
+        '\0'..='\x1f' => char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}'),
+        '\x7f' => '\u{2421}',
+        c if c.is_control() => '\u{fffd}',
+        c => c,
     }
 }
 
@@ -203,5 +214,18 @@ mod tests {
             e.press(Key::Right);
         }
         assert_eq!(e.view(4), ("cdef".to_string(), 3));
+    }
+
+    /// qa 1430 B2: a line recalled from the history (a file that came with the project) or pasted may hold control
+    /// characters: each is drawn as one visible character, never sent to the terminal.
+    #[test]
+    fn a_control_character_in_the_line_is_drawn_visible_one_column_each() {
+        let history = vec!["a\x1b[2Jb\u{9b}c\x7f".to_string()];
+        let mut edit = Edit::new(&history);
+        edit.press(Key::Up);
+        let (shown, column) = edit.view(40);
+        assert_eq!(shown, "a\u{241b}[2Jb\u{fffd}c\u{2421}");
+        assert!(!shown.chars().any(char::is_control), "{shown:?}");
+        assert_eq!(column, 9, "one column per character, as before");
     }
 }

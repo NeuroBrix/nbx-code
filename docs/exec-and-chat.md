@@ -37,6 +37,10 @@ wins:
 4. `NIBUX_<KEY>` variables: `NIBUX_MODEL`, `NIBUX_BASE_URL`, `NIBUX_MAX_TOKENS`… (a list separated by `:`, by `;` on Windows);
 5. the command line.
 
+Four keys are yours only, never a project's files (2 and 3 are refused by name): `api_key_file`, `ca_file`,
+`tls_roots` and `read` name your own files, what you trust and which of your folders are opened. Set them in
+`~/.nibux/settings.json`, a variable or a flag.
+
 A file is one JSON object; each key is a flag's name with `_` for `-`, each value what the flag takes:
 
 ```json
@@ -164,6 +168,10 @@ On a terminal, the chat's prompt is a small line editor of nibux's own (no readl
   existing `.gitignore` is never rewritten: add `history` to it yourself), and it is not part of what a project is
   trusted for. The answer to a question (`[y/N]`) is never kept. No prompt asks for a secret today; one that does
   will not keep it either.
+- **A history that came with the project:** `.nibux/history` is never read nor written through a link, and only a
+  regular file is used: anything else is said once at the start, and the chat keeps its lines for itself only.
+  The file is rewritten whole under a new name, then renamed. A line drawn at the prompt never sends a control
+  character to the terminal: each shows as one visible character (`␛` for ESC).
 - When the input is not a terminal (a pipe, a file), lines are read as they come, with no editing and no history.
 - Not yet: keybindings of your own, a vi mode, a search in the history (Ctrl-R).
 
@@ -209,10 +217,15 @@ one named (a path, or a file name in `.nibux/sessions/`). `nibux exec --continue
 to it. The session goes on ON THE SAME journal, appended:
 
 - **Its header's settings**: the server, the model, the level, the approval mode, the calls, the plan, the context
-  size, the tool set, the network, the opened folders, the sampling, the effort and when to compact. `--base-url`
-  and the model need not be given. One of these given again on the command line (`--level`, `--approve`…) is
+  size, the tool set, the network, the opened folders, the sampling, the effort and when to compact. The model need
+  not be given. One of these given again on the command line with another value (`--level`, `--approve`…) is
   refused by name: the header fixes them for the whole journal. The limits of one answer and one task
   (`--max-tokens`, `--max-turns`, the waits) and the view are taken as given now.
+- **Never more than you give**: a journal may come with the project (a clone, an archive), so its header never
+  changes the server, nor widens the approval mode, the level, the network, the tool set or the opened folders
+  beyond what your own settings, variables and flags give. When it would, the continuation is refused by name, key
+  by key, with the flags that would continue it (`--base-url <its server> --approve free`…): giving them, with the
+  header's values, is your choice for that run. In the chat, `/resume` says the same and the chat goes on as it was.
 - **A switch**: `--model <id>` or `--effort <level>` given with `--continue` runs the next tasks with them; each
   task's event records it (`invoked: {"model": …, "effort": …}`), the header is never rewritten, and `verify`
   replays each task with its own model and effort (as `/model` and `/effort` in the chat).

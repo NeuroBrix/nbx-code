@@ -140,7 +140,7 @@ fn resume_of(command: Command, line: &settings::Line) -> Result<Option<Resume>, 
     }
 }
 
-fn defaults(command: Command, subject: String) -> Options {
+pub(crate) fn defaults(command: Command, subject: String) -> Options {
     Options { command, subject, base_url: None, model: None, level: Level::Project, mode: Mode::Default, calls: Calls::Auto, plan: true,
               full_tools: true, format: if command == Command::Chat { Format::Text } else { Format::StreamJson }, theme: "dark".to_string(),
               network_proxy: false, read: Vec::new(), max_tokens: 1024, max_turns: 30, context_tokens: 8192, api_key_file: None,

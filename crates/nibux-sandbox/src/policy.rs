@@ -41,9 +41,9 @@ const SECRET_PATTERNS: [&str; 9] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSW
 /// Under the home, never readable (below the full-access level): where credentials live.
 /// nibux's own files under `~/.nibux/` are on it too: `mcp.json` may hold a server's `Authorization` header, `hooks.json`
 /// and `trusted.json` say what runs and what is trusted (review finding NB-1).
-const HOME_SECRETS: [&str; 14] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
+const HOME_SECRETS: [&str; 15] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
                                   ".npmrc", ".pypirc", "Library/Keychains", ".nibux/mcp.json", ".nibux/hooks.json",
-                                  ".nibux/trusted.json"];
+                                  ".nibux/trusted.json", ".nibux/settings.json"];
 
 /// Under the home, never readable unless the person opens one (`with_opened`): the person's own files (documents,
 /// downloads, photos, mail, messages, the trash). macOS and Linux names; a name absent on this machine is skipped.
@@ -137,5 +137,20 @@ impl Policy {
     pub fn strips(&self, name: &str) -> bool {
         let upper = name.to_uppercase();
         self.secret_patterns.iter().any(|p| upper.contains(p.as_str()))
+    }
+}
+
+#[cfg(test)]
+mod secrets {
+    use super::is_secret_path;
+    use std::path::Path;
+
+    /// qa 1430 M2: the person's settings file may hold the proxy's credentials: as hidden as their MCP and hook files.
+    #[test]
+    fn the_persons_settings_file_is_a_secret_as_their_mcp_and_hooks_files_are() {
+        let (home, project) = (Path::new("/h"), Path::new("/p"));
+        for file in ["settings.json", "mcp.json", "hooks.json", "trusted.json"] {
+            assert!(is_secret_path(home, project, &home.join(".nibux").join(file)), "~/.nibux/{file}");
+        }
     }
 }
