@@ -1,0 +1,177 @@
+//! The minimal tool set (a shell whose working directory persists, and an editor), run through the real sandbox.
+#![cfg(any(target_os = "macos", target_os = "linux"))]
+use nibux_sandbox::{Level, Network, Policy};
+use nibux_tools::{Effect, ToolSet};
+use serde_json::json;
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+struct World {
+    project: PathBuf,
+    outside: PathBuf,
+}
+
+fn world(name: &str) -> (World, ToolSet) {
+    let root = std::env::temp_dir().join(format!("nibux-tools-{}-{}", name, std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let w = World { project: root.join("project"), outside: root.join("outside") };
+    for d in [w.project.join(".git"), w.project.join("src"), w.outside.clone(), root.join("home")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::write(w.project.join("src/lib.txt"), "alpha\nbeta\ngamma\nbeta again\n").unwrap();
+    fs::write(w.project.join(".env"), "PASSWORD=in-a-file\n").unwrap();
+    let policy = Policy::new(&w.project, &root.join("home"), Level::Project, Network::Isolated);
+    let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string()), ("API_TOKEN".to_string(), "sk-test-abcdef123456".to_string())];
+    let tools = ToolSet::minimal(policy, env, Duration::from_secs(20));
+    let w = World { project: w.project.canonicalize().unwrap(), outside: w.outside.canonicalize().unwrap() };
+    (w, tools)
+}
+
+#[test]
+fn the_minimal_set_is_two_tools_each_with_a_schema_and_its_effect() {
+    let (_, tools) = world("specs");
+    let specs = tools.specs();
+    assert_eq!(specs.iter().map(|s| s.name).collect::<Vec<_>>(), vec!["shell", "edit"]);
+    assert_eq!(specs[0].effect, Effect::RunsProcess);
+    assert_eq!(specs[1].effect, Effect::Writes);
+    for spec in &specs {
+        assert_eq!(spec.parameters["type"], "object");
+        assert!(spec.parameters["required"].as_array().is_some_and(|r| !r.is_empty()), "{}: no required argument", spec.name);
+        assert!(!spec.description.is_empty());
+    }
+}
+
+#[test]
+fn the_shell_runs_in_the_project_and_its_working_directory_persists() {
+    let (w, mut tools) = world("shell");
+    let first = tools.run("shell", &json!({"command": "pwd && cd src && pwd"}));
+    assert!(!first.is_error, "{}", first.output);
+    assert_eq!(first.output.trim(), format!("{}\n{}/src", w.project.display(), w.project.display()));
+    let second = tools.run("shell", &json!({"command": "pwd; cat lib.txt | head -1"}));
+    assert_eq!(second.output.trim(), format!("{}/src\nalpha", w.project.display()), "the directory of the last call is kept");
+}
+
+#[test]
+fn a_failing_command_is_an_error_result_with_its_exit_code_and_output() {
+    let (_, mut tools) = world("fail");
+    let r = tools.run("shell", &json!({"command": "echo before; exit 3"}));
+    assert!(r.is_error);
+    assert!(r.output.contains("before") && r.output.contains("exit code 3"), "{}", r.output);
+}
+
+#[test]
+fn the_shell_is_confined_like_any_command() {
+    let (w, mut tools) = world("confined");
+    let r = tools.run("shell", &json!({"command": format!("echo x > {}/pwned", w.outside.display())}));
+    assert!(r.is_error && !w.outside.join("pwned").exists(), "{}", r.output);
+    let r = tools.run("shell", &json!({"command": "printf '%s' \"$API_TOKEN\""}));
+    assert!(!r.output.contains("sk-test"), "the secret variable reached the command: {}", r.output);
+    assert_eq!(r.stripped, vec![("API_TOKEN".to_string(), "sk-test-abcdef123456".to_string())], "the stripped values go back for the journal");
+}
+
+#[test]
+fn the_editor_views_creates_replaces_and_inserts() {
+    let (w, mut tools) = world("edit");
+    let view = tools.run("edit", &json!({"action": "view", "path": "src/lib.txt"}));
+    assert_eq!(view.output, "1\talpha\n2\tbeta\n3\tgamma\n4\tbeta again\n");
+    let created = tools.run("edit", &json!({"action": "create", "path": "src/new.txt", "text": "one\ntwo\n"}));
+    assert!(!created.is_error, "{}", created.output);
+    assert_eq!(fs::read_to_string(w.project.join("src/new.txt")).unwrap(), "one\ntwo\n");
+    let replaced = tools.run("edit", &json!({"action": "replace", "path": "src/lib.txt", "old": "gamma", "new": "GAMMA\ndelta"}));
+    assert!(!replaced.is_error, "{}", replaced.output);
+    assert_eq!(fs::read_to_string(w.project.join("src/lib.txt")).unwrap(), "alpha\nbeta\nGAMMA\ndelta\nbeta again\n");
+    let inserted = tools.run("edit", &json!({"action": "insert", "path": "src/new.txt", "after_line": 1, "text": "one and a half\n"}));
+    assert!(!inserted.is_error, "{}", inserted.output);
+    assert_eq!(fs::read_to_string(w.project.join("src/new.txt")).unwrap(), "one\none and a half\ntwo\n");
+}
+
+#[test]
+fn a_replace_that_is_not_one_exact_place_is_refused_and_changes_nothing() {
+    let (w, mut tools) = world("ambiguous");
+    let before = fs::read_to_string(w.project.join("src/lib.txt")).unwrap();
+    let twice = tools.run("edit", &json!({"action": "replace", "path": "src/lib.txt", "old": "beta", "new": "B"}));
+    assert!(twice.is_error && twice.output.contains("2 places"), "{}", twice.output);
+    let never = tools.run("edit", &json!({"action": "replace", "path": "src/lib.txt", "old": "omega", "new": "O"}));
+    assert!(never.is_error && never.output.contains("not found"), "{}", never.output);
+    assert_eq!(fs::read_to_string(w.project.join("src/lib.txt")).unwrap(), before);
+}
+
+#[test]
+fn a_create_never_overwrites_an_existing_file() {
+    let (w, mut tools) = world("overwrite");
+    let r = tools.run("edit", &json!({"action": "create", "path": "src/lib.txt", "text": "gone\n"}));
+    assert!(r.is_error && r.output.contains("exists"), "{}", r.output);
+    assert!(fs::read_to_string(w.project.join("src/lib.txt")).unwrap().starts_with("alpha"));
+}
+
+#[test]
+fn the_editor_is_confined_by_the_same_sandbox_as_the_shell() {
+    let (w, mut tools) = world("editjail");
+    let out = tools.run("edit", &json!({"action": "create", "path": format!("{}/pwned", w.outside.display()), "text": "x"}));
+    assert!(out.is_error && !w.outside.join("pwned").exists(), "{}", out.output);
+    let dotdot = tools.run("edit", &json!({"action": "create", "path": "../outside/pwned", "text": "x"}));
+    assert!(dotdot.is_error && !w.outside.join("pwned").exists(), "{}", dotdot.output);
+    let git = tools.run("edit", &json!({"action": "create", "path": ".git/hooks_pwned", "text": "x"}));
+    assert!(git.is_error && !w.project.join(".git/hooks_pwned").exists(), "{}", git.output);
+    let secret = tools.run("edit", &json!({"action": "view", "path": ".env"}));
+    assert!(secret.is_error && !secret.output.contains("in-a-file"), "{}", secret.output);
+}
+
+#[test]
+fn what_is_not_a_tool_or_not_its_arguments_is_refused_by_name() {
+    let (_, mut tools) = world("refusals");
+    let unknown = tools.run("teleport", &json!({}));
+    assert!(unknown.is_error && unknown.output.contains("no tool named teleport") && unknown.output.contains("shell, edit"), "{}", unknown.output);
+    let missing = tools.run("shell", &json!({}));
+    assert!(missing.is_error && missing.output.contains("command"), "{}", missing.output);
+    let action = tools.run("edit", &json!({"action": "erase", "path": "x"}));
+    assert!(action.is_error && action.output.contains("view, create, replace, insert"), "{}", action.output);
+    let wrong = tools.run("edit", &json!({"action": "insert", "path": "src/lib.txt", "after_line": 99, "text": "x"}));
+    assert!(wrong.is_error && wrong.output.contains("4 lines"), "{}", wrong.output);
+}
+
+#[test]
+fn a_long_output_is_cut_and_says_so() {
+    let (_, mut tools) = world("long");
+    let r = tools.run("shell", &json!({"command": "yes 0123456789 | head -c 200000"}));
+    assert!(r.output.len() < 40_000, "{}", r.output.len());
+    assert!(r.output.contains("bytes of output cut"), "{}", &r.output[r.output.len() - 200..]);
+}
+
+/// The keywords the server's grammar engine accepts in a tool's schema (nbxgrammar's documented subset, with the
+/// annotations it ignores): a tool whose schema uses another one cannot be FORCED by the server — the request is
+/// refused by name (seen live 2026-11-11: "tools: unsupported: the keyword \"minimum\"").
+const FORCEABLE: [&str; 13] = ["type", "properties", "required", "additionalProperties", "items", "minItems", "maxItems", "enum", "const",
+                               "anyOf", "$ref", "$defs", "description"];
+
+fn keywords(schema: &serde_json::Value, found: &mut Vec<String>) {
+    match schema {
+        serde_json::Value::Object(map) => {
+            for (key, value) in map {
+                found.push(key.clone());
+                if key == "properties" || key == "$defs" {
+                    for sub in value.as_object().into_iter().flatten() {
+                        keywords(sub.1, found);          // property NAMES are not keywords
+                    }
+                } else {
+                    keywords(value, found);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|i| keywords(i, found)),
+        _ => {}
+    }
+}
+
+#[test]
+fn every_tools_schema_can_be_forced_by_the_servers_grammar() {
+    let (_, tools) = world("forceable");
+    for spec in tools.specs() {
+        let mut found = Vec::new();
+        keywords(&spec.parameters, &mut found);
+        found.retain(|k| !FORCEABLE.contains(&k.as_str()));
+        assert!(found.is_empty(), "{}: its schema uses {found:?}, which the grammar engine refuses", spec.name);
+        assert_eq!(spec.parameters["additionalProperties"], false, "{}", spec.name);
+    }
+}

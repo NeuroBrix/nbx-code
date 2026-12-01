@@ -1,0 +1,17 @@
+[package]
+name = "nibux-loop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nibux-api = { path = "../nibux-api" }
+nibux-context = { path = "../nibux-context" }
+nibux-journal = { path = "../nibux-journal" }
+nibux-permissions = { path = "../nibux-permissions" }
+nibux-tools = { path = "../nibux-tools" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

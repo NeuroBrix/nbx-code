@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/nibux-journal", "crates/nibux-tls", "crates/nibux-api", "crates/nibux-sandbox", "crates/nibux-proxy", "crates/nibux-permissions", "crates/nibux-tools", "crates/nibux-context", "crates/nibux-memory", "crates/nibux-loop", "crates/nibux-view", "crates/nibux-mcp", "crates/nibux-hooks", "crates/nibux-trust", "crates/nibux-agents", "crates/nibux"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# TLS, in the brick nibux-tls only (design page §34); rcgen makes the tests' certificates
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7.1"
+webpki-roots = "1.0.12"
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+
+[workspace.lints.clippy]
+too_many_lines = "deny"
+
+[profile.release]
+strip = true      # the binary shipped (tarball and wheel alike, design page §33): no symbol table

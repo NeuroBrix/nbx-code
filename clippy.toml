@@ -1,0 +1,3 @@
+# The longest a function may be, in code lines (clippy::too_many_lines, denied): nbxgrammar's limit, taken as NBX
+# Code's starting one (NeuroBrix's bricks rule: no catch-all function; the limit never rises).
+too-many-lines-threshold = 53

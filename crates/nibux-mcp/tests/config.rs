@@ -1,0 +1,84 @@
+//! The config: `mcp.json`'s shape, its refusals by name, the project overriding the user.
+use nibux_mcp::{Config, Override, Spec};
+use std::fs;
+
+#[test]
+fn a_stdio_and_an_http_entry_are_read() {
+    let text = r#"{"mcpServers": {
+        "git": {"command": "mcp-git", "args": ["--repo", "."], "env": {"LOG": "info"}},
+        "web_2": {"url": "http://127.0.0.1:8080/mcp", "headers": {"X-Team": "a"}},
+        "bare": {"command": "tool"}}}"#;
+    let entries = Config::parse(text, "/u/.nibux/mcp.json").unwrap();
+    let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["bare", "git", "web_2"]);
+    assert_eq!(entries[0].spec, Spec::Stdio { command: "tool".to_string(), args: vec![], env: vec![] });
+    assert_eq!(entries[1].spec, Spec::Stdio { command: "mcp-git".to_string(), args: vec!["--repo".to_string(), ".".to_string()],
+                                              env: vec![("LOG".to_string(), "info".to_string())] });
+    assert_eq!(entries[2].spec, Spec::Http { url: "http://127.0.0.1:8080/mcp".to_string(), headers: vec![("X-Team".to_string(), "a".to_string())] });
+    assert!(entries.iter().all(|e| e.source == "/u/.nibux/mcp.json"));
+    assert_eq!(Config::parse(r#"{"mcpServers": {}}"#, "f").unwrap(), vec![]);
+}
+
+#[test]
+fn a_malformed_file_or_entry_is_refused_by_name_with_the_file_the_server_and_what_is_wrong() {
+    let cases = [
+        ("not json", "f.json: not JSON"),
+        (r#"{"servers": {}}"#, "f.json: no object `mcpServers`"),
+        (r#"{"mcpServers": []}"#, "f.json: no object `mcpServers`"),
+        (r#"{"mcpServers": {"a": 1}}"#, "f.json: server \"a\": not an object"),
+        (r#"{"mcpServers": {"a": {"command": "x", "url": "http://h/"}}}"#, "f.json: server \"a\": both `command` and `url`"),
+        (r#"{"mcpServers": {"a": {"args": []}}}"#, "f.json: server \"a\": neither `command` nor `url`"),
+        (r#"{"mcpServers": {"a": {"command": ""}}}"#, "f.json: server \"a\": `command` is empty"),
+        (r#"{"mcpServers": {"a": {"command": 3}}}"#, "f.json: server \"a\": `command` is not a string"),
+        (r#"{"mcpServers": {"a": {"command": "x", "args": "-v"}}}"#, "f.json: server \"a\": `args` is not a list of strings"),
+        (r#"{"mcpServers": {"a": {"command": "x", "args": [1]}}}"#, "f.json: server \"a\": `args` is not a list of strings"),
+        (r#"{"mcpServers": {"a": {"command": "x", "env": {"K": 1}}}}"#, "f.json: server \"a\": `env` is not an object of strings"),
+        (r#"{"mcpServers": {"a": {"url": "http://h/", "headers": ["x"]}}}"#, "f.json: server \"a\": `headers` is not an object of strings"),
+        (r#"{"mcpServers": {"a": {"url": "http://h/", "args": []}}}"#, "f.json: server \"a\": `args` belongs to a `command` server"),
+        (r#"{"mcpServers": {"a": {"command": "x", "colour": "red"}}}"#, "f.json: server \"a\": no field `colour`"),
+        (r#"{"mcpServers": {"my server": {"command": "x"}}}"#, "f.json: server \"my server\": a name holds only A-Z a-z 0-9 _ -"),
+        (r#"{"mcpServers": {"": {"command": "x"}}}"#, "f.json: server \"\": a name holds only A-Z a-z 0-9 _ -"),
+    ];
+    for (text, said) in cases {
+        let refused = Config::parse(text, "f.json").unwrap_err();
+        assert!(refused.starts_with(said), "{text}\n  said: {refused}\n  want: {said}");
+    }
+}
+
+#[test]
+fn a_project_entry_overrides_a_user_entry_of_the_same_name_and_the_override_is_kept() {
+    let dir = std::env::temp_dir().join(format!("nibux-mcp-config-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let (user, project, absent) = (dir.join("user.json"), dir.join("project.json"), dir.join("absent.json"));
+    fs::write(&user, r#"{"mcpServers": {"git": {"command": "user-git"}, "notes": {"command": "notes"}}}"#).unwrap();
+    fs::write(&project, r#"{"mcpServers": {"git": {"url": "http://127.0.0.1:9/mcp"}}}"#).unwrap();
+    let config = Config::load(&[user.clone(), absent, project.clone()]).unwrap();
+    let names: Vec<(&str, &str)> = config.servers.iter().map(|e| (e.name.as_str(), e.source.as_str())).collect();
+    let (u, p) = (user.display().to_string(), project.display().to_string());
+    assert_eq!(names, [("notes", u.as_str()), ("git", p.as_str())]);
+    assert!(matches!(config.servers[1].spec, Spec::Http { .. }), "the project's entry, whole");
+    assert_eq!(config.overridden, [Override { name: "git".to_string(), by: p.clone(), over: u.clone() }]);
+    fs::write(&project, "{").unwrap();
+    let refused = Config::load(&[user, project]).unwrap_err();
+    assert!(refused.starts_with(&format!("{p}: not JSON")), "a malformed file stops the load by name: {refused}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_plugins_server_whose_composed_name_is_taken_is_refused_by_name_and_the_earlier_kept() {
+    let entry = |name: &str, source: &str| Config::parse(&format!(r#"{{"mcpServers": {{"{name}": {{"command": "x"}}}}}}"#), source).unwrap();
+    let config = Config::none()
+        .then(entry("kit-sh", "project mcp.json"))
+        .then_plugin("a-b", entry("c", "user plugin a-b"))
+        .then_plugin("a", entry("b-c", "project plugin a"))
+        .then_plugin("kit", entry("sh", "plugin kit"))
+        .then_plugin("kit", entry("web", "plugin kit"));
+    let names: Vec<(&str, &str)> = config.servers.iter().map(|e| (e.name.as_str(), e.source.as_str())).collect();
+    assert_eq!(names, [("kit-sh", "project mcp.json"), ("a-b-c", "user plugin a-b"), ("kit-web", "plugin kit")]);
+    assert!(config.overridden.is_empty(), "never an override: {:?}", config.overridden);
+    let refused: Vec<&str> = config.refused.iter().map(|(server, _)| server.as_str()).collect();
+    assert_eq!(refused, ["a-b-c", "kit-sh"]);
+    let why = &config.refused[0].1;
+    assert!(why.contains("project plugin a") && why.contains("user plugin a-b"), "the file and the one it would have replaced: {why}");
+}

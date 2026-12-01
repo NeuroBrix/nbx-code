@@ -1,0 +1,247 @@
+//! The API client against a scripted local server: what it sends, what it reads, what it refuses, how it stops.
+use nibux_api::{ApiError, Cancel, Delta, Finish, HttpTransport, Request, Timeouts, Transport};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// A server that accepts ONE connection, hands the request (head, body) to the test, then lets `respond` write.
+fn serve(respond: impl FnOnce(&mut TcpStream) + Send + 'static) -> (String, mpsc::Receiver<(String, Value)>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let (mut head, mut length) = (String::new(), 0usize);
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if line == "\r\n" || line.is_empty() {
+                break;
+            }
+            if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = v.trim().parse().unwrap();
+            }
+            head.push_str(&line);
+        }
+        let mut body = vec![0u8; length];
+        reader.read_exact(&mut body).unwrap();
+        let _ = tx.send((head, serde_json::from_slice(&body).unwrap_or(Value::Null)));
+        respond(&mut stream);
+    });
+    (url, rx)
+}
+
+fn sse(events: &[Value]) -> String {
+    let mut body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+    body.push_str("data: [DONE]\n\n");
+    format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}")
+}
+
+fn chunk(delta: Value, finish: Value) -> Value {
+    json!({"id": "chatcmpl-1", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
+}
+
+fn request() -> Request {
+    Request { model: "granite".to_string(), messages: vec![json!({"role": "user", "content": "hi"})],
+              tools: vec![json!({"type": "function", "function": {"name": "shell", "parameters": {"type": "object"}}})],
+              max_tokens: Some(64), temperature: Some(0.0), tool_choice: None, one_call_a_turn: false }
+}
+
+fn quick() -> Timeouts {
+    Timeouts { connect: Duration::from_secs(2), first_byte: Duration::from_secs(2), between_bytes: Duration::from_millis(400) }
+}
+
+fn complete(url: &str, key: Option<&str>) -> (Result<nibux_api::Completion, ApiError>, Vec<Delta>) {
+    let transport = HttpTransport::new(url, key.map(str::to_string), quick()).unwrap();
+    let mut seen = Vec::new();
+    let done = transport.complete(&request(), &mut |d: &Delta| seen.push(d.clone()), &Cancel::new());
+    (done, seen)
+}
+
+#[test]
+fn a_streamed_answer_is_read_delta_by_delta_with_its_usage_and_stop_reason() {
+    let (url, sent) = serve(|s| {
+        let body = sse(&[chunk(json!({"role": "assistant"}), Value::Null), chunk(json!({"content": "Hel"}), Value::Null),
+                         chunk(json!({"content": "lo"}), Value::Null), chunk(json!({}), json!("stop")),
+                         json!({"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9}})]);
+        s.write_all(body.as_bytes()).unwrap();
+    });
+    let (done, seen) = complete(&url, Some("secret-key"));
+    let done = done.unwrap();
+    assert_eq!(seen, vec![Delta::Text("Hel".to_string()), Delta::Text("lo".to_string())]);
+    assert_eq!((done.content.as_str(), done.finish.clone(), done.tool_calls.len()), ("Hello", Finish::Stop, 0));
+    assert_eq!(done.usage.map(|u| (u.prompt_tokens, u.completion_tokens)), Some((7, 2)));
+    let (head, body) = sent.recv().unwrap();
+    assert!(head.starts_with("POST /v1/chat/completions HTTP/1.1\r\n"), "{head}");
+    assert!(head.contains("Authorization: Bearer secret-key\r\n") && head.contains("Host: 127.0.0.1"), "{head}");
+    assert_eq!(body["model"], "granite");
+    assert_eq!((body["stream"].clone(), body["stream_options"]["include_usage"].clone()), (json!(true), json!(true)));
+    assert_eq!((body["max_tokens"].clone(), body["temperature"].clone()), (json!(64), json!(0.0)));
+    assert_eq!(body["tools"][0]["function"]["name"], "shell");
+    assert_eq!(body["messages"][0]["content"], "hi");
+}
+
+#[test]
+fn no_key_means_no_authorization_header_and_no_tools_means_no_tools_field() {
+    let (url, sent) = serve(|s| s.write_all(sse(&[chunk(json!({"content": "x"}), json!("stop"))]).as_bytes()).unwrap());
+    let transport = HttpTransport::new(&url, None, quick()).unwrap();
+    let mut req = request();
+    req.tools.clear();
+    transport.complete(&req, &mut |_| {}, &Cancel::new()).unwrap();
+    let (head, body) = sent.recv().unwrap();
+    assert!(!head.to_ascii_lowercase().contains("authorization"), "{head}");
+    assert!(body.get("tools").is_none(), "{body}");
+}
+
+#[test]
+fn a_tool_call_is_read_whole_in_one_delta_or_in_fragments() {
+    let whole = vec![chunk(json!({"tool_calls": [{"index": 0, "id": "call_1", "type": "function",
+                                 "function": {"name": "shell", "arguments": "{\"command\":\"ls\"}"}}]}), Value::Null),
+                     chunk(json!({}), json!("tool_calls"))];
+    let pieces = vec![chunk(json!({"tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "shell", "arguments": ""}}]}), Value::Null),
+                      chunk(json!({"tool_calls": [{"index": 0, "function": {"arguments": "{\"comm"}}]}), Value::Null),
+                      chunk(json!({"tool_calls": [{"index": 0, "function": {"arguments": "and\":\"ls\"}"}}]}), Value::Null),
+                      chunk(json!({}), json!("tool_calls"))];
+    for events in [whole, pieces] {
+        let (url, _sent) = serve(move |s| s.write_all(sse(&events).as_bytes()).unwrap());
+        let (done, seen) = complete(&url, None);
+        let done = done.unwrap();
+        assert_eq!(done.finish, Finish::ToolCalls);
+        assert_eq!(done.tool_calls.len(), 1);
+        let call = &done.tool_calls[0];
+        assert_eq!((call.id.as_str(), call.name.as_str(), call.arguments.as_str()), ("call_1", "shell", "{\"command\":\"ls\"}"));
+        assert_eq!(seen, vec![Delta::ToolCall(call.clone())], "a call is announced once, whole");
+    }
+}
+
+#[test]
+fn a_turn_cut_by_the_token_bound_says_length() {
+    let (url, _sent) = serve(|s| s.write_all(sse(&[chunk(json!({"content": "half an ans"}), json!("length"))]).as_bytes()).unwrap());
+    assert_eq!(complete(&url, None).0.unwrap().finish, Finish::Length);
+}
+
+#[test]
+fn a_chunked_body_is_read_like_a_plain_one() {
+    let (url, _sent) = serve(|s| {
+        let a = format!("data: {}\n\n", chunk(json!({"content": "one "}), Value::Null));
+        let b = format!("data: {}\n\ndata: [DONE]\n\n", chunk(json!({"content": "two"}), json!("stop")));
+        let (b1, b2) = b.split_at(17);
+        let mut out = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n".to_string();
+        for part in [a.as_str(), b1, b2] {
+            out.push_str(&format!("{:x}\r\n{part}\r\n", part.len()));
+        }
+        out.push_str("0\r\n\r\n");
+        s.write_all(out.as_bytes()).unwrap();
+    });
+    assert_eq!(complete(&url, None).0.unwrap().content, "one two");
+}
+
+#[test]
+fn a_refusal_of_the_server_is_returned_whole() {
+    let (url, _sent) = serve(|s| {
+        let body = json!({"error": {"message": "this model's template declares no tool contract: `tools` is refused",
+                                    "type": "invalid_request_error", "param": "tools", "code": "unsupported"}}).to_string();
+        s.write_all(format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+    });
+    match complete(&url, None).0 {
+        Err(ApiError::Refused { status, message, param, code }) => {
+            assert_eq!(status, 400);
+            assert_eq!(message, "this model's template declares no tool contract: `tools` is refused");
+            assert_eq!((param.as_deref(), code.as_deref()), (Some("tools"), Some("unsupported")));
+        }
+        other => panic!("a refusal must come back as the server said it, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_cancel_from_another_thread_ends_the_read_at_once_and_the_server_sees_the_connection_close() {
+    let (closed_tx, closed_rx) = mpsc::channel();
+    let (url, _sent) = serve(move |s| {
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+        s.write_all(format!("{head}data: {}\n\n", chunk(json!({"content": "thinking"}), Value::Null)).as_bytes()).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut probe = [0u8; 1];
+        let n = s.read(&mut probe);                                   // returns 0 when the client closes
+        let _ = closed_tx.send(matches!(n, Ok(0)));
+    });
+    let mut timeouts = quick();
+    timeouts.between_bytes = Duration::from_secs(30);                 // the cancel must not be the timeout
+    let transport = HttpTransport::new(&url, None, timeouts).unwrap();
+    let cancel = Cancel::new();
+    let handle = cancel.clone();
+    let stopper = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(300));
+        handle.cancel();
+    });
+    let started = Instant::now();
+    let mut seen = Vec::new();
+    let done = transport.complete(&request(), &mut |d: &Delta| seen.push(d.clone()), &cancel);
+    stopper.join().unwrap();
+    assert!(matches!(done, Err(ApiError::Cancelled)), "{done:?}");
+    assert!(started.elapsed() < Duration::from_secs(3), "the read did not end at the cancel: {:?}", started.elapsed());
+    assert_eq!(seen, vec![Delta::Text("thinking".to_string())], "what was read before the cancel was delivered");
+    assert_eq!(closed_rx.recv_timeout(Duration::from_secs(6)), Ok(true), "the server must see the connection close");
+}
+
+#[test]
+fn a_cancel_given_before_the_call_sends_nothing() {
+    let cancel = Cancel::new();
+    cancel.cancel();
+    let transport = HttpTransport::new("http://127.0.0.1:9/v1", None, quick()).unwrap();
+    assert!(matches!(transport.complete(&request(), &mut |_| {}, &cancel), Err(ApiError::Cancelled)));
+}
+
+#[test]
+fn a_server_that_stops_talking_is_a_timeout_that_says_which() {
+    let (url, _sent) = serve(|s| {
+        s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {}\n\n", chunk(json!({"content": "a"}), Value::Null)).as_bytes()).unwrap();
+        thread::sleep(Duration::from_secs(3));
+    });
+    match complete(&url, None).0 {
+        Err(ApiError::Timeout(which)) => assert!(which.contains("between"), "{which}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_stream_that_ends_without_its_end_is_not_a_completion() {
+    let (url, _sent) = serve(|s| {
+        s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {}\n\n", chunk(json!({"content": "cut"}), Value::Null)).as_bytes()).unwrap();
+    });
+    assert!(matches!(complete(&url, None).0, Err(ApiError::Protocol(_))), "a cut stream must not pass for a whole answer");
+}
+
+#[test]
+fn an_address_this_transport_cannot_speak_to_is_refused_by_name() {
+    let ftp = HttpTransport::new("ftp://api.example.com/v1", None, quick()).unwrap_err();
+    assert!(ftp.to_string().contains("https://") && ftp.to_string().contains("http://"), "{ftp}");
+    assert!(HttpTransport::new("127.0.0.1:8765", None, quick()).is_err());
+    assert!(HttpTransport::new("http://127.0.0.1:notaport/v1", None, quick()).is_err());
+}
+
+#[test]
+fn nobody_listening_is_a_connection_error_not_a_hang() {
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let transport = HttpTransport::new(&format!("http://127.0.0.1:{port}/v1"), None, quick()).unwrap();
+    assert!(matches!(transport.complete(&request(), &mut |_| {}, &Cancel::new()), Err(ApiError::Connect(_))));
+}
+
+#[test]
+fn a_required_call_and_one_call_a_turn_are_asked_of_the_server_and_only_then() {
+    let (url, sent) = serve(|s| s.write_all(sse(&[chunk(json!({"content": "x"}), json!("stop"))]).as_bytes()).unwrap());
+    let transport = HttpTransport::new(&url, None, quick()).unwrap();
+    let mut req = request();
+    req.tool_choice = Some("required".to_string());
+    req.one_call_a_turn = true;
+    transport.complete(&req, &mut |_| {}, &Cancel::new()).unwrap();
+    let (_, body) = sent.recv().unwrap();
+    assert_eq!((body["tool_choice"].clone(), body["parallel_tool_calls"].clone()), (json!("required"), json!(false)));
+    let (url, sent) = serve(|s| s.write_all(sse(&[chunk(json!({"content": "x"}), json!("stop"))]).as_bytes()).unwrap());
+    HttpTransport::new(&url, None, quick()).unwrap().complete(&request(), &mut |_| {}, &Cancel::new()).unwrap();
+    let (_, body) = sent.recv().unwrap();
+    assert!(body.get("tool_choice").is_none() && body.get("parallel_tool_calls").is_none(), "{body}");
+}

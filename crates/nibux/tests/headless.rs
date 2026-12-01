@@ -1,0 +1,508 @@
+//! The `nibux` command, headless, against a scripted server: a task run end to end in a real sandbox.
+#![cfg(any(target_os = "macos", target_os = "linux"))]
+use serde_json::{json, Value};
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+use std::thread;
+
+/// A server that answers each connection with the next scripted completion (as an event stream).
+fn server(answers: Vec<Value>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    thread::spawn(move || {
+        for answer in answers {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() { break; }
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") { length = v.trim().parse().unwrap(); }
+            }
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body).unwrap();
+            let finish = if answer["tool_calls"].is_array() { "tool_calls" } else { "stop" };
+            let chunk = json!({"choices": [{"index": 0, "delta": answer, "finish_reason": finish}]});
+            let usage = json!({"choices": [], "usage": {"prompt_tokens": 50, "completion_tokens": 10}});
+            let out = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {chunk}\n\ndata: {usage}\n\ndata: [DONE]\n\n");
+            stream.write_all(out.as_bytes()).unwrap();
+        }
+    });
+    url
+}
+
+fn call(id: &str, name: &str, arguments: Value) -> Value {
+    json!({"tool_calls": [{"index": 0, "id": id, "type": "function", "function": {"name": name, "arguments": arguments.to_string()}}]})
+}
+
+fn project(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("nibux-bin-{}-{}", name, std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
+    dir.canonicalize().unwrap()
+}
+
+/// `nibux` in a test project. These projects are the person's own: an `exec` trusts their `.nibux/` for its run
+/// (design page §29); the trust itself is tested in `tests/trust.rs`.
+fn nibux(project: &PathBuf, args: &[&str]) -> Output {
+    let trust: &[&str] = if args.first() == Some(&"exec") { &["--trust-project"] } else { &[] };
+    Command::new(env!("CARGO_BIN_EXE_nibux")).args(args).args(trust).current_dir(project).output().unwrap()
+}
+
+fn lines(out: &Output) -> Vec<Value> {
+    String::from_utf8_lossy(&out.stdout).lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not a JSON line ({e}): {l}"))).collect()
+}
+
+#[test]
+fn a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verifies() {
+    let p = project("task");
+    let url = server(vec![call("c1", "shell", json!({"command": "cat notes.txt && echo made > made.txt"})),
+                          call("c2", "edit", json!({"action": "replace", "path": "notes.txt", "old": "alpha", "new": "beta"})),
+                          json!({"content": "Done: made.txt written, notes.txt changed."})]);
+    let out = nibux(&p, &["exec", "Write made.txt and change notes.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--tools", "minimal"]);
+    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), "made\n");
+    assert_eq!(fs::read_to_string(p.join("notes.txt")).unwrap(), "beta\n");
+    let events = lines(&out);
+    let last = events.last().unwrap();
+    assert_eq!((last["event"].clone(), last["outcome"].clone()), (json!("end"), json!("done")));
+    assert_eq!(last["answer"], "Done: made.txt written, notes.txt changed.");
+    assert!(events.iter().all(|e| e["level"] == "project"), "every line says the level the session runs at");
+    assert!(events.iter().any(|e| e["event"] == "result" && e["tool"] == "shell" && e["output"].as_str().unwrap().contains("alpha")));
+    let session = last["session"].as_str().unwrap().to_string();
+    assert!(session.starts_with(p.join(".nibux/sessions").to_str().unwrap()), "{session}");
+    assert_eq!(fs::read_to_string(p.join(".nibux/.gitignore")).unwrap(), "sessions/\n*.local.*\n");
+    let verified = nibux(&p, &["verify", &session, "--approve", "free"]);
+    assert_eq!(verified.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&verified.stdout), String::from_utf8_lossy(&verified.stderr));
+    assert_eq!(lines(&verified).last().unwrap()["verified"], true, "the record says minimal: verify replays with the minimal set");
+    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), "made\n", "verify runs nothing");
+    let other = nibux(&p, &["verify", &session, "--approve", "all"]);
+    assert_eq!(other.status.code(), Some(1), "a session recorded under one mode does not verify under another");
+}
+
+#[test]
+fn without_a_human_a_call_that_asks_is_refused_and_the_model_is_told_how_it_would_be_allowed() {
+    let p = project("ask");
+    let url = server(vec![call("c1", "shell", json!({"command": "echo made > made.txt"})), json!({"content": "I could not run it."})]);
+    let out = nibux(&p, &["exec", "Write made.txt.", "--base-url", &url, "--model", "scripted"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(!p.join("made.txt").exists(), "the default mode asks for a process; nobody is there to say yes");
+    let refused = lines(&out).into_iter().find(|e| e["event"] == "result").unwrap();
+    assert!(refused["is_error"] == true && refused["output"].as_str().unwrap().contains("refused"), "{refused}");
+}
+
+#[test]
+fn the_host_mode_is_refused_by_name_and_nothing_runs() {
+    let p = project("host");
+    for level in ["host", "full"] {
+        let out = nibux(&p, &["exec", "anything", "--base-url", "http://127.0.0.1:9/v1", "--model", "m", "--level", level]);
+        assert_eq!(out.status.code(), Some(64), "{level}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("the host mode is not available in this build"), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(!p.join(".nibux").exists(), "a refused launch starts no session");
+    }
+}
+
+#[test]
+fn a_home_that_disagrees_with_the_user_database_is_refused_by_name() {
+    let p = project("home");
+    let out = Command::new(env!("CARGO_BIN_EXE_nibux")).args(["exec", "anything", "--base-url", "http://127.0.0.1:9/v1", "--model", "m"])
+        .current_dir(&p).env("HOME", p.join("forged-home")).output().unwrap();
+    assert_eq!(out.status.code(), Some(64));
+    let said = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(said.contains("HOME") && said.contains("user database"), "{said}");
+}
+
+#[test]
+fn what_is_not_a_command_or_lacks_an_argument_is_refused_with_the_usage() {
+    let p = project("usage");
+    for args in [vec![], vec!["dance"], vec!["exec", "task", "--model", "m"], vec!["exec", "task", "--base-url", "http://x/v1", "--model", "m", "--approve", "yolo"]] {
+        let out = nibux(&p, &args);
+        assert_eq!(out.status.code(), Some(64), "{args:?}");
+        assert!(!String::from_utf8_lossy(&out.stderr).is_empty());
+    }
+}
+
+#[test]
+fn a_server_refusal_ends_the_task_with_the_servers_words_and_its_own_exit_code() {
+    let p = project("refusal");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buffer = [0u8; 8192];
+        let _ = stream.read(&mut buffer);
+        let body = json!({"error": {"message": "`tools` is refused for this model", "type": "invalid_request_error"}}).to_string();
+        stream.write_all(format!("HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+    });
+    let out = nibux(&p, &["exec", "anything", "--base-url", &url, "--model", "m", "--approve", "free"]);
+    assert_eq!(out.status.code(), Some(4));
+    let last = lines(&out).pop().unwrap();
+    assert!(last["outcome"] == "failed" && last["why"].as_str().unwrap().contains("`tools` is refused for this model"), "{last}");
+}
+
+#[test]
+fn a_model_that_repeats_one_call_is_stopped_as_stuck_with_its_own_exit_code_and_the_session_verifies() {
+    let p = project("stuck");
+    let same = |id: &str| call(id, "shell", json!({"command": "wc -l notes.txt"}));
+    let url = server(vec![same("c1"), same("c2"), same("c3"), same("c4")]);
+    let out = nibux(&p, &["exec", "Count the lines.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--plan", "off"]);
+    assert_eq!(out.status.code(), Some(6), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let events = lines(&out);
+    let last = events.last().unwrap();
+    assert_eq!(last["outcome"], "stuck");
+    assert!(last["why"].as_str().unwrap().contains("3 times") && last["why"].as_str().unwrap().contains("wc -l notes.txt"), "{last}");
+    assert_eq!(events.iter().filter(|e| e["event"] == "result").count(), 3, "three runs, no fourth");
+    let session = last["session"].as_str().unwrap().to_string();
+    let recorded = fs::read_to_string(&session).unwrap();
+    assert!(recorded.lines().next().unwrap().contains("\"plan\":false"), "the session's header says whether a plan is kept");
+    let verified = nibux(&p, &["verify", &session, "--approve", "free", "--plan", "off"]);
+    assert_eq!(verified.status.code(), Some(0), "{}", String::from_utf8_lossy(&verified.stdout));
+    let other = nibux(&p, &["verify", &session, "--approve", "free"]);
+    assert_eq!(other.status.code(), Some(1), "a session that kept no plan does not verify as one that did (the declarations differ)");
+    let bad = nibux(&p, &["exec", "x", "--base-url", &url, "--model", "m", "--plan", "maybe"]);
+    assert_eq!(bad.status.code(), Some(64));
+}
+
+fn nibux_typing(project: &PathBuf, args: &[&str], typed: &str) -> Output {
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nibux")).args(args).current_dir(project)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(typed.as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_human_watches_a_session_answers_a_call_that_asks_and_continues_it() {
+    let p = project("chat");
+    let url = server(vec![call("c1", "shell", json!({"command": "echo made > made.txt"})), json!({"content": "Written."}),
+                          call("c2", "shell", json!({"command": "echo no > refused.txt"})), json!({"content": "I did not write it."})]);
+    let out = nibux_typing(&p, &["chat", "--base-url", &url, "--model", "scripted"],
+                           "Write made.txt.\ny\n\nNow write refused.txt.\nn\n/quit\n");
+    let shown = String::from_utf8_lossy(&out.stdout).to_string();
+    assert_eq!(out.status.code(), Some(0), "{shown}{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(fs::read_to_string(p.join("made.txt")).unwrap(), "made\n", "allowed on y");
+    assert!(!p.join("refused.txt").exists(), "refused on n");
+    assert!(shown.contains("▸ shell  echo made > made.txt") && shown.contains("Written.") && shown.contains("I did not write it."), "{shown}");
+    assert!(shown.contains("? allow shell  echo made > made.txt\n") && shown.contains("· sandbox project"), "{shown}");
+    assert!(!shown.contains("allow shell  {"), "the question shows the command, not the arguments' JSON: {shown}");
+    assert!(!shown.contains("{\"event\""), "a person reads text, not JSON lines: {shown}");
+    let session = shown.lines().rev().find_map(|l| l.strip_prefix("session: ")).unwrap().to_string();
+    assert_eq!(fs::read_to_string(&session).unwrap().matches("\"kind\":\"user\"").count(), 2, "one journal, two messages");
+    let verified = nibux(&p, &["verify", &session]);
+    assert_eq!(verified.status.code(), Some(0), "{}", String::from_utf8_lossy(&verified.stdout));
+}
+
+#[test]
+fn exec_shows_one_task_as_text_when_asked() {
+    let p = project("view");
+    let url = server(vec![call("c1", "shell", json!({"command": "cat notes.txt"})), json!({"content": "It says alpha."})]);
+    let out = nibux(&p, &["exec", "Read notes.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--view", "text"]);
+    assert_eq!(out.status.code(), Some(0));
+    let shown = String::from_utf8_lossy(&out.stdout);
+    assert!(shown.contains("▸ shell  cat notes.txt\n│ alpha\n") && shown.contains("It says alpha."), "{shown}");
+    // the banner names the server it was given, never an engine it cannot know (found writing the docs on llama.cpp)
+    let place = url.trim_start_matches("http://").trim_end_matches("/v1");
+    assert!(shown.contains(&format!("scripted · server {place} · sandbox project")) && !shown.contains("NeuroBrix"), "{shown}");
+}
+
+#[test]
+fn a_server_that_says_nothing_is_left_after_the_wait_the_session_was_given() {
+    let p = project("wait");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        thread::sleep(std::time::Duration::from_secs(6));           // accepts, then says nothing
+        drop(stream);
+    });
+    let started = std::time::Instant::now();
+    let out = nibux(&p, &["exec", "Do it.", "--base-url", &url, "--model", "m", "--wait-first", "1", "--wait-between", "1"]);
+    assert_eq!(out.status.code(), Some(4));
+    assert!(started.elapsed().as_secs() < 5, "the bound given is the bound kept: {:?}", started.elapsed());
+    assert!(lines(&out).last().unwrap()["why"].as_str().unwrap().contains("did not answer in time"));
+}
+
+#[test]
+fn the_full_tool_set_runs_one_tool_per_action_and_verify_takes_the_set_from_the_record() {
+    let p = project("full");
+    let url = server(vec![call("c1", "read", json!({"path": "notes.txt"})),
+                          call("c2", "replace", json!({"path": "notes.txt", "old": "alpha", "new": "beta"})),
+                          json!({"content": "Changed."})]);
+    let out = nibux(&p, &["exec", "Change the notes.", "--base-url", &url, "--model", "scripted", "--approve", "free"]);
+    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(fs::read_to_string(p.join("notes.txt")).unwrap(), "beta\n");
+    let session = lines(&out).last().unwrap()["session"].as_str().unwrap().to_string();
+    let header: Value = serde_json::from_str(fs::read_to_string(&session).unwrap().lines().next().unwrap()).unwrap();
+    assert_eq!(header["data"]["header"]["tools"], "full", "the full set is the default");
+    let verified = nibux(&p, &["verify", &session, "--approve", "free"]);
+    assert_eq!(lines(&verified).last().unwrap()["verified"], true, "no --tools at verify: the record says full");
+    let bad = nibux(&p, &["exec", "x", "--base-url", &url, "--model", "m", "--tools", "every"]);
+    assert_eq!(bad.status.code(), Some(64));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("no --tools \"every\""));
+}
+
+#[test]
+fn a_project_rule_lets_the_tests_run_without_a_human_and_a_malformed_rules_file_stops_the_session() {
+    let p = project("rules");
+    fs::create_dir_all(p.join(".nibux")).unwrap();
+    fs::write(p.join(".nibux/rules.json"), r#"{"rules": [{"tool": "shell", "pattern": "echo made*", "verdict": "allow"}]}"#).unwrap();
+    let url = server(vec![call("c1", "shell", json!({"command": "echo made > made.txt"})), json!({"content": "Made."})]);
+    let out = nibux(&p, &["exec", "Write made.txt.", "--base-url", &url, "--model", "scripted"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert!(!p.join("made.txt").exists(), "a redirection is a chain: an allow rule never matches it, the mode asks, nobody answers");
+    let url = server(vec![call("c1", "shell", json!({"command": "echo made"})), json!({"content": "Said."})]);
+    let out = nibux(&p, &["exec", "Say made.", "--base-url", &url, "--model", "scripted"]);
+    let decision = lines(&out).into_iter().find(|e| e["event"] == "decision").unwrap();
+    assert_eq!(decision["verdict"], "allow", "{decision}");
+    assert!(decision["rule"].as_str().unwrap().contains(".nibux/rules.json"), "{decision}");
+    fs::write(p.join(".nibux/rules.json"), r#"{"rules": [{"tool": "shell", "verdict": "allow"}]}"#).unwrap();
+    let out = nibux(&p, &["exec", "x", "--base-url", &url, "--model", "m"]);
+    assert_eq!(out.status.code(), Some(64), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("rule 0 has no string `pattern`"));
+}
+
+#[test]
+fn ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits() {
+    let p = project("interrupt");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    thread::spawn(move || {
+        let held: Vec<_> = listener.incoming().take(1).collect();     // the request is read and never answered
+        thread::sleep(std::time::Duration::from_secs(30));
+        drop(held);
+    });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_nibux")).args(["chat", "--base-url", &url, "--model", "m"])
+        .current_dir(&p).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"Take your time.\n").unwrap();
+    thread::sleep(std::time::Duration::from_millis(1500));
+    let interrupt = |pid: u32| Command::new("/bin/kill").args(["-INT", &pid.to_string()]).status().unwrap();
+    interrupt(child.id());
+    thread::sleep(std::time::Duration::from_millis(800));
+    stdin.write_all(b"/quit\n").unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    let shown = String::from_utf8_lossy(&out.stdout).to_string();
+    assert_eq!(out.status.code(), Some(0), "the session went on to /quit: {shown}");
+    assert!(shown.contains("interrupted: the task stops") && shown.contains("cancelled"), "{shown}");
+    let session = shown.lines().rev().find_map(|l| l.strip_prefix("session: ")).unwrap().to_string();
+    assert!(fs::read_to_string(&session).unwrap().contains("\"what\":\"cancelled\""), "the journal holds the cancellation");
+
+    let mut idle = Command::new(env!("CARGO_BIN_EXE_nibux")).args(["chat", "--base-url", &url, "--model", "m"])
+        .current_dir(&p).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let held = idle.stdin.take();                                   // the prompt waits: no end of input
+    thread::sleep(std::time::Duration::from_millis(800));
+    interrupt(idle.id());
+    thread::sleep(std::time::Duration::from_millis(500));
+    drop(held);
+    let out = idle.wait_with_output().unwrap();
+    assert_eq!(out.status.code(), Some(130), "Ctrl-C at the prompt quits");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("session: "), "and says where the journal is");
+}
+
+#[test]
+fn the_version_is_said_and_nothing_else_is_done() {
+    let p = project("version");
+    for flag in ["--version", "-V"] {
+        let out = nibux(&p, &[flag]);
+        assert_eq!(out.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&out.stdout), format!("nibux {}\n", env!("CARGO_PKG_VERSION")));
+    }
+    assert!(!p.join(".nibux").exists(), "no session was opened");
+}
+
+#[test]
+fn with_network_proxy_an_allowed_host_is_reached_and_recorded_and_an_unlisted_one_refused() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let up = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut line = String::new();
+            while r.read_line(&mut line).map(|n| n > 2).unwrap_or(false) {
+                line.clear();
+            }
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+        }
+    });
+    let p = project("netproxy");
+    fs::create_dir_all(p.join(".nibux")).unwrap();
+    fs::write(p.join(".nibux/network.json"), r#"{"allow": ["localhost"]}"#).unwrap();
+    let url = server(vec![call("c1", "shell", json!({"command": format!("curl -s --max-time 5 http://localhost:{up}/ > got; curl -s --max-time 5 http://example.invalid/ > no")})),
+                          json!({"content": "Fetched."})]);
+    let out = nibux(&p, &["exec", "Fetch it.", "--base-url", &url, "--model", "m", "--approve", "free", "--network", "proxy"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(fs::read_to_string(p.join("got")).unwrap(), "hello", "the allowed host answered through the proxy");
+    assert!(fs::read_to_string(p.join("no")).unwrap().contains("closed to example.invalid"));
+    let result = lines(&out).into_iter().find(|e| e["event"] == "result").unwrap();
+    let said = result["output"].as_str().unwrap();
+    assert!(said.contains(&format!("[network] localhost:{up} allowed")) && said.contains("[network] example.invalid:80 REFUSED"), "{said}");
+    let session = lines(&out).last().unwrap()["session"].as_str().unwrap().to_string();
+    let header: Value = serde_json::from_str(fs::read_to_string(&session).unwrap().lines().next().unwrap()).unwrap();
+    assert_eq!((header["data"]["header"]["network"].clone(), header["data"]["header"]["allow"].clone()), (json!("proxy"), json!(["localhost"])));
+    let bad = nibux(&p, &["exec", "x", "--base-url", &url, "--model", "m", "--network", "open"]);
+    assert_eq!(bad.status.code(), Some(64), "only none or proxy: there is no open network");
+}
+
+#[test]
+fn the_instruction_files_are_recorded_and_a_folders_memory_comes_with_the_first_read_there() {
+    let p = project("memory");
+    fs::write(p.join("nibux.md"), "Build with make.\n").unwrap();
+    fs::write(p.join("NEUROBRIX.md"), "old name\n").unwrap();
+    fs::create_dir_all(p.join("api")).unwrap();
+    fs::write(p.join("api/nibux.md"), "API: never change the wire format.\n").unwrap();
+    fs::write(p.join("api/wire.rs"), "fn main() {}\n").unwrap();
+    fs::create_dir_all(p.join(".nibux/skills/fmt")).unwrap();
+    fs::write(p.join(".nibux/skills/fmt/SKILL.md"), "---\nname: fmt\ndescription: Formats the code\n---\nRun the formatter.\n").unwrap();
+    let url = server(vec![call("c1", "read", json!({"path": "api/wire.rs"})), call("c2", "read", json!({"path": "api/wire.rs"})),
+                          json!({"content": "Read."})]);
+    let out = nibux(&p, &["exec", "Read the wire file.", "--base-url", &url, "--model", "scripted", "--approve", "free"]);
+    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let results: Vec<String> = lines(&out).iter().filter(|e| e["event"] == "result").map(|e| e["output"].as_str().unwrap().to_string()).collect();
+    assert!(results[0].contains("fn main") && results[0].contains("API: never change the wire format."), "{}", results[0]);
+    assert!(!results[1].contains("API: never"), "a folder's memory is given once: {}", results[1]);
+    let session = p.join(".nibux/sessions").read_dir().unwrap().next().unwrap().unwrap().path();
+    let header: Value = serde_json::from_str(fs::read_to_string(&session).unwrap().lines().next().unwrap()).unwrap();
+    let record = &header["data"]["header"]["instructions"];
+    assert_eq!(record["memory"][0]["path"], json!("nibux.md"), "{record}");
+    assert_eq!(record["skills"][0]["name"], json!("fmt"), "{record}");
+    assert!(record["notes"][0].as_str().unwrap().contains("NEUROBRIX.md"), "{record}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("NEUROBRIX.md is no longer read"), "the person is told");
+}
+
+// ---- lot L3: commands and skills invoked (design page §27)
+
+fn journal_text(p: &std::path::Path) -> String {
+    let session = p.join(".nibux/sessions").read_dir().unwrap().next().unwrap().unwrap().path();
+    fs::read_to_string(session).unwrap()
+}
+
+#[test]
+fn a_slash_task_runs_the_commands_filled_body_and_the_journal_records_it() {
+    let p = project("command");
+    fs::create_dir_all(p.join(".nibux/commands")).unwrap();
+    fs::write(p.join(".nibux/commands/greet.md"), "---\ndescription: Greets\n---\nSay hello to $1 in one line.\n").unwrap();
+    let url = server(vec![json!({"content": "Hello Ada."})]);
+    let out = nibux(&p, &["exec", "/greet Ada", "--base-url", &url, "--model", "scripted"]);
+    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let journal = journal_text(&p);
+    assert!(journal.contains("Say hello to Ada in one line.") && !journal.contains("\"/greet Ada\""), "the filled body is the task");
+}
+
+#[test]
+fn an_unknown_slash_task_is_refused_by_name_and_nothing_is_asked_of_the_model() {
+    let p = project("nocommand");
+    let out = nibux(&p, &["exec", "/deploy now", "--base-url", "http://127.0.0.1:9/v1", "--model", "scripted"]);
+    assert_eq!(out.status.code(), Some(4));
+    let end = lines(&out).last().unwrap().clone();
+    assert!(end["why"].as_str().unwrap().contains("/deploy is neither a command nor a skill"), "{end}");
+}
+
+#[test]
+fn a_commands_allowed_tools_let_its_call_run_without_a_human_for_that_task_only() {
+    let p = project("allowed");
+    fs::create_dir_all(p.join(".nibux/commands")).unwrap();
+    fs::write(p.join(".nibux/commands/show.md"), "---\nallowed-tools: shell\n---\nShow the notes.\n").unwrap();
+    let url = server(vec![call("c1", "shell", json!({"command": "cat notes.txt"})), json!({"content": "Shown."}),
+                          call("c2", "shell", json!({"command": "cat notes.txt"})), json!({"content": "Refused."})]);
+    let out = nibux(&p, &["exec", "/show", "--base-url", &url, "--model", "scripted", "--tools", "minimal"]);
+    let decision = lines(&out).into_iter().find(|e| e["event"] == "decision").unwrap();
+    assert_eq!(decision["verdict"], "allow", "{decision}");
+    assert!(decision["rule"].as_str().unwrap().contains("command /show allowed-tools"), "{decision}");
+    let control = nibux(&p, &["exec", "Show the notes.", "--base-url", &url, "--model", "scripted", "--tools", "minimal"]);
+    let decision = lines(&control).into_iter().find(|e| e["event"] == "decision").unwrap();
+    assert_eq!(decision["verdict"], "ask", "without the command the same call asks: {decision}");
+    for session in p.join(".nibux/sessions").read_dir().unwrap() {
+        let session = session.unwrap().path();
+        let verified = nibux(&p, &["verify", session.to_str().unwrap()]);
+        assert_eq!(verified.status.code(), Some(0), "a session run by a command verifies (its rules are in its task's event): {}",
+                   String::from_utf8_lossy(&verified.stdout));
+    }
+}
+
+#[test]
+fn the_model_reads_a_skill_through_the_skill_tool() {
+    let p = project("skilltool");
+    fs::create_dir_all(p.join(".nibux/skills/fmt")).unwrap();
+    fs::write(p.join(".nibux/skills/fmt/SKILL.md"), "---\nname: fmt\ndescription: Formats code\n---\nRun the formatter, then check the diff.\n").unwrap();
+    let url = server(vec![call("c1", "skill", json!({"name": "fmt"})), json!({"content": "Formatted."})]);
+    let out = nibux(&p, &["exec", "Format the code.", "--base-url", &url, "--model", "scripted"]);
+    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let result = lines(&out).into_iter().find(|e| e["event"] == "result").unwrap();
+    assert_eq!(result["is_error"], false, "{result}");
+    assert!(result["output"].as_str().unwrap().contains("Run the formatter, then check the diff."), "{result}");
+    let journal = journal_text(&p);
+    assert!(journal.contains("Formats code") && journal.contains("\"skill\""), "the skill is listed and its tool declared");
+    let verified = nibux(&p, &["verify", p.join(".nibux/sessions").read_dir().unwrap().next().unwrap().unwrap().path().to_str().unwrap()]);
+    assert_eq!(verified.status.code(), Some(0), "a session that used a skill verifies: {}", String::from_utf8_lossy(&verified.stdout));
+}
+
+/// Design page §32 (L8 compat, 2026-11-30): llama.cpp and Ollama did not hold `tool_choice` "required" on every turn.
+/// A required turn answered with text ends the task by name, naming the server and the way.
+#[test]
+fn a_required_call_answered_with_text_names_the_server_and_the_way_and_the_session_verifies() {
+    let p = project("notforced");
+    let url = server(vec![json!({"content": "I would read notes.txt."})]);
+    let out = nibux(&p, &["exec", "Read notes.txt.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--calls", "required"]);
+    assert_eq!(out.status.code(), Some(4), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let last = lines(&out).pop().unwrap();
+    let why = last["why"].as_str().unwrap();
+    assert!(last["outcome"] == "failed" && why.contains("I would read notes.txt.") && why.contains("the server did not force the call")
+            && why.contains("--calls auto"), "{last}");
+    let verified = nibux(&p, &["verify", last["session"].as_str().unwrap(), "--approve", "free", "--calls", "required"]);
+    assert_eq!(verified.status.code(), Some(0), "{}", String::from_utf8_lossy(&verified.stdout));
+}
+
+/// Design page §13 / §32: vLLM passes on the model's own spacing; one call spelled three ways is the same call.
+#[test]
+fn one_call_spelled_three_ways_is_stuck_at_the_third_and_the_header_records_the_rule() {
+    let p = project("spelled");
+    let spelled = |id: &str, args: &str| json!({"tool_calls": [{"index": 0, "id": id, "type": "function",
+                                                                 "function": {"name": "read", "arguments": args}}]});
+    let url = server(vec![spelled("c1", "{\"path\": \"notes.txt\"}"), spelled("c2", "{\n  \"path\": \"notes.txt\"\n}\n"),
+                          spelled("c3", "{\"path\":\"notes.txt\"}"), spelled("c4", "{\"path\": \"notes.txt\"}")]);
+    let out = nibux(&p, &["exec", "Read notes.txt.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--plan", "off"]);
+    assert_eq!(out.status.code(), Some(6), "{}", String::from_utf8_lossy(&out.stdout));
+    let events = lines(&out);
+    assert_eq!(events.iter().filter(|e| e["event"] == "result").count(), 3, "three reads, no fourth");
+    let session = events.last().unwrap()["session"].as_str().unwrap().to_string();
+    assert!(fs::read_to_string(&session).unwrap().lines().next().unwrap().contains("\"repeat_by\":\"value\""));
+    let verified = nibux(&p, &["verify", &session, "--approve", "free", "--plan", "off"]);
+    assert_eq!(verified.status.code(), Some(0), "{}", String::from_utf8_lossy(&verified.stdout));
+}
+
+/// Design page §13 (2026-12-01, seen while writing the docs): a model went round `replace` → `read` for 30 turns, each
+/// with the same result; the rule counted only the same call in a row. A cycle of two calls is stuck at its third lap.
+#[test]
+fn a_model_going_round_two_calls_is_stuck_at_the_sixth_result_and_the_header_records_the_cycle() {
+    let p = project("cycle");
+    let replace = json!({"path": "notes.txt", "old": "gamma", "new": "delta"});
+    let answers: Vec<Value> = (1..=7).map(|n| if n % 2 == 1 { call(&format!("c{n}"), "replace", replace.clone()) }
+                                              else { call(&format!("c{n}"), "read", json!({"path": "notes.txt"})) }).collect();
+    let url = server(answers);
+    let out = nibux(&p, &["exec", "Change gamma to delta.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--plan", "off"]);
+    assert_eq!(out.status.code(), Some(6), "{}", String::from_utf8_lossy(&out.stdout));
+    let events = lines(&out);
+    assert_eq!(events.iter().filter(|e| e["event"] == "result").count(), 6, "three laps of two calls, no seventh");
+    let why = events.last().unwrap()["why"].as_str().unwrap();
+    assert!(why.contains("2 calls 3 times") && why.contains("replace") && why.contains("read"), "{why}");
+    let session = events.last().unwrap()["session"].as_str().unwrap().to_string();
+    let journal = fs::read_to_string(&session).unwrap();
+    let mut header: Value = serde_json::from_str(journal.lines().next().unwrap()).unwrap();
+    assert_eq!(header["data"]["header"]["repeat_cycle"], 3);
+    let verified = nibux(&p, &["verify", &session, "--approve", "free", "--plan", "off"]);
+    assert_eq!(verified.status.code(), Some(0), "{}", String::from_utf8_lossy(&verified.stdout));
+    // without `repeat_cycle` the header is one written before cycles were caught: verify replays with the old rule,
+    // which would have gone on, so this record (stuck at the sixth) is not what it would have written
+    header["data"]["header"].as_object_mut().unwrap().remove("repeat_cycle");
+    let rest: Vec<&str> = journal.lines().skip(1).collect();
+    fs::write(&session, format!("{header}\n{}\n", rest.join("\n"))).unwrap();
+    let old = nibux(&p, &["verify", &session, "--approve", "free", "--plan", "off"]);
+    assert_eq!(old.status.code(), Some(1), "{}", String::from_utf8_lossy(&old.stdout));
+    assert!(lines(&old).last().unwrap()["first_difference"].as_str().unwrap().contains("Request"), "{}", String::from_utf8_lossy(&old.stdout));
+}

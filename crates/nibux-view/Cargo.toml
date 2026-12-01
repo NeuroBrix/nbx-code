@@ -1,0 +1,13 @@
+[package]
+name = "nibux-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nibux-loop = { path = "../nibux-loop" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

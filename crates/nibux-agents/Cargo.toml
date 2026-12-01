@@ -1,0 +1,18 @@
+[package]
+name = "nibux-agents"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nibux-api = { path = "../nibux-api" }
+nibux-context = { path = "../nibux-context" }
+nibux-journal = { path = "../nibux-journal" }
+nibux-loop = { path = "../nibux-loop" }
+nibux-memory = { path = "../nibux-memory" }
+nibux-permissions = { path = "../nibux-permissions" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

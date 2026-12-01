@@ -1,0 +1,11 @@
+NBX Code
+Copyright 2025–2026 Hocine Benkelaya
+Owner of the NeuroBrix project (the Owner under the Contributor Assignment Agreement): Hocine Benkelaya
+
+Supported and funded by Neural Network Holding Ltd (https://neuralnetworkholding.com).
+Commercial distribution by WizWorks OÜ (https://wizworks.io).
+
+This product is released under the Apache License 2.0 (LICENSE).
+It carries no third-party source file. Its dependencies are the Rust standard library, serde and serde_json, and,
+in its TLS brick (nibux-tls), rustls with ring, rustls-platform-verifier and webpki-roots: their notices and licence
+texts are in THIRD_PARTY_NOTICES.md.

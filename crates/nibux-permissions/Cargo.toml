@@ -1,0 +1,13 @@
+[package]
+name = "nibux-permissions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nibux-sandbox = { path = "../nibux-sandbox" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

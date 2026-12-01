@@ -1,0 +1,8 @@
+# The GitLab mirror runs the Linux half of .github/workflows/ci.yml (the macOS half runs on GitHub).
+test-linux:
+  image: rust:1.99.1        # pinned: the toolchain the code is built and tested with
+  script:
+    - uname -r
+    - rustup component add clippy
+    - cargo test --workspace
+    - cargo clippy --workspace --all-targets -- -D warnings

@@ -1,0 +1,27 @@
+# NBX Code's tests on every push and pull request: Linux and macOS, the two systems with a sandbox. The sandbox
+# tests run on the system they confine (the escape tests use the real Seatbelt / Landlock).
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --component clippy && rustup default 1.99.1   # pinned, as .gitlab-ci.yml
+      - name: The kernel's Landlock (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          uname -r && (grep -o landlock /sys/kernel/security/lsm || echo "Landlock not active: the bubblewrap fallback or a named refusal is tested")
+      - name: Tests
+        run: cargo test --workspace
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings

@@ -1,0 +1,25 @@
+# The pip wheel of NBX Code: maturin builds `nibux` and carries the binary alone (bindings "bin"), so
+# `pip install nbx-code` puts `nibux` on the PATH; no Python code. The version is Cargo's (workspace.package), never
+# written here. maturin also checks the binary's glibc symbols against the manylinux tag it gives (design page §33).
+# Nothing is published from this file: see packaging/build_local.sh and .github/workflows/release.yml.
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "nbx-code"
+dynamic = ["version"]
+description = "NBX Code: a coding agent for your terminal, for open models served on your own hardware."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
+requires-python = ">=3.8"
+classifiers = ["Environment :: Console", "Operating System :: POSIX :: Linux", "Operating System :: MacOS"]
+
+[project.urls]
+Homepage = "https://github.com/NeuroBrix/nbx-code"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "crates/nibux/Cargo.toml"
+locked = true

@@ -1,0 +1,35 @@
+[package]
+name = "nibux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nibux"
+path = "src/main.rs"
+
+[dependencies]
+nibux-agents = { path = "../nibux-agents" }
+nibux-api = { path = "../nibux-api" }
+nibux-context = { path = "../nibux-context" }
+nibux-journal = { path = "../nibux-journal" }
+nibux-loop = { path = "../nibux-loop" }
+nibux-hooks = { path = "../nibux-hooks" }
+nibux-mcp = { path = "../nibux-mcp" }
+nibux-memory = { path = "../nibux-memory" }
+nibux-permissions = { path = "../nibux-permissions" }
+nibux-sandbox = { path = "../nibux-sandbox" }
+nibux-proxy = { path = "../nibux-proxy" }
+nibux-tools = { path = "../nibux-tools" }
+nibux-tls = { path = "../nibux-tls" }
+nibux-trust = { path = "../nibux-trust" }
+nibux-view = { path = "../nibux-view" }
+serde_json.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+rustls.workspace = true
+
+[lints]
+workspace = true

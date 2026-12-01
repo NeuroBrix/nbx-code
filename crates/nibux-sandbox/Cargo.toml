@@ -1,0 +1,12 @@
+[package]
+name = "nibux-sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+nibux-proxy = { path = "../nibux-proxy" }
+
+[lints]
+workspace = true

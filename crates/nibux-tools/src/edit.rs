@@ -1,0 +1,131 @@
+//! The editor tool: view, create, replace, insert — every read and write done by a confined command.
+use crate::bound::bounded;
+use crate::{text, Context, Effect, ToolResult, ToolSpec};
+use serde_json::{json, Value};
+
+const ACTIONS: &str = "view, create, replace, insert";
+
+pub(crate) fn spec() -> ToolSpec {
+    ToolSpec {
+        name: "edit",
+        description: "View or change a text file of the project (paths relative to the project). Actions: view \
+                      (numbered lines); create (a new file from `text`; never over an existing one); replace (`old` \
+                      by `new`: `old` must be exactly one place in the file); insert (`text` after line \
+                      `after_line`, 0 for the top).",
+        parameters: json!({"type": "object", "required": ["action", "path"], "additionalProperties": false,
+            "properties": {"action": {"type": "string", "enum": ["view", "create", "replace", "insert"]},
+                           "path": {"type": "string"}, "text": {"type": "string"}, "old": {"type": "string"},
+                           "new": {"type": "string"}, "after_line": {"type": "integer"}}}),
+        effect: Effect::Writes,
+        subject: Some(("path", crate::SubjectKind::Path)),
+    }
+}
+
+pub(crate) fn run(context: &Context, arguments: &Value) -> ToolResult {
+    let (action, path) = match (text(arguments, "action", "edit"), text(arguments, "path", "edit")) {
+        (Ok(action), Ok(path)) => (action, path),
+        (Err(refusal), _) | (_, Err(refusal)) => return refusal,
+    };
+    let done = match action {
+        "view" => read(context, path, "edit").map(|content| numbered(&content)),
+        "create" => create(context, path, arguments, "edit"),
+        "replace" => replace(context, path, arguments, "edit"),
+        "insert" => insert(context, path, arguments, "edit"),
+        other => Err(ToolResult::error(format!("edit: no action {other:?}; the actions are: {ACTIONS}"))),
+    };
+    match done {
+        Ok(output) => ToolResult { output: bounded(output), is_error: false, stripped: Vec::new() },
+        Err(refusal) => refusal,
+    }
+}
+
+/// A new file from `text`; never over an existing one. (`who`: the tool named in what is said back.)
+pub(crate) fn create(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
+    let new = text(arguments, "text", who)?;
+    write(context, path, new, true, who).map(|()| format!("created {path}"))
+}
+
+pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
+    let (old, new) = (text(arguments, "old", who)?, text(arguments, "new", who)?);
+    let content = read(context, path, who)?;
+    match content.matches(old).count() {
+        1 => {
+            let changed = content.replacen(old, new, 1);
+            let (at, span) = (content.find(old).unwrap_or(0), |t: &str| t.matches('\n').count() + usize::from(!t.ends_with('\n')));
+            let start = crate::hunk::line_of(&content, at);
+            let said = format!("replaced in {path} at line {}:", start + 1);
+            write(context, path, &changed, false, who)
+                .map(|()| crate::hunk::hunk(&said, &content, &changed, start, span(old), span(new)))
+        }
+        0 => Err(ToolResult::error(format!("{who}: `old` was not found in {path}: nothing changed"))),
+        n => Err(ToolResult::error(format!("{who}: `old` is at {n} places in {path}: give more of the text around the one meant; nothing changed"))),
+    }
+}
+
+pub(crate) fn insert(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
+    let new = text(arguments, "text", who)?;
+    let after = arguments.get("after_line").and_then(Value::as_u64)
+        .ok_or_else(|| ToolResult::error(format!("{who}: the argument `after_line` (an integer, 0 for the top) is required")))? as usize;
+    let content = read(context, path, who)?;
+    let mut lines: Vec<&str> = content.split_inclusive('\n').collect();
+    if after > lines.len() {
+        return Err(ToolResult::error(format!("{who}: {path} has {} lines; `after_line` {after} is past its end; nothing changed", lines.len())));
+    }
+    lines.insert(after, new);
+    let changed = lines.concat();
+    let said = format!("inserted after line {after} of {path}:");
+    write(context, path, &changed, false, who)
+        .map(|()| crate::hunk::hunk(&said, &content, &changed, after, 0, new.lines().count().max(1)))
+}
+
+pub(crate) fn numbered(content: &str) -> String {
+    content.split_inclusive('\n').enumerate().map(|(i, line)| format!("{}\t{line}", i + 1)).collect()
+}
+
+/// The file's text, read by a confined `cat`: what the profile refuses to read, the editor does not read.
+pub(crate) fn read(context: &Context, path: &str, who: &str) -> Result<String, ToolResult> {
+    confined(context, "cat -- \"$NIBUX_EDIT_FILE\"", path, &[], who)
+}
+
+/// The exit code of a fresh write that found the file there (EEXIST's number): the writer says it, never a reading
+/// of the shell's words (dash's "Directory nonexistent" once read as "exists").
+const EXISTS: i32 = 17;
+
+/// The file written by a confined writer fed on its standard input. `fresh`: never over an existing file (the test,
+/// then noclobber against a file made between the two).
+fn write(context: &Context, path: &str, content: &str, fresh: bool, who: &str) -> Result<(), ToolResult> {
+    if content.is_empty() {
+        return Err(ToolResult::error(format!("{who}: an empty file is not written by this tool: use the shell")));
+    }
+    let command = if fresh {
+        format!("[ -e \"$NIBUX_EDIT_FILE\" ] && exit {EXISTS}; set -C; cat > \"$NIBUX_EDIT_FILE\"")
+    } else {
+        "cat > \"$NIBUX_EDIT_FILE\"".to_string()
+    };
+    let outcome = sandboxed(context, &command, path, content.as_bytes())?;
+    match outcome.exit {
+        0 if !outcome.timed_out => Ok(()),
+        EXISTS if fresh => Err(ToolResult::error(format!("{who}: {path} exists: `create` never writes over a file (use replace or insert)"))),
+        _ => Err(failed(&outcome, path, who)),
+    }
+}
+
+/// `command` run confined with the file's path in `NIBUX_EDIT_FILE`: its output, or the refusal with its words.
+fn confined(context: &Context, command: &str, path: &str, input: &[u8], who: &str) -> Result<String, ToolResult> {
+    let outcome = sandboxed(context, command, path, input)?;
+    if outcome.exit == 0 && !outcome.timed_out {
+        Ok(outcome.output)
+    } else {
+        Err(failed(&outcome, path, who))
+    }
+}
+
+fn sandboxed(context: &Context, command: &str, path: &str, input: &[u8]) -> Result<nibux_sandbox::Outcome, ToolResult> {
+    let mut env = context.env.clone();
+    env.push(("NIBUX_EDIT_FILE".to_string(), path.to_string()));
+    nibux_sandbox::run_with_input(command, input, &context.policy, &env, context.limit).map_err(|refusal| ToolResult::error(refusal.to_string()))
+}
+
+fn failed(outcome: &nibux_sandbox::Outcome, path: &str, who: &str) -> ToolResult {
+    ToolResult::error(format!("{who}: {path}: {}", outcome.output.trim()))
+}
