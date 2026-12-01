@@ -474,7 +474,8 @@ fn ctrl_c_during_the_fetch_removes_the_partial_file_and_ends_5() {
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let child = common::interruptible(&mut command).spawn().unwrap();
     let started = std::time::Instant::now();
-    let partial = || fs::read_dir(&at.folder).unwrap().flatten().any(|e| e.metadata().is_ok_and(|m| m.len() > 0));
+    // the size read through the path: on Windows a directory entry's own size lags while the file is open for writing
+    let partial = || fs::read_dir(&at.folder).unwrap().flatten().any(|e| fs::metadata(e.path()).is_ok_and(|m| m.len() > 0));
     while !partial() {
         assert!(started.elapsed() < std::time::Duration::from_secs(20), "no partial file appeared");
         std::thread::sleep(std::time::Duration::from_millis(50));
