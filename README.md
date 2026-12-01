@@ -87,6 +87,7 @@ The full walk-through, with real output, is in [docs/getting-started.md](docs/ge
   - [HTTPS servers](#https-servers)
   - [Compatible servers](#compatible-servers)
   - [The terminal view](#the-terminal-view)
+  - [Logging in to the NeuroBrix hub](#logging-in-to-the-neurobrix-hub)
 - [Commands and options](#commands-and-options)
 - [Exit codes](#exit-codes)
 - [Settings files](#settings-files)
@@ -353,11 +354,20 @@ call on one line with its output folded, code with line numbers, edits as diffs,
 time. `--theme light` is for light terminals. `NO_COLOR` is honoured. Ctrl-C stops the current task and keeps the
 session; a second Ctrl-C quits.
 
+### Logging in to the NeuroBrix hub
+
+`nibux login` logs you in to your account on the [NeuroBrix hub](https://neurobrix.org): nibux shows a one-time
+code, you confirm it on the hub's page, and the hub gives nibux a token for 30 days. `nibux whoami` says who is logged
+in, `nibux models` lists the models the hub offers for the coding agent, `nibux logout` revokes the token and removes
+it. The token is kept in `~/.nibux/hub.json`, readable by you alone, hidden from every command the sandbox runs, never
+shown nor journaled, and sent only to the hub that gave it. Logging in is optional. See [docs/hub.md](docs/hub.md).
+
 ## Commands and options
 
     nibux exec "<task>" --base-url http(s)://host:port/v1 --model <id> [options]
     nibux chat --base-url http(s)://host:port/v1 --model <id> [options]
     nibux verify <journal> [--approve …] [--calls …] [--plan …] [--model <id>] [--max-tokens N] [--max-turns N] [--context-tokens N]
+    nibux login | logout | whoami | models [--hub-url https://host] [--tls-roots …] [--ca-file F]... [--proxy URL|none]
     nibux --version
 
 A task that starts with `/name` runs a command or asks for a skill. In `chat`, `/quit` ends the session.
@@ -384,6 +394,7 @@ A task that starts with `/name` runs a command or asks for a skill. In `chat`, `
 | `--tls-roots` | `system`, `bundled` | trust anchors for `https://` servers |
 | `--ca-file F` | a PEM file (repeatable) | adds trust anchors |
 | `--trust-project` | (no value) | accepts an untrusted project's `.nibux/` for this run only |
+| `--hub-url` | `https://neurobrix.org` | the hub `login`, `logout`, `whoami` and `models` speak to; yours only, never a project's |
 
 Run `nibux exec` with no task to print the usage.
 
@@ -400,6 +411,9 @@ Run `nibux exec` with no task to print the usage.
 | 6 | stuck (a repeated call or cycle) |
 | 64 | refused before anything started (the command line, the sandbox level, an untrusted project) |
 
+`login`, `logout`, `whoami` and `models` use 0, 1 (not logged in), 4 (the hub could not be reached), 5 (a login
+stopped with Ctrl-C) and 64: see [docs/hub.md](docs/hub.md#exit-codes).
+
 ## Settings files
 
 All are optional. Yours are in `~/.nibux/`; a project's are in `<project>/.nibux/` and need
@@ -415,6 +429,7 @@ All are optional. Yours are in `~/.nibux/`; a project's are in `<project>/.nibux
 | `plugins.json` | plugins turned off: `{"disabled": [...]}` |
 | `nibux.md`, `rules/`, `skills/`, `commands/`, `agents/` | instruction files (see [Features](#features)) |
 | `~/.nibux/trusted.json` | the trust store: the projects you accepted, with their fingerprints (written by `nibux chat`) |
+| `~/.nibux/hub.json` | your NeuroBrix hub login (written by `nibux login`, mode 0600, never readable by a command) |
 
 A malformed `rules.json`, `network.json`, `mcp.json` or `hooks.json` stops the session by name, with the file.
 
@@ -447,7 +462,8 @@ an allow rule never matches a chained command. In `exec`, nothing is asked: what
 **The agent cannot change its own instructions.** `.nibux/` is never writable from the sandbox, and `.git` is
 read-only.
 
-**NBX Code's own connections.** NBX Code itself connects to the model server and to HTTP MCP servers, and nothing
+**NBX Code's own connections.** NBX Code itself connects to the model server and to HTTP MCP servers and, only when
+you run `nibux login`, `logout`, `whoami` or `models`, to the NeuroBrix hub ([docs/hub.md](docs/hub.md)); nothing
 else. TLS certificate verification is always on, with no option to turn it off. HTTP MCP servers obey `--network`:
 loopback always, another host only under `--network proxy` and in the allow-list.
 
@@ -503,7 +519,8 @@ Known limits today:
 7. [Trust on first use](docs/trust.md).
 8. [The sandbox](docs/sandbox.md): the two levels, the network, each system.
 9. [The journal and `nibux verify`](docs/verify.md).
-10. [Third-party crates](docs/third-party.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+10. [Logging in to the NeuroBrix hub](docs/hub.md): `nibux login`, where the token lives, logging out.
+11. [Third-party crates](docs/third-party.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The design, part by part, is in [docs/design.md](docs/design.md).
 

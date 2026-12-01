@@ -60,7 +60,7 @@ your home; up to 5 levels deep, and a cycle is not followed. A file imported twi
 `@path` says `[refused: <path> is already included above]`. At most 64 imports are read for one memory file. An
 import stays on its own side: a project's memory files import only from inside the project, your
 `~/.nibux/nibux.md` only from inside your `~/.nibux/` (links resolved, so a link does not cross either). An import
-never names a secret (`.env*`, `*.pem`, `id_*`, and nibux's own `~/.nibux/mcp.json`, `hooks.json`, `trusted.json`):
+never names a secret (`.env*`, `*.pem`, `id_*`, and nibux's own `~/.nibux/mcp.json`, `hooks.json`, `trusted.json`, `hub.json`):
 such a line stays in the text as `[refused: <path> is not a file nibux reads]`, so both you and the model see it.
 
 **Size.** The text in the system message is bounded (32 000 bytes); if it is cut, it says where.

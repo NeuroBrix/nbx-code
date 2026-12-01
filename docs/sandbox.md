@@ -14,7 +14,8 @@ so by name and runs nothing.
 At both levels:
 - **Your secrets are unreadable:** `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.config/gh`, `~/.config/gcloud`,
   `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, the keychains, NBX Code's own `~/.nibux/settings.json`,
-  `mcp.json`, `hooks.json` and `trusted.json` (they may hold a key, a proxy's credentials or a token), and the
+  `mcp.json`, `hooks.json`, `trusted.json` and `hub.json` (they may hold a key, a proxy's credentials or a token;
+  `hub.json` holds your [hub login](hub.md)), and the
   project's secret files (`.env*`, `*.pem`, `id_*`).
 - **Your personal folders** (Documents, Downloads, Desktop, Pictures and the like) are not readable unless you open
   one with `--read FOLDER`. A project that lives inside one stays readable.
