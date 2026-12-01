@@ -16,7 +16,9 @@ pub(crate) fn shell(command: &str) -> String {
 }
 
 /// Windows: the command's exit code is a program's own (`$LASTEXITCODE`), else 1 when PowerShell says it failed; the
-/// directory is printed in a `finally`, which runs on `exit` too.
+/// directory is printed in a `finally`, which runs on `exit` too. Inside a `try` PowerShell stops the command at an
+/// error that ends a statement (a refused redirection, a `throw`): the `catch` writes its words and fails the command.
+/// Without it they were written after the directory, where the tool does not read, and the command ended with 0.
 #[cfg(windows)]
 pub(crate) fn shell(command: &str) -> String {
     format!("try {{ Set-Location -LiteralPath $env:NIBUX_CWD -ErrorAction Stop }} catch {{ exit 97 }}
@@ -25,6 +27,9 @@ $nibuxOk = $true
 try {{
 {command}
 $nibuxOk = $?
+}} catch {{
+$nibuxOk = $false
+[Console]::Error.WriteLine(($_ | Out-String).TrimEnd())
 }} finally {{
 [Console]::Out.Write(\"`n\" + [char]0x1f + (Get-Location).ProviderPath + [char]0x1f)
 }}

@@ -1,5 +1,6 @@
 //! The MCP client against a fake stdio server (`examples/fake_mcp_server.rs`), started confined by the sandbox.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+//! The same contract on every system: what differs is said in `system` (where the fake server is, the PATH given, how
+//! a stuck server is killed).
 use nibux_mcp::{recorded_tools, Config, Entry, Reach, Servers, Spec, Timeouts};
 use nibux_permissions::Effect;
 use nibux_sandbox::{Level, Network, Policy};
@@ -8,10 +9,63 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use system::{fake, kill_tagged, path};
+
 /// The fake server, built by cargo beside this test (examples are built with the tests).
-fn fake() -> String {
+fn built() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
-    exe.parent().unwrap().parent().unwrap().join("examples").join("fake_mcp_server").display().to_string()
+    exe.parent().unwrap().parent().unwrap().join("examples").join(format!("fake_mcp_server{}", std::env::consts::EXE_SUFFIX))
+}
+
+#[cfg(unix)]
+mod system {
+    pub fn fake() -> String {
+        super::built().display().to_string()
+    }
+
+    pub fn path() -> String {
+        "/usr/bin:/bin".to_string()
+    }
+
+    /// Kill the server whose command line holds `tag`.
+    pub fn kill_tagged(tag: &str) {
+        let _ = std::process::Command::new("pkill").args(["-KILL", "-f", tag]).status();
+    }
+}
+
+/// Windows: the sandbox's container reads no folder of the person's but those named to it (docs/sandbox.md), and
+/// cargo's target folder is not one of them; a server is installed where every container may read and run it, as
+/// under `C:\Program Files`: here a copy of the fake server in a folder whose access list names ALL APPLICATION
+/// PACKAGES (`S-1-15-2-1`), made once for this test process.
+#[cfg(windows)]
+mod system {
+    use std::sync::OnceLock;
+
+    pub fn fake() -> String {
+        static INSTALLED: OnceLock<String> = OnceLock::new();
+        INSTALLED.get_or_init(|| {
+            let folder = std::env::temp_dir().join(format!("nibux-mcp-fake-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            let granted = std::process::Command::new("icacls.exe").arg(&folder).args(["/grant", "*S-1-15-2-1:(OI)(CI)(RX)"]).output().unwrap();
+            assert!(granted.status.success(), "icacls: {}", String::from_utf8_lossy(&granted.stdout));
+            let installed = folder.join("fake_mcp_server.exe");
+            std::fs::copy(super::built(), &installed).unwrap();
+            installed.display().to_string()
+        }).clone()
+    }
+
+    pub fn path() -> String {
+        let root = std::env::var("SystemRoot").unwrap();
+        format!(r"{root}\System32;{root}")
+    }
+
+    /// Kill the server whose command line holds `tag`.
+    pub fn kill_tagged(tag: &str) {
+        let script = format!("Get-CimInstance Win32_Process -Filter \"Name = 'fake_mcp_server.exe' AND CommandLine LIKE '%{tag}%'\" | \
+                              ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}");
+        let _ = std::process::Command::new("powershell.exe").args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &script]).status();
+    }
 }
 
 struct World {
@@ -40,7 +94,7 @@ fn stdio(name: &str, args: &[&str], env: &[(&str, &str)]) -> Entry {
 fn start(w: &World, entries: Vec<Entry>, call: Duration) -> Servers {
     let config = Config { servers: entries, ..Config::none() };
     let policy = Policy::new(&w.project, &w.home, Level::Project, Network::Isolated);
-    let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+    let env = vec![("PATH".to_string(), path())];
     Servers::start(&config, &policy, &env, &Reach::default(), Timeouts { start: Duration::from_millis(3000), call })
 }
 
@@ -167,7 +221,7 @@ fn a_server_that_stops_reading_ends_the_call_by_name_at_its_time_limit() {
     let mut s = start(&w, vec![stdio("fake", &["--deaf", "--tag", &tag], &[])], Duration::from_millis(500));
     std::thread::spawn(move || {                     // RED guard: a write blocked for good is unblocked by killing the server
         std::thread::sleep(Duration::from_secs(10));
-        let _ = std::process::Command::new("pkill").args(["-KILL", "-f", &tag]).status();
+        kill_tagged(&tag);
     });
     let started = std::time::Instant::now();
     let (said, is_error) = s.call("mcp__fake__echo", &json!({"text": "x".repeat(1 << 20)})).unwrap();
@@ -187,6 +241,11 @@ fn the_stop_a_second_ctrl_c_runs_ends_every_server_from_another_thread_and_remov
     assert!(in_time && started.elapsed() < Duration::from_secs(3), "the stop is bounded in time");
     let (said, is_error) = s.call("mcp__fake__echo", &json!({"text": "x"})).unwrap();
     assert!(is_error && said.contains("mcp server fake: the server has stopped"), "the server still answers: {said}");
+    #[cfg(windows)]
+    {   // Windows: what is made for a project is held while anything of it may run, and taken back when it is released
+        drop(s);
+        nibux_sandbox::release(&w.project);
+    }
     assert!(!made.exists(), "the empty .git made for the server is removed when it is stopped");
 }
 

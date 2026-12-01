@@ -1,5 +1,5 @@
 //! The full tool set (design page §16), run through the real sandbox: one tool per action, every argument required.
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+//! The same contract on every system: only the PATH given differs (`path`).
 use nibux_sandbox::{Level, Network, Policy};
 use nibux_tools::{Effect, ToolSet};
 use serde_json::{json, Value};
@@ -20,8 +20,19 @@ fn world(name: &str) -> (PathBuf, ToolSet) {
     fs::write(project.join(".nibux/sessions/s.jsonl"), "cart in a journal\n").unwrap();
     fs::write(project.join("README.md"), "A cart.\n").unwrap();
     let policy = Policy::new(&project, &root.join("home"), Level::Project, Network::Isolated);
-    let env = vec![("PATH".to_string(), "/usr/bin:/bin".to_string())];
+    let env = vec![("PATH".to_string(), path())];
     (project.canonicalize().unwrap(), ToolSet::full(policy, env, Duration::from_secs(20)))
+}
+
+#[cfg(unix)]
+fn path() -> String {
+    "/usr/bin:/bin".to_string()
+}
+
+#[cfg(windows)]
+fn path() -> String {
+    let root = std::env::var("SystemRoot").unwrap();
+    format!(r"{root}\System32;{root};{root}\System32\WindowsPowerShell\v1.0")
 }
 
 fn ok(tools: &mut ToolSet, name: &str, arguments: Value) -> String {
