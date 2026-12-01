@@ -16,15 +16,18 @@
 //!   is not readable, the project is. The project's secret files are never readable.
 //! - Drivers: Seatbelt on macOS, bubblewrap on Linux (design page §20), an AppContainer and a Job Object on Windows
 //!   (`windows`).
-//! - On Windows the container reads only what an access list gives it: the system's folders, the project, the
-//!   folders opened (`Policy::with_opened`), its private temporary directory — nothing else of the home, whatever
-//!   the network. The network is isolated or refused by name: the proxied and the opened network are not in this
-//!   version. Inside the project, `.git`, `.nibux` and the secret files are cut out of what the project gives (their
-//!   access lists stop inheriting while nibux runs; the person's own rights are copied, unchanged). Every change to
-//!   an access list is first written in a ledger under the home's `.nibux`, kept for the life of the process and
-//!   put back at its end, or by `release`; what a killed nibux left is put back by the next one, before anything
-//!   else. A `.git` or `.nibux` that is a link is refused by name at the project level. In a command the project is
-//!   also the PowerShell drive `Project:`, its starting location (`windows/prologue.ps1`).
+//! - On Windows a command runs in an AppContainer of its project and level (one per project: `access_container`),
+//!   which reads only what an access list gives it: the system's folders, the project, the folders opened
+//!   (`Policy::with_opened`), its private temporary directory — nothing else of the home, and no other project,
+//!   whatever the network. The network is isolated or refused by name: the proxied and the opened network are not
+//!   in this version. Inside the project, `.git`, `.nibux` and the secret files are cut out of what the project
+//!   gives, before it is given (their access lists stop inheriting while nibux runs; the person's own rights are
+//!   copied, unchanged); no access list is changed through a link. Every change to an access list, and every
+//!   container profile registered, is first written in a ledger under the home's `.nibux`, kept for the life of the
+//!   process and put back at its end, or by `release`; what a killed nibux left is put back by the next one, before
+//!   anything else. A `.git` or `.nibux` that is a link is refused by name at the project level, and so is the home's
+//!   `.nibux` when the project holds it (it is kept read-only: no command writes a ledger). In a command the project
+//!   is also the PowerShell drive `Project:`, its starting location (`windows/prologue.ps1`).
 //! - `start(argv, policy, env)`: the same, for a LONG-LIVED program (an MCP server): started under the same driver
 //!   and the same environment stripping, its stdin, stdout and stderr piped to the caller (on Windows the program is
 //!   found on the path given to it and run directly, no shell between; a batch file is refused by name); gives `Running`, whose
@@ -195,8 +198,9 @@ pub fn start(argv: &[String], policy: &Policy, env: &[(String, String)]) -> Resu
 }
 
 /// Windows: remove from `project` (and from what was given with it: its secret files, the folders opened) the
-/// access the sandbox's containers were given, unless a command or a program still runs in it. Without this call
-/// it is removed when the process ends. Nothing to do on the other systems: they change nothing on disk.
+/// access its containers were given, and delete their profiles, unless a command or a program still runs in it.
+/// Called when a session, or a subagent working in a project of its own, ends; without this call it is done when the
+/// process ends. Nothing to do on the other systems: they change nothing on disk.
 pub fn release(project: &std::path::Path) {
     #[cfg(windows)]
     windows::release(project);
@@ -204,8 +208,8 @@ pub fn release(project: &std::path::Path) {
     let _ = project;
 }
 
-/// Windows: how many entries of the access list of `path`, its own or inherited, name a container of the sandbox
-/// (none once the project is released: what a check, or a person, looks at to see nothing was left behind).
+/// Windows: how many entries of the access list of `path`, its own or inherited, name an AppContainer (none once
+/// the project is released: what a check, or a person, looks at to see nothing was left behind).
 #[cfg(windows)]
 pub fn access_entries(path: &std::path::Path) -> std::io::Result<usize> {
     windows::entries(path)
@@ -218,10 +222,11 @@ pub fn access_list(path: &std::path::Path) -> std::io::Result<String> {
     windows::list(path)
 }
 
-/// Windows: the name of the AppContainer a command under `policy` runs in (what Windows registers its profile by).
+/// Windows: the name of the AppContainer a command under `policy` runs in (what Windows registers its profile by):
+/// one per project and level, the same in every process of the person.
 #[cfg(windows)]
 pub fn access_container(policy: &Policy) -> String {
-    windows::container_name(policy.level).to_string()
+    windows::container_name(&policy.project, policy.level)
 }
 
 /// What is asked to run: a line in the system's shell language, or a program and its arguments.

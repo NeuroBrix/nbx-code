@@ -15,7 +15,7 @@ pub(crate) fn for_child(parent: &[(String, String)], policy: &Policy, scratch: &
     kept.push(("TMPDIR".to_string(), scratch.display().to_string()));
     #[cfg(windows)]
     let mut kept = with_system(kept, &crate::windows::shell::plain(scratch).display().to_string(),
-                               crate::windows::container_name(policy.level), &|name| std::env::var(name).ok());
+                               &crate::windows::container_name(&policy.project, policy.level), &|name| std::env::var(name).ok());
     // The person's own proxy settings never reach a command (they may carry credentials, and they name a way out the
     // sandbox does not grant): with the network isolated there is no way out; with the proxy, only nibux's local one.
     kept.retain(|(name, _)| !PROXY_VARS.contains(&name.as_str()) && name != "NO_PROXY" && name != "no_proxy");
@@ -73,9 +73,9 @@ mod tests {
             "windir" => Some(r"C:\Windows".to_string()),
             _ => None,
         };
-        let got = with_system(given, r"C:\scratch", "nibux.sandbox.project", &own);
+        let got = with_system(given, r"C:\scratch", "nibux.project.0123", &own);
         let value = |name: &str| got.iter().filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
-        let temporary = r"C:\scratch\Packages\nibux.sandbox.project\AC\Temp";
+        let temporary = r"C:\scratch\Packages\nibux.project.0123\AC\Temp";
         assert_eq!((value("TEMP"), value("TMP"), value("TMPDIR")), (vec![temporary], vec![temporary], vec![temporary]));
         assert_eq!(value("LOCALAPPDATA"), [r"C:\scratch"], "the private directory, never the person's own");
         assert_eq!(value("SystemRoot"), ["given"], "what the caller gave is kept, whatever its case");

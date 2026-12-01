@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn the_temporary_directory_is_where_windows_puts_a_containers() {
-        assert_eq!(temporary(r"C:\s\", "nibux.sandbox.project"), r"C:\s\Packages\nibux.sandbox.project\AC\Temp");
+        assert_eq!(temporary(r"C:\s\", "nibux.project.0123"), r"C:\s\Packages\nibux.project.0123\AC\Temp");
     }
 
     #[test]
