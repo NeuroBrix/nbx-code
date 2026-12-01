@@ -6,6 +6,11 @@
 //! is cut, the list as it was. A ledger that cannot be written refuses the command by name. What was changed is put
 //! back when the project is released (`release`) or when the process ends; if nibux is killed, the next one finds
 //! its ledger, which nobody holds open any more, and puts everything in it back before it does anything else.
+//!
+//! Two nibux of one person share its containers, so each change to the lists under a home is made under one lock of
+//! that home (`~/.nibux/sandbox.lock`): otherwise one putting a project back (its entry taken off the project, then
+//! `.git`'s list restored) could fall between another's giving the project and its finding `.git` already cut, and
+//! leave `.git` inheriting the project's modify entry under the other's command.
 use super::acl;
 use super::container::{self, Container};
 use super::shell::plain;
@@ -62,6 +67,7 @@ impl Drop for Use {
 pub(crate) fn prepare(policy: &Policy, container: &Container, scratch: &Path) -> Result<Use, SandboxError> {
     let mut registry = registry();
     let (project, home) = (plain(&policy.project), plain(&policy.home));
+    let _lock = locked(&home)?;
     registry.open(&home)?;
     registry.projects.entry(project.clone()).or_default().home = home.clone();
     let sid = container.sid();
@@ -98,9 +104,29 @@ pub(crate) fn prepare(policy: &Policy, container: &Container, scratch: &Path) ->
 pub(crate) fn release(project: &Path) {
     let mut registry = registry();
     let project = plain(project);
-    if registry.projects.get(&project).is_some_and(|granted| granted.users == 0) {
+    let Some(home) = registry.projects.get(&project).filter(|granted| granted.users == 0).map(|granted| granted.home.clone()) else {
+        return;
+    };
+    // without the lock nothing is put back now: the end of the process tries again, and the ledger outlives both
+    if let Ok(_lock) = locked(&home) {
         registry.forget(&project);
     }
+}
+
+/// The name of a home's lock on the access lists, in its `.nibux`.
+const LOCK: &str = "sandbox.lock";
+
+/// The lock of `home` on the access lists, waited for: held while they are changed. One that cannot be had refuses
+/// the command as a ledger that cannot be written does.
+fn locked(home: &Path) -> Result<File, SandboxError> {
+    let folder = home.join(".nibux");
+    let take = || -> std::io::Result<File> {
+        std::fs::create_dir_all(&folder)?;
+        let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(folder.join(LOCK))?;
+        file.lock()?;
+        Ok(file)
+    };
+    take().map_err(|why| SandboxError::Ledger { path: folder.join(LOCK), why })
 }
 
 /// The identifiers of every container: what a list is cleaned of.
@@ -216,9 +242,13 @@ unsafe extern "C" {
 /// process's handles close). If a thread holds the registry at that instant, the ledgers are left for the next nibux.
 extern "C" fn at_exit() {
     let Ok(mut registry) = REGISTRY.try_lock() else { return };
-    let projects: Vec<PathBuf> = registry.projects.keys().cloned().collect();
-    for project in projects {
-        registry.forget(&project);
+    let projects: Vec<(PathBuf, PathBuf)> = registry.projects.iter().map(|(p, granted)| (p.clone(), granted.home.clone())).collect();
+    for (project, home) in projects {
+        // a lock another process holds is not waited for at the end: the ledger is left for the next nibux
+        let lock = std::fs::OpenOptions::new().write(true).open(home.join(".nibux").join(LOCK));
+        if let Ok(_held) = lock.and_then(|file| file.try_lock().map(|()| file).map_err(std::io::Error::other)) {
+            registry.forget(&project);
+        }
     }
     for (_, ledger) in std::mem::take(&mut registry.ledgers) {
         ledger.close();
