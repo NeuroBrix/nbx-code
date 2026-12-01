@@ -387,9 +387,10 @@ fn only_the_environment_given_reaches_the_command() {
     assert_eq!(out.stripped, [("API_TOKEN".to_string(), TOKEN.to_string())]);
     // what was given, the private directory under the names Windows wants it (TEMP, TMP, LOCALAPPDATA) and ours
     // (TMPDIR), the variables no Windows program starts without (the library's `SYSTEM_VARS`), and the two
-    // PowerShell sets for itself as it starts (its module path, and the execution policy of its command line)
+    // PowerShell sets for itself as it starts (its module path, and the execution policy of its command line); on
+    // arm64, Windows itself adds the architecture of the program it starts
     let allowed = ["PATH", "KEPT", "TMPDIR", "TEMP", "TMP", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT",
-                   "PSMODULEPATH", "PSEXECUTIONPOLICYPREFERENCE"];
+                   "PSMODULEPATH", "PSEXECUTIONPOLICYPREFERENCE", "PROCESSOR_ARCHITECTURE"];
     let seen = names(&out.output);
     assert!(seen.contains(&"KEPT".to_string()) && seen.contains(&"SYSTEMROOT".to_string()), "control: what is given arrives: {seen:?}");
     let more: Vec<&String> = seen.iter().filter(|n| !allowed.contains(&n.as_str())).collect();
@@ -499,8 +500,8 @@ fn a_long_lived_program_talks_on_its_pipes_and_cannot_write_outside_the_project(
 #[test]
 fn a_stopped_program_takes_what_it_started_with_it_and_a_batch_file_is_refused_by_name() {
     let w = world("long-stop");
-    // a long-lived program is started as it is, without the prologue of a command: this one uses .NET only
-    fs::write(w.project.join("server.ps1"), r#"$second = New-Object Diagnostics.ProcessStartInfo "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", '-NoLogo -NoProfile -NonInteractive -Command "[Console]::Out.WriteLine(''begun''); [Threading.Thread]::Sleep(20000); [IO.File]::WriteAllText(''late'', ''x'')"'
+    // a long-lived program is started as it is, without the prologue of a command: this one uses .NET only (not even New-Object is found)
+    fs::write(w.project.join("server.ps1"), r#"$second = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe", '-NoLogo -NoProfile -NonInteractive -Command "[Console]::Out.WriteLine(''begun''); [Threading.Thread]::Sleep(20000); [IO.File]::WriteAllText(''late'', ''x'')"'
 $second.UseShellExecute = $false
 [Diagnostics.Process]::Start($second).WaitForExit()
 "#).unwrap();
@@ -508,7 +509,12 @@ $second.UseShellExecute = $false
     let mut running = start(&server_argv(), &p, &env()).unwrap();
     let mut line = String::new();
     BufReader::new(running.stdout.take().unwrap()).read_line(&mut line).unwrap();
-    assert_eq!(line.trim_end(), "begun", "control: the second process runs");
+    let said = |running: &mut nibux_sandbox::Running| {
+        let mut errors = String::new();
+        let _ = std::io::Read::read_to_string(&mut running.stderr.take().unwrap(), &mut errors);
+        errors
+    };
+    assert!(line.trim_end() == "begun", "control: the second process runs: {line:?}: {}", said(&mut running));
     let stopper = running.stopper();
     std::thread::spawn(move || stopper.stop()).join().unwrap();
     assert!(running.exited().is_some(), "stopped from another thread");
