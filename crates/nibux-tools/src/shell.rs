@@ -36,7 +36,7 @@ pub(crate) fn run(context: &mut Context, arguments: &Value) -> ToolResult {
     };
     let wrapped = crate::scripts::shell(command);
     let mut env = context.env.clone();
-    env.push(("NIBUX_CWD".to_string(), context.cwd.display().to_string()));
+    env.push(("NIBUX_CWD".to_string(), nibux_sandbox::command_path(&context.cwd).display().to_string()));
     let outcome = match nibux_sandbox::run(&wrapped, &context.policy, &env, context.limit) {
         Ok(outcome) => outcome,
         Err(refusal) => return ToolResult::error(refusal.to_string()),

@@ -39,11 +39,12 @@ pub(crate) fn said(moment: Moment, source: &str, text: &str) -> String {
 fn one(hooks: &Hooks, hook: &Hook, input: &Value) -> Did {
     let Some(policy) = &hooks.policy else { return Did::NotStarted("no sandbox policy was given".to_string()) };
     let mut env = hooks.env.clone();
-    env.push(("NIBUX_PROJECT_DIR".to_string(), policy.project.display().to_string()));
+    env.push(("NIBUX_PROJECT_DIR".to_string(), nibux_sandbox::command_path(&policy.project).display().to_string()));
     let mut command = hook.command.clone();
     if let Some(root) = &hook.plugin_root {
-        env.push(("NIBUX_PLUGIN_ROOT".to_string(), root.display().to_string()));
-        command = command.replace("${NIBUX_PLUGIN_ROOT}", &root.display().to_string());
+        let root = nibux_sandbox::command_path(root).display().to_string();
+        command = command.replace("${NIBUX_PLUGIN_ROOT}", &root);
+        env.push(("NIBUX_PLUGIN_ROOT".to_string(), root));
     }
     match nibux_sandbox::run_with_input(&command, input.to_string().as_bytes(), policy, &env, hook.timeout) {
         Err(e) => Did::NotStarted(e.to_string()),
