@@ -108,7 +108,7 @@ fn recording_neurobrix(folder: &Path, record: &Path) -> PathBuf {
 #[cfg(windows)]
 fn recording_neurobrix(folder: &Path, record: &Path) -> PathBuf {
     let script = folder.join("neurobrix.cmd");
-    fs::write(&script, format!("@echo %*> \"{}\"\r\n@exit /b 0\r\n", record.display())).unwrap();
+    fs::write(&script, format!("@> \"{}\" echo %*\r\n@exit /b 0\r\n", record.display())).unwrap();
     script
 }
 

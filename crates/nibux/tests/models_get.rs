@@ -113,7 +113,7 @@ fn fake_neurobrix(at: &Place) {
 
 #[cfg(windows)]
 fn fake_neurobrix(at: &Place) {
-    fs::write(at.path.join("neurobrix.cmd"), format!("@echo %*> \"{}\"\r\n@exit /b 0\r\n", at.record.display())).unwrap();
+    fs::write(at.path.join("neurobrix.cmd"), format!("@> \"{}\" echo %*\r\n@exit /b 0\r\n", at.record.display())).unwrap();
 }
 
 /// What the file host answers on a path: the file, or a redirection.
