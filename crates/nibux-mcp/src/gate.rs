@@ -80,7 +80,7 @@ mod tests {
         assert_eq!(Gate::Open.judge("anything.example", ip("192.0.2.7")), Some(true));
         let proxy = Gate::Proxy(allow);
         assert_eq!(proxy.judge("mcp.example.com", ip("192.0.2.7")), Some(true));
-        assert_eq!(proxy.judge("tools.corp.example", ip("10.0.0.2")), Some(true));
+        assert_eq!(proxy.judge("tools.corp.example", ip("198.51.100.2")), Some(true));
         assert_eq!(proxy.judge("evilmcp.example.com", ip("192.0.2.8")), Some(false), "the proxy's matcher: a lookalike refused");
     }
 
