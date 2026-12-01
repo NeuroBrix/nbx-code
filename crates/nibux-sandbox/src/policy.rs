@@ -38,12 +38,19 @@ pub struct ProxyPlace {
 /// A variable whose NAME contains one of these (any case) is removed from the child's environment.
 const SECRET_PATTERNS: [&str; 9] = ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE", "PRIVATE"];
 
-/// Under the home, never readable (below the full-access level): where credentials live.
+/// Under the home, never readable (below the full-access level): where credentials live, on every system (a name
+/// absent on this machine is skipped): Unix's dot folders, macOS's keychains, and on Windows the folders the same
+/// tools use under `AppData` with the system's own credential stores and DPAPI keys; git's credential store, Azure,
+/// Vault and Terraform at the profile's root.
 /// nibux's own files under `~/.nibux/` are on it too: `mcp.json` may hold a server's `Authorization` header, `hooks.json`
 /// and `trusted.json` say what runs and what is trusted.
-const HOME_SECRETS: [&str; 15] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
-                                  ".npmrc", ".pypirc", "Library/Keychains", ".nibux/mcp.json", ".nibux/hooks.json",
-                                  ".nibux/trusted.json", ".nibux/settings.json"];
+const HOME_SECRETS: [&str; 27] = [".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", ".config/gcloud", ".docker", ".kube",
+                                  ".npmrc", ".pypirc", "Library/Keychains",
+                                  ".git-credentials", ".config/git/credentials", ".azure", ".vault-token", ".terraform.d",
+                                  "AppData/Roaming/GitHub CLI", "AppData/Roaming/gcloud", "AppData/Roaming/gnupg",
+                                  "AppData/Roaming/Microsoft/Credentials", "AppData/Local/Microsoft/Credentials",
+                                  "AppData/Roaming/Microsoft/Protect", "AppData/Roaming/NuGet",
+                                  ".nibux/mcp.json", ".nibux/hooks.json", ".nibux/trusted.json", ".nibux/settings.json"];
 
 /// Under the home, never readable unless the person opens one (`with_opened`): the person's own files (documents,
 /// downloads, photos, mail, messages, the trash). macOS and Linux names; a name absent on this machine is skipped.

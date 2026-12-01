@@ -429,7 +429,7 @@ NBX Code runs commands a language model chooses. The model is not trusted; neith
 - Two levels: `project` (writes in the project, never in `.git` or `.nibux`) and `read-only` (writes only in a
   private temporary directory).
 - Your secrets are unreadable at both levels: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.config/gh`,
-  `~/.config/gcloud`, `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, the keychains, and the project's secret files
+  `~/.config/gcloud`, `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.azure`, `~/.vault-token`, `~/.terraform.d`, the keychains, on Windows also the same tools' folders under `AppData\Roaming` (GitHub CLI, gcloud, gnupg, NuGet) and the system's credential stores and keys (`Microsoft\Credentials`, `Microsoft\Protect`), and the project's secret files
   (`.env*`, `*.pem`, `id_*`).
 - Your personal folders (Documents, Downloads, Desktop, Pictures and the like) are hidden unless you open one with
   `--read FOLDER`. A project inside one stays readable.

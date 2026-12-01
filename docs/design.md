@@ -634,7 +634,7 @@ refused on Windows in 0.1.0. A restricted token alone was not chosen: it would s
 the person can. WSL2 stays possible: there the Linux enforcer runs.
 
 **Credentials** (every system, by default): `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.config/gh`,
-`~/.config/gcloud`, `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, the keychains. They are unreadable, and the
+`~/.config/gcloud`, `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.azure`, `~/.vault-token`, `~/.terraform.d`, the keychains, on Windows also the same tools' folders under `AppData\Roaming` (GitHub CLI, gcloud, gnupg, NuGet) and the system's credential stores and keys (`Microsoft\Credentials`, `Microsoft\Protect`). They are unreadable, and the
 variables whose names say secret are stripped.
 
 **The home on Linux:** `id -u`, then `getent passwd <uid>`, the sixth field (built).
