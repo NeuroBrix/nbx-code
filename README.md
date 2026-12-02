@@ -5,11 +5,24 @@ The command is `nibux`. It is one Rust binary: no Node, no Python, no cloud acco
 It talks to any OpenAI-compatible chat server, first of all [NeuroBrix](https://github.com/NeuroBrix/neurobrix)'s
 `neurobrix serve`, and it runs every command inside a sandbox the operating system enforces.
 
-> **Status: 0.1.0, the first release.** Its wheels and binaries, each with its SHA-256, are on the project's GitHub
-> release; `pip install nbx-code` once it is on PyPI. You can also build it from source (below). Linux, macOS and native Windows (x86_64 and arm64) are supported; the release builds a wheel
-> for each, and on Windows also a zip that `packaging/install.ps1` installs without Python.
+> **Status: 0.1.0, the first release,** on PyPI ([nbx-code](https://pypi.org/project/nbx-code/) and
+> [nibux](https://pypi.org/project/nibux/)) and on the project's
+> [GitHub release](https://github.com/NeuroBrix/nbx-code/releases/tag/v0.1.0) (wheels and binaries, each with its
+> SHA-256). Linux, macOS and native Windows (x86_64 and arm64) are supported; on Windows the release also has a zip
+> that `packaging/install.ps1` installs without Python.
 
-## Install (from source)
+## Install
+
+With Python 3.8 or later, in a virtual environment:
+
+    python3 -m venv ~/nbx && ~/nbx/bin/pip install nbx-code      # or: pip install nibux, the same command
+    ~/nbx/bin/nibux --version
+    ~/nbx/bin/nibux engine setup                  # NeuroBrix's own setup: the torch build for your driver
+
+The wheel carries the `nibux` binary and depends on the engine, `neurobrix>=0.7.6` (add `--no-deps` to install nibux
+alone, for a model served elsewhere). [docs/getting-started.md](docs/getting-started.md) has Windows and macOS.
+
+## Install from source
 
 You need a [Rust toolchain](https://rustup.rs) and `git`.
 
@@ -503,8 +516,8 @@ NBX Code never runs a command without a sandbox.
 
 ## Status and known limits
 
-NBX Code is at its first release, 0.1.0 ([CHANGELOG.md](CHANGELOG.md) says what it brings). Its wheels and binaries
-are on the project's GitHub release; PyPI follows.
+NBX Code is at its first release, 0.1.0 ([CHANGELOG.md](CHANGELOG.md) says what it brings), on PyPI and on the
+project's GitHub release.
 
 Known limits of 0.1.0:
 - No web tool and no git tool: git runs through `shell`, and `.git` stays read-only.

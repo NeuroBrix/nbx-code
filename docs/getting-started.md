@@ -9,15 +9,19 @@ you see `…`.
 
 ## 1. Install NBX Code
 
-NBX Code is not on PyPI yet. Build the packages from a checkout and install the wheel:
+From PyPI, in a virtual environment:
 
-    packaging/build_local.sh path/to/maturin      # builds dist/: the binary, the two wheels, SHA256SUMS
-    python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-0.1.0-*.whl
+    python3 -m venv ~/nbx && ~/nbx/bin/pip install nbx-code
     ~/nbx/bin/nibux --version
 
 ```
 nibux 0.1.0
 ```
+
+Or build the packages from a checkout and install the wheel you built:
+
+    packaging/build_local.sh path/to/maturin      # builds dist/: the binary, the two wheels, SHA256SUMS
+    python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-0.1.0-*.whl
 
 The wheel only carries the `nibux` binary: there is no Python code in it. It depends on the engine,
 `neurobrix>=0.7.6`, which pip installs with it (add `--no-deps` to install nibux alone, for a model served
@@ -41,8 +45,8 @@ page on GitHub, over HTTPS; the release is not signed with a key of the project 
 
 ### On Windows
 
-The same wheel exists for Windows (x86_64 and arm64), and so does the binary alone, without Python. Both are for the
-first release on; until it is out, the zip and the wheel of a build are what you install.
+The same wheel exists for Windows (x86_64 and arm64), and so does the binary alone, without Python: the wheel on PyPI,
+the zip on the project's GitHub release.
 
 - **The wheel**, with Python 3.8 or later (`py` is Windows' Python launcher), in PowerShell:
 

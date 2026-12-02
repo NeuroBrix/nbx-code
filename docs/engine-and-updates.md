@@ -13,8 +13,8 @@ NBX Code is installed with pip, as one of two packages that give the same comman
 - `nibux`: another name for it. It holds nothing and depends on `nbx-code` at exactly its own version.
 
 Both are built for Linux (x86_64 and aarch64, manylinux), macOS (arm64 and x86_64) and Windows (x86_64 and arm64).
-They are not on PyPI yet: until they are, build them from a checkout (see
-[getting started](getting-started.md#1-install-nbx-code)).
+Both are on PyPI (`pip install nbx-code`, or `pip install nibux`); [getting started](getting-started.md#1-install-nbx-code)
+also builds them from a checkout.
 
 The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.0`, the version of the wheel
 `nbx_code-0.1.0-…whl`.
@@ -123,8 +123,8 @@ or, when you installed it as the package nibux:
 (nibux installs nothing itself)
 ```
 
-(This run: `--update-index http://127.0.0.1:8933`, a local server answering PyPI's JSON with a version 0.2.0;
-`nbx-code` is not on PyPI yet.)
+(This run: `--update-index http://127.0.0.1:8933`, a local server answering PyPI's JSON with a version 0.2.0,
+newer than any release.)
 
 It installs nothing: you run the pip line yourself, in the environment nibux is installed in. It asks even when
 `update_check` is false (you asked), and keeps its answer in `~/.nibux/update.json` like the daily check. It takes
