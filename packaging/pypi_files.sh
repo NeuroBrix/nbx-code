@@ -2,7 +2,8 @@
 # pypi_files.sh <dir> <tag>: the wheels PyPI is given, checked: <dir> holds the files of the tag's GitHub release (the
 # ones built, installed and tested by the tag's run of .github/workflows/release.yml), and what goes to PyPI is
 # exactly its seven wheels of the tag's version: nbx-code for Linux x86_64 and aarch64 (manylinux), macOS x86_64 and
-# arm64, Windows x86_64 and arm64, and nibux (no code). Each must match the SHA-256 published beside it. Prints their
+# arm64, Windows x86_64 and arm64, and nibux (no code). Each must match the SHA-256 published beside it, whose one
+# line names that wheel (`<sha256>  <name>`, or `<sha256> *<name>` as written on Windows). Prints their
 # paths, one a line; refused (exit 1, said why) when one is missing, changed, of another version or not one of these.
 # release.yml's `pypi` job runs it, and so does a person who uploads by hand: the same files either way.
 set -eu
@@ -32,6 +33,8 @@ for wheel in "$dir"/*.whl; do
     *) fail "$name: not a wheel of the release" ;;
   esac
   [ -f "$wheel.sha256" ] || fail "$name has no $name.sha256 beside it: its SHA-256 cannot be checked"
+  [ "$(wc -l < "$wheel.sha256" | tr -d " ")" = 1 ] && grep -qxE "[0-9a-f]{64} [ *]$(echo "$name" | sed 's/\./\\./g')" "$wheel.sha256" \
+    || fail "$name.sha256 is not one line naming $name: it would check another file"
   (cd "$dir" && sha256sum -c --status "$name.sha256") || fail "$name does not match its $name.sha256: refused"
   found=$((found + 1))
 done
