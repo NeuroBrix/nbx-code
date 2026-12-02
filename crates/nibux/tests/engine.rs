@@ -1,6 +1,8 @@
-//! `nibux engine setup`: NeuroBrix's own `neurobrix setup` run and reported (the command, its output, its exit code),
-//! the one installed next to nibux before the one on PATH. A fake `neurobrix` stands for it: a POSIX sh script on
-//! Unix, a `.cmd` on Windows. Each run has the test's own `~/.nibux` (`common`).
+//! `nibux engine setup`: the latest NeuroBrix installed with the Python next to `neurobrix` (`-m pip install --upgrade
+//! neurobrix`), then NeuroBrix's own `neurobrix setup` run and reported (the command, its output, its exit code), the
+//! one installed next to nibux before the one on PATH. A fake `neurobrix` stands for it: a POSIX sh script on Unix, a
+//! `.cmd` on Windows; a fake Python beside it: a sh script on Unix, on Windows a `python.exe` compiled once by `rustc`
+//! (pip's environment has a real `.exe` there, and a `.cmd` cannot stand in for one). Each run has the test's own `~/.nibux` (`common`).
 mod common;
 
 use std::fs;
@@ -40,6 +42,33 @@ fn fake_neurobrix(folder: &Path, said: &str, code: u8) -> PathBuf {
     script
 }
 
+/// A fake Python in `folder`: it says `python:`, its arguments and the folder it was started from, then exits `code`.
+#[cfg(unix)]
+fn fake_python(folder: &Path, code: u8) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = folder.join("python3");
+    fs::write(&script, format!("#!/bin/sh\necho \"python: $* (from $(pwd -P))\"\nexit {code}\n")).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[cfg(windows)]
+fn fake_python(folder: &Path, code: u8) -> PathBuf {
+    let built = std::env::temp_dir().join(format!("nibux-fake-python-{}-{code}.exe", std::process::id()));
+    if !built.exists() {
+        let source = built.with_extension("rs");
+        fs::write(&source, format!("fn main() {{ let args: Vec<String> = std::env::args().skip(1).collect(); \
+            println!(\"python: {{}} (from {{}})\", args.join(\" \"), std::env::current_dir().unwrap().display()); \
+            std::process::exit({code}) }}")).unwrap();
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let out = Command::new(rustc).arg(&source).arg("-o").arg(&built).output().unwrap();
+        assert!(out.status.success(), "the fake python.exe: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    let exe = folder.join("python.exe");
+    fs::copy(&built, &exe).unwrap();
+    exe
+}
+
 /// `nibux engine setup` from the copy `exe`, with `path` as the only folder of PATH.
 fn setup(dir: &Path, exe: &Path) -> Output {
     let mut command: Command = common::nibux_exe_at_home(exe, &dir.join("project"), &dir.join("user-nibux"));
@@ -50,20 +79,35 @@ fn said(out: &Output) -> String {
     format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
 }
 
+/// The line of standard output that says `program` is being run.
+fn running(out: &Output, program: &Path) -> String {
+    let wanted = format!("running {}", program.display());
+    String::from_utf8_lossy(&out.stdout).lines().find(|l| l.contains(&wanted)).unwrap_or_default().to_string()
+}
+
 #[test]
 fn engine_setup_runs_the_neurobrix_installed_next_to_nibux_first_and_exits_with_its_code() {
     if !common::test_home("engine_setup_runs_the_neurobrix_installed_next_to_nibux_first_and_exits_with_its_code") { return; }
     let dir = project("next");
     let exe = copied(&dir);
     let next = fake_neurobrix(&dir.join("bin"), "neurobrix next to nibux", 3);
+    let python = fake_python(&dir.join("bin"), 0);
     fake_neurobrix(&dir.join("path"), "neurobrix on PATH", 0);
     let out = setup(&dir, &exe);
     let shown = said(&out);
     assert_eq!(out.status.code(), Some(3), "neurobrix's own exit code: {shown}");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let first = stdout.lines().next().unwrap_or_default();
-    assert!(first.contains(&next.display().to_string()) && first.contains("setup") && first.contains("outside the sandbox"),
-            "the first line says the command and that it runs outside the sandbox: {shown}");
+    assert!(first.contains(&format!("running {} -m pip install --upgrade neurobrix, outside the sandbox", python.display())),
+            "the first line is the latest engine's install, said exactly: {shown}");
+    let bin = fs::canonicalize(dir.join("bin")).unwrap();
+    let pip_ran = shown.lines().find(|l| l.starts_with("python: ")).unwrap_or_default();
+    assert!(pip_ran.starts_with("python: -m pip install --upgrade neurobrix (from "), "{shown}");
+    assert!(pip_ran.contains(&bin.display().to_string().trim_start_matches(r"\\?\").to_string()),
+            "pip runs from the Python's own folder, never the project's: {shown}");
+    assert!(shown.find("python: -m pip") < shown.find("neurobrix next to nibux: setup"), "pip first, then setup: {shown}");
+    let line = running(&out, &next);
+    assert!(line.contains("setup") && line.contains("outside the sandbox"), "the setup line says the command: {shown}");
     assert!(shown.contains("neurobrix next to nibux: setup"), "its output passed through: {shown}");
     assert!(!shown.contains("neurobrix on PATH"), "the one next to nibux comes first: {shown}");
     assert!(stdout.trim_end().lines().last().unwrap_or_default().contains("exited with code 3"), "{shown}");
@@ -75,11 +119,39 @@ fn engine_setup_runs_the_neurobrix_on_path_when_none_is_next_to_nibux() {
     let dir = project("path");
     let exe = copied(&dir);
     let on_path = fake_neurobrix(&dir.join("path"), "neurobrix on PATH", 0);
+    let python = fake_python(&dir.join("path"), 0);
     let out = setup(&dir, &exe);
     let shown = said(&out);
     assert_eq!(out.status.code(), Some(0), "{shown}");
     assert!(shown.contains(&on_path.display().to_string()), "the command run is named: {shown}");
     assert!(shown.contains("neurobrix on PATH: setup") && shown.contains("exited with code 0"), "{shown}");
+    assert!(!running(&out, &python).is_empty(), "the Python beside the neurobrix on PATH installs the latest: {shown}");
+}
+
+#[test]
+fn engine_setup_stops_when_the_latest_engine_cannot_be_installed_and_says_so() {
+    if !common::test_home("engine_setup_stops_when_the_latest_engine_cannot_be_installed_and_says_so") { return; }
+    let dir = project("pip-fails");
+    let exe = copied(&dir);
+    fake_neurobrix(&dir.join("bin"), "never run", 0);
+    fake_python(&dir.join("bin"), 7);
+    let out = setup(&dir, &exe);
+    let shown = said(&out);
+    assert_eq!(out.status.code(), Some(7), "pip's own exit code: {shown}");
+    assert!(!shown.contains("never run"), "an older engine is not set up in silence: {shown}");
+    assert!(shown.contains("could not be installed") && shown.contains("neurobrix setup was not run"), "{shown}");
+}
+
+#[test]
+fn engine_setup_without_the_engines_python_is_refused_by_name_with_the_pip_line() {
+    if !common::test_home("engine_setup_without_the_engines_python_is_refused_by_name_with_the_pip_line") { return; }
+    let dir = project("no-python");
+    let exe = copied(&dir);
+    fake_neurobrix(&dir.join("bin"), "never run", 0);
+    let out = setup(&dir, &exe);
+    let shown = said(&out);
+    assert_eq!(out.status.code(), Some(64), "{shown}");
+    assert!(shown.contains("python -m pip install --upgrade neurobrix") && !shown.contains("never run"), "{shown}");
 }
 
 #[test]
@@ -90,7 +162,7 @@ fn engine_setup_without_neurobrix_is_refused_by_name_with_the_pip_line() {
     let out = setup(&dir, &exe);
     let shown = said(&out);
     assert_eq!(out.status.code(), Some(64), "{shown}");
-    assert!(shown.contains("neurobrix") && shown.contains(r#"pip install "neurobrix>=0.7.6""#), "{shown}");
+    assert!(shown.contains("neurobrix") && shown.contains("python -m pip install --upgrade neurobrix"), "{shown}");
     assert!(shown.contains(&dir.join("bin").display().to_string()), "where it looked is said: {shown}");
 }
 
@@ -122,6 +194,7 @@ fn engine_setup_passes_everything_after_the_double_dash_to_neurobrix_setup_uncha
     let exe = copied(&dir);
     let record = dir.join("argv.txt");
     let next = recording_neurobrix(&dir.join("bin"), &record);
+    fake_python(&dir.join("bin"), 0);
     let passed = ["--torch", "cu128", "two words", "-v", "--", "--model"];
     let mut command = common::nibux_exe_at_home(&exe, &dir.join("project"), &dir.join("user-nibux"));
     let out = command.env("PATH", dir.join("path")).args(["engine", "setup", "--"]).args(passed).output().unwrap();
@@ -132,7 +205,7 @@ fn engine_setup_passes_everything_after_the_double_dash_to_neurobrix_setup_uncha
     assert_eq!(got.lines().collect::<Vec<_>>(), [&["setup"][..], &passed].concat(), "{shown}");
     #[cfg(windows)]
     assert_eq!(got.trim_end(), r#"setup --torch cu128 "two words" -v -- --model"#, "{shown}");
-    let first = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or_default().to_string();
+    let first = running(&out, &next);
     let program = next.display().to_string();
     #[cfg(unix)]
     let exact = format!("{program} setup --torch cu128 'two words' -v -- --model");

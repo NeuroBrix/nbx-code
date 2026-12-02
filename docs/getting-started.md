@@ -24,7 +24,7 @@ Or build the packages from a checkout and install the wheel you built:
     python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-0.1.0-*.whl
 
 The wheel only carries the `nibux` binary: there is no Python code in it. It depends on the engine,
-`neurobrix>=0.7.6`, which pip installs with it (add `--no-deps` to install nibux alone, for a model served
+`neurobrix>=0.7.10`, which pip installs with it (add `--no-deps` to install nibux alone, for a model served
 elsewhere). The other wheel, `nibux-0.1.0-py3-none-any.whl`, is the same command under its own name: it holds
 nothing and depends on `nbx-code` at exactly its version. `packaging/install_test.sh` checks a build the same way, in
 a fresh environment, offline.
@@ -77,9 +77,10 @@ Then let NeuroBrix pick the torch build your GPU's driver needs:
 
     ~/nbx/bin/nibux engine setup
 
-It runs NeuroBrix's own `neurobrix setup`, the one installed next to `nibux`, outside the sandbox (it installs into
-this environment), and says what it ran and how it ended: after installing the engine, this is the step that makes it
-ready (running `neurobrix setup` yourself is the same). On macOS the local NeuroBrix engine needs Apple Silicon: on an Intel Mac, `nibux engine setup` says so by name
+It installs the latest NeuroBrix (`pip install --upgrade neurobrix`, with this environment's Python), then runs
+NeuroBrix's own `neurobrix setup`, the one installed next to `nibux`, outside the sandbox (both install into this
+environment), and says what it ran and how each ended: this is the step that makes the engine ready, and running it
+again later brings the engine up to date. On macOS the local NeuroBrix engine needs Apple Silicon: on an Intel Mac, `nibux engine setup` says so by name
 and installs nothing, and nibux runs against a model served elsewhere (`--base-url`; install it with `--no-deps`). Once a day at most, nibux also checks in the background
 whether a newer NBX Code is out, and says so on a later run; `nibux update` checks now. Both are described in
 [engine-and-updates.md](engine-and-updates.md), with what the check sends and how to turn it off.
@@ -101,10 +102,10 @@ read and written there, inside a sandbox (see [sandbox.md](sandbox.md)).
 
 ## 3. With NeuroBrix
 
-Install NeuroBrix (0.7.6 or later), import a model from the NeuroBrix hub, serve it with its OpenAI-compatible HTTP
+Install NeuroBrix (0.7.10 or later), import a model from the NeuroBrix hub, serve it with its OpenAI-compatible HTTP
 API:
 
-    pip install "neurobrix>=0.7.6"
+    pip install "neurobrix>=0.7.10"
     neurobrix import Qwen/Qwen2.5-Coder-7B-Instruct --accept-license
     neurobrix serve --model Qwen/Qwen2.5-Coder-7B-Instruct --http --http-port 8765
 

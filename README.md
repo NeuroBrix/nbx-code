@@ -17,11 +17,11 @@ With Python 3.8 or later, in a virtual environment:
 
     python3 -m venv ~/nbx && ~/nbx/bin/pip install nbx-code      # or: pip install nibux, the same command
     ~/nbx/bin/nibux --version
-    ~/nbx/bin/nibux engine setup                  # NeuroBrix's own setup: the torch build for your driver
+    ~/nbx/bin/nibux engine setup                  # the latest engine, then its setup: the torch build for your driver
 
-The wheel carries the `nibux` binary and depends on the engine, `neurobrix>=0.7.6` (add `--no-deps` to install nibux
-alone, for a model served elsewhere). Once the engine is installed, its own setup runs once, `neurobrix setup`:
-`nibux engine setup` runs it for you (running `neurobrix setup` yourself is the same).
+The wheel carries the `nibux` binary and depends on the engine, `neurobrix>=0.7.10` (add `--no-deps` to install nibux
+alone, for a model served elsewhere). `nibux engine setup` brings the engine up to the latest
+NeuroBrix (`pip install --upgrade neurobrix` in its environment), then runs its own setup, `neurobrix setup`.
 On macOS the local NeuroBrix engine needs Apple Silicon: on an Intel Mac, `nibux engine setup` says so by name
 and installs nothing, and nibux runs against a model served elsewhere (`--base-url`; install it with `--no-deps`). [docs/getting-started.md](docs/getting-started.md) has Windows and macOS.
 
@@ -42,10 +42,11 @@ Or build the pip wheel locally and install it in a virtual environment (this nee
     packaging/build_local.sh path/to/maturin      # writes dist/: the binary, the two wheels, SHA256SUMS
     python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-*.whl
     ~/nbx/bin/nibux --version
-    ~/nbx/bin/nibux engine setup                  # NeuroBrix's own setup: the torch build for your driver
+    ~/nbx/bin/nibux engine setup                  # the latest engine, then its setup: the torch build for your driver
 
 The wheel only carries the `nibux` binary; there is no Python code in it. It depends on the engine,
-`neurobrix>=0.7.6`. `nibux engine setup` runs NeuroBrix's `neurobrix setup` outside the sandbox and reports it
+`neurobrix>=0.7.10`. `nibux engine setup` installs the latest NeuroBrix, then runs its `neurobrix setup`, outside
+the sandbox, and reports both
 ([the engine's setup and updates](docs/engine-and-updates.md)).
 
 Once a day at most nibux checks PyPI for a newer `nbx-code` in the background (one request with nothing of you in
@@ -57,9 +58,9 @@ release's zip against its SHA-256 ([getting started](docs/getting-started.md#on-
 
 ## First run
 
-Start a model server, then run `nibux` in your project folder. With NeuroBrix (0.7.6 or later):
+Start a model server, then run `nibux` in your project folder. With NeuroBrix (0.7.10 or later):
 
-    pip install "neurobrix>=0.7.6"
+    pip install "neurobrix>=0.7.10"
     neurobrix import Qwen/Qwen2.5-Coder-7B-Instruct --accept-license
     neurobrix serve --model Qwen/Qwen2.5-Coder-7B-Instruct --http --http-port 8765
 

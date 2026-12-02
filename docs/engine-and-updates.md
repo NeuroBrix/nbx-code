@@ -8,7 +8,7 @@ nibux never replaces its own binary.
 
 NBX Code is installed with pip, as one of two packages that give the same command:
 
-- `nbx-code`: the wheel that carries the `nibux` binary (no Python code). It depends on `neurobrix>=0.7.6`, so pip
+- `nbx-code`: the wheel that carries the `nibux` binary (no Python code). It depends on `neurobrix>=0.7.10`, so pip
   installs the engine with it.
 - `nibux`: another name for it. It holds nothing and depends on `nbx-code` at exactly its own version.
 
@@ -21,19 +21,36 @@ The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.0`, t
 
 ## Setting up the engine: `nibux engine setup`
 
-NeuroBrix needs a build of torch that matches your GPU's driver. NeuroBrix chooses it itself with `neurobrix setup`,
-which runs once after the engine is installed; `nibux engine setup` runs that command and reports what it did. It never does the setup in its place.
+`nibux engine setup` does two things, in this order:
+
+1. It installs the latest NeuroBrix: `python -m pip install --upgrade neurobrix`, with the Python of the environment
+   `neurobrix` belongs to. An engine installed before is brought up to date; one already the latest stays as it is.
+2. It runs NeuroBrix's own `neurobrix setup`, which chooses the build of torch that matches your GPU's driver and
+   installs it. nibux runs that command and reports what it did; it never does the setup in its place.
 
     nibux engine setup
 
 ```
+nibux engine setup: running /tmp/nbx/bin/python3 -m pip install --upgrade neurobrix, outside the sandbox, with your rights: it installs the latest NeuroBrix into the Python environment neurobrix belongs to
+Successfully installed neurobrix-0.7.10 (a stand-in for pip)
+nibux engine setup: pip install exited with code 0
 nibux engine setup: running /tmp/nbx/bin/neurobrix setup, outside the sandbox, with your rights: it installs into the Python environment it belongs to
 NeuroBrix setup: this is a stand-in for the real one
 nibux engine setup: neurobrix setup exited with code 0
 ```
 
-(This run: nibux in `/tmp/nbx/bin`, beside a stand-in `neurobrix` script that prints one line; the real one prints
-its own report there.)
+(This run: nibux in `/tmp/nbx/bin`, beside stand-ins for `python3` and `neurobrix` that print one line each; the real
+ones print their own reports there.)
+
+When pip cannot install the latest engine (no network, for one), nothing else runs: the command ends with pip's own
+exit code, and an older engine is never set up in silence.
+
+```
+nibux engine setup: running /tmp/nbx/bin/python3 -m pip install --upgrade neurobrix, outside the sandbox, with your rights: it installs the latest NeuroBrix into the Python environment neurobrix belongs to
+ERROR: Could not find a version that satisfies the requirement neurobrix (a stand-in for pip)
+nibux engine setup: pip install exited with code 1
+nibux engine setup: the latest NeuroBrix could not be installed: neurobrix setup was not run
+```
 
 ### Passing options to `neurobrix setup`
 
@@ -44,7 +61,7 @@ argument.
     nibux engine setup -- --help
     nibux engine setup -- --some-option "a value with spaces"
 
-The first line shows the exact command that runs: the program and each argument, quoted only when it has to be (on
+The line before `neurobrix setup`'s output shows the exact command that runs: the program and each argument, quoted only when it has to be (on
 Linux and macOS as a POSIX shell quotes, `'a value with spaces'`; on Windows with double quotes), so you can read
 what runs, or type it again yourself:
 
@@ -59,10 +76,20 @@ refused by name, with where it goes (`nibux engine setup -- --help`), and nothin
 - **Which `neurobrix`.** The one installed next to `nibux` first (the same environment's `bin` folder, `Scripts` on
   Windows: pip puts both there), else the first on your `PATH` (a relative `PATH` entry is passed over). On Windows
   it looks for `neurobrix.exe`, then `neurobrix.cmd` and `neurobrix.bat`.
+- **Which Python.** The one next to that `neurobrix` (`python3`, then `python`; `python.exe` on Windows), as in a
+  virtual environment; else, on Linux and macOS, the Python named on the first line of the `neurobrix` script, as pip
+  writes it. pip runs from that Python's own folder, never from your project's: `python -m` reads modules from the
+  folder it starts in, and a project's files never choose the program.
 - **None found** is refused by name, with where it looked and the line that installs it (exit 64):
 
   ```
-  nibux: neurobrix was found neither next to nibux (/tmp/nbx/bin) nor on PATH: install NeuroBrix in the Python environment nibux is installed in, with pip install "neurobrix>=0.7.6", then run nibux engine setup again
+  nibux: neurobrix was found neither next to nibux (/tmp/nbx/bin) nor on PATH: install NeuroBrix in the Python environment nibux is installed in, with python -m pip install --upgrade neurobrix, then run nibux engine setup again
+  ```
+
+  And when `neurobrix` is there but not its Python (exit 64):
+
+  ```
+  nibux: the Python that /tmp/nbx/bin/neurobrix belongs to was found neither next to it nor in its first line: run python -m pip install --upgrade neurobrix with that Python, then neurobrix setup
   ```
 
 - **On an Intel Mac** it is refused by name before anything runs (exit 64): the local engine needs Apple Silicon on

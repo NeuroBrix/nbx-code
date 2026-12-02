@@ -87,7 +87,7 @@ if [ -n "$signed" ]; then
   echo "the tar.gz and the wheel carry the signed and notarized binary"
 fi
 requires=$(smoke-venv/$scripts/python -c 'import importlib.metadata as m; print(";".join(m.requires("nbx-code") or []))' | tr -d '\r')
-[ "$requires" = "neurobrix>=0.7.6" ] || fail "nbx-code requires '$requires', not neurobrix>=0.7.6"
+[ "$requires" = "neurobrix>=0.7.10" ] || fail "nbx-code requires '$requires', not neurobrix>=0.7.10"
 echo "installed $(basename "$wheel") in a fresh venv: $installed; requires $requires"
 
 (cd dist && for f in nibux-*.tar.gz nibux-*.zip *.whl; do

@@ -15,6 +15,10 @@ release it comes before, which names it with its date.
   again). `nibux exec` starts nothing, says why on standard error and exits 75;
   `--accept-slow` (setting `accept_slow`, yours only) consents before the session runs. The question and the answer
   are in the journal and `verify` replays them; a subagent on the same model takes its parent's consent.
+- **`nibux engine setup` installs the latest NeuroBrix first:** `python -m pip install --upgrade neurobrix` with the
+  Python of the environment `neurobrix` belongs to, then the engine's own `neurobrix setup`. An engine installed before
+  is brought up to date; when pip cannot install it, nothing else runs and the command ends with pip's code. The wheel
+  `nbx-code` now depends on `neurobrix>=0.7.10`.
 
 ## 0.1.1 (2026-12-02)
 

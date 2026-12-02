@@ -1805,3 +1805,26 @@ model is asked again (and in chat after `/model`), the consent given before is s
 server that answers 409 without the header: `exec` exits 75 with the warning on standard error and verifies;
 `--accept-slow` sends it first and the header records it; a project's `accept_slow` is refused by name; `chat` asks,
 `yes` resends, an empty answer stops.
+
+## 39. `nibux engine setup`: the latest engine first (2026-12-03)
+
+`nibux engine setup` ran the `neurobrix setup` of whatever NeuroBrix was installed, and an engine installed months ago
+stayed as it was: `neurobrix setup` installs the torch build for the driver, never NeuroBrix itself. It now runs
+`python -m pip install --upgrade neurobrix` first, then `neurobrix setup`; NeuroBrix has no command that upgrades
+itself, and its own messages say `pip install -U neurobrix`. The setup itself is still the engine's (nibux calls it,
+never re-implements it).
+
+**Which Python.** The one of the environment `neurobrix` belongs to: next to it (`python3`, `python`; `python.exe`
+on Windows), as in a virtual environment, else on Unix the absolute Python of its `#!` line (pip writes one; a
+`#!/bin/sh` wrapper is not taken). Not nibux's own folder: nibux from the release's `.tar.gz` has no Python beside it,
+while the `neurobrix` it finds always has one. pip runs from that Python's folder: `python -m` puts the current folder
+first on the import path, and a project's `pip/` must not run instead of pip.
+
+**A failed pip stops.** Offline, or a refused index: the command ends with pip's code and says that `neurobrix setup`
+was not run, so an older engine is never set up as if it were the latest. The floor in the wheel (`neurobrix>=0.7.10`)
+makes a fresh `pip install nbx-code` take the latest engine too.
+
+**Tests** (seen red first). The Python beside the `neurobrix` next to nibux, and beside the one on PATH; pip first, from
+the Python's folder, then setup; pip's failure ends with its code and setup not run; no Python is refused with the pip
+line; the `#!` line taken only when it names a Python. On Windows the fake `python.exe` is compiled once by `rustc` in
+the test (a `.cmd` cannot stand where pip's environment has an `.exe`).

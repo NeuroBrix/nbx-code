@@ -16,7 +16,7 @@ readme = "packaging/PYPI.md"      # the page on PyPI (its links absolute); READM
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.8"
-dependencies = ["neurobrix>=0.7.6"]
+dependencies = ["neurobrix>=0.7.10"]
 classifiers = ["Environment :: Console", "Operating System :: POSIX :: Linux", "Operating System :: MacOS",
                "Operating System :: Microsoft :: Windows"]
 

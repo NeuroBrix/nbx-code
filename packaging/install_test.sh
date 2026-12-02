@@ -3,7 +3,7 @@
 # Checks, each said PASS or FAIL, exit 1 at the first FAIL:
 #   1. dist/SHA256SUMS matches every file it lists (nothing changed after the build);
 #   2. the wheel installs with `pip install --no-index --no-deps` (it carries the binary alone; its one dependency,
-#      neurobrix, is the engine's and is not fetched here) and declares `neurobrix>=0.7.6`;
+#      neurobrix, is the engine's and is not fetched here) and declares `neurobrix>=0.7.10`;
 #   3. `nibux --version` from the venv says the wheel's version (Cargo's, as PEP 440 spells it);
 #   4. the installed binary is the tarball's binary, byte for byte;
 #   5. the installed binary runs: a command without its argument is refused with the usage (exit 64);
@@ -31,8 +31,8 @@ work=$(mktemp -d); trap 'rm -rf "${work:?}"' EXIT
 python3 -m venv "$work/venv" || fail "2 venv"
 "$work/venv/bin/pip" install -q --no-index --no-deps "$wheel" || fail "2 pip install --no-index --no-deps $(basename "$wheel")"
 requires() { "$work/venv/bin/python" -c 'import importlib.metadata as m, sys; print(";".join(m.requires(sys.argv[1]) or []))' "$1"; }
-[ "$(requires nbx-code)" = "neurobrix>=0.7.6" ] || fail "2 nbx-code requires '$(requires nbx-code)', not neurobrix>=0.7.6"
-pass "2 installed $(basename "$wheel") offline; it requires neurobrix>=0.7.6"
+[ "$(requires nbx-code)" = "neurobrix>=0.7.10" ] || fail "2 nbx-code requires '$(requires nbx-code)', not neurobrix>=0.7.10"
+pass "2 installed $(basename "$wheel") offline; it requires neurobrix>=0.7.10"
 
 said=$("$work/venv/bin/nibux" --version)
 [ "$said" = "nibux $version" ] || fail "3 --version said '$said', the wheel is $version"
