@@ -15,7 +15,7 @@
 //!
 //! The list is rebuilt entry by entry rather than through `SetEntriesInAclW`, which merges an entry with the
 //! trustee's other ones by rules of its own.
-use super::shell::plain;
+use crate::named::windows_named as plain;
 use std::ffi::c_void;
 use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};

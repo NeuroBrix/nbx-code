@@ -137,7 +137,7 @@ impl Place {
             let _ = std::fs::remove_dir(&path);                         // still empty: git made nothing in it
             return Err(why);
         }
-        let path = path.canonicalize().unwrap_or(path);
+        let path = nibux_sandbox::plain_path(&path.canonicalize().unwrap_or(path));    // as the person names it
         let root = if prefix.trim().is_empty() { path.clone() } else { path.join(prefix.trim()) };
         Ok(Place::Worktree { repo, path, root })
     }

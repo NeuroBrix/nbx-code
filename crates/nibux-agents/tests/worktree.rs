@@ -58,6 +58,7 @@ fn each_worktree_is_a_private_folder_of_its_own_whose_name_cannot_be_guessed() {
         assert!(fs::symlink_metadata(path).unwrap().is_dir(), "{}", path.display());
         assert_private(path, &p);
         assert!(path.file_name().unwrap().to_string_lossy().contains(&label), "the label still names it: {}", path.display());
+        assert!(!path.to_string_lossy().starts_with(r"\\?\"), "named as the person names it: {}", path.display());
         assert_eq!(fs::read_to_string(path.join("notes.txt")).unwrap(), "alpha\n");
     }
     for place in [first, second] {

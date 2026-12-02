@@ -1,7 +1,6 @@
 //! What the Windows driver says to the system, as text: the PowerShell line of a one-shot command, a program's
 //! command line, where a program is on the child's PATH, the environment block. No system call here: every rule is
 //! tested on any system.
-use std::path::{Path, PathBuf};
 
 /// Run before every one-shot command: a PowerShell file the driver writes in the command's private directory, which
 /// the command line dot-sources first (so the command's own lines count from 2, and its text stays short). What it
@@ -133,19 +132,6 @@ pub(crate) fn temporary(local: &str, container: &str) -> String {
     format!(r"{}\Packages\{container}\AC\Temp", local.trim_end_matches('\\'))
 }
 
-/// `path` without the `\\?\` prefix `canonicalize` gives on Windows: a program's directory and PowerShell's
-/// location do not take that form. A path that needs the prefix (not a drive's nor a share's) is left as it is.
-pub(crate) fn plain(path: &Path) -> PathBuf {
-    let Some(text) = path.to_str() else { return path.to_path_buf() };
-    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
-        return PathBuf::from(format!(r"\\{share}"));
-    }
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
-        _ => path.to_path_buf(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,12 +205,4 @@ mod tests {
         assert_eq!(temporary(r"C:\s\", "nibux.project.0123"), r"C:\s\Packages\nibux.project.0123\AC\Temp");
     }
 
-    #[test]
-    fn a_canonical_path_loses_its_prefix_where_it_can() {
-        assert_eq!(plain(Path::new(r"\\?\C:\Users\me\p")), PathBuf::from(r"C:\Users\me\p"));
-        assert_eq!(plain(Path::new(r"\\?\UNC\server\share\p")), PathBuf::from(r"\\server\share\p"));
-        assert_eq!(plain(Path::new(r"C:\p")), PathBuf::from(r"C:\p"));
-        assert_eq!(plain(Path::new(r"\\?\Volume{1}\p")), PathBuf::from(r"\\?\Volume{1}\p"));
-        assert_eq!(plain(Path::new("/work/p")), PathBuf::from("/work/p"));
-    }
 }

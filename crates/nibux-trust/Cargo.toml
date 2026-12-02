@@ -6,6 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# a path as the person names it (plain_path: the one rule for Windows' \\?\ prefix)
+nibux-sandbox = { path = "../nibux-sandbox" }
 serde_json.workspace = true
 
 [target.'cfg(unix)'.dependencies]

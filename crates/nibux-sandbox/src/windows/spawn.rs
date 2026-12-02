@@ -120,7 +120,7 @@ fn spawned(argv: &[String], cwd: &Path, env: &[(String, String)], hook: &Hook, s
     let application: Vec<u16> = argv[0].encode_utf16().chain([0]).collect();
     let mut line: Vec<u16> = shell::command_line(argv)?.encode_utf16().chain([0]).collect();
     let block = shell::environment_block(env)?;
-    let directory: Vec<u16> = shell::plain(cwd).as_os_str().encode_wide().chain([0]).collect();
+    let directory: Vec<u16> = crate::named::windows_named(cwd).as_os_str().encode_wide().chain([0]).collect();
     // one inheritable copy of each distinct handle (the output and the error may be one pipe: listed once)
     let mut copies: Vec<OwnedHandle> = Vec::new();
     let mut standard = [std::ptr::null_mut::<c_void>(); 3];

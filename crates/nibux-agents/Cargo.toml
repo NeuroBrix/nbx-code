@@ -12,6 +12,7 @@ nibux-journal = { path = "../nibux-journal" }
 nibux-loop = { path = "../nibux-loop" }
 nibux-memory = { path = "../nibux-memory" }
 nibux-permissions = { path = "../nibux-permissions" }
+nibux-sandbox = { path = "../nibux-sandbox" }
 serde_json.workspace = true
 
 [lints]

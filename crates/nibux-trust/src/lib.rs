@@ -32,14 +32,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use shown::safe_path;
 use walk::{Resolved, Walk};
 
-/// A project's key in the store: its path as the file system names it, and as the person does (on Windows without
-/// the `\\?\` prefix `canonicalize` gives to a drive's path).
+/// A project's key in the store: its path as the file system names it (canonical), and as the person does
+/// (`nibux_sandbox::plain_path`: on Windows without the `\\?\` prefix `canonicalize` gives).
 fn key(project: &Path) -> String {
-    let real = project.canonicalize().unwrap_or_else(|_| project.to_path_buf()).display().to_string();
-    match real.strip_prefix(r"\\?\") {
-        Some(plain) if cfg!(windows) && plain.as_bytes().get(1) == Some(&b':') => plain.to_string(),
-        _ => real,
-    }
+    let real = project.canonicalize().unwrap_or_else(|_| project.to_path_buf());
+    nibux_sandbox::plain_path(&real).display().to_string()
 }
 
 /// What a project's `.nibux/` brings.
@@ -166,3 +163,14 @@ impl Store {
     }
 }
 
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn a_projects_key_is_its_path_as_the_person_names_it() {
+        let dir = std::env::temp_dir();
+        let key = super::key(&dir);
+        assert!(!key.starts_with(r"\\?\"), "{key}");
+        assert_eq!(std::path::Path::new(&key).canonicalize().unwrap(), dir.canonicalize().unwrap());
+    }
+}

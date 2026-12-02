@@ -42,6 +42,7 @@
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod bwrap;
 mod environment;
+mod named;
 #[cfg(target_os = "linux")]
 mod landlock;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -59,6 +60,7 @@ mod seatbelt;
 mod windows;
 
 pub use policy::{is_secret_path, Level, Network, Policy, ProxyPlace};
+pub use named::plain_path;
 pub use running::{Running, Stopper};
 
 use std::fmt;
@@ -153,17 +155,6 @@ impl fmt::Display for SandboxError {
 }
 
 impl std::error::Error for SandboxError {}
-
-/// `path` as it is given to a command (in a variable, in its text): on Windows a canonical path loses the `\\?\`
-/// prefix `canonicalize` gives (`policy.project` carries it), which PowerShell's `Set-Location` does not take and
-/// which would send a command to look at every folder from `C:\` down — refused in the container; a path that needs
-/// the prefix keeps it. Unchanged on the other systems.
-pub fn command_path(path: &std::path::Path) -> std::path::PathBuf {
-    #[cfg(windows)]
-    return windows::shell::plain(path);
-    #[cfg(not(windows))]
-    path.to_path_buf()
-}
 
 /// Run `command` (a shell line) under `policy`. `env` is the parent's environment.
 pub fn run(command: &str, policy: &Policy, env: &[(String, String)], limit: Duration) -> Result<Outcome, SandboxError> {

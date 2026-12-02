@@ -14,7 +14,7 @@ pub(crate) fn for_child(parent: &[(String, String)], policy: &Policy, scratch: &
     kept.retain(|(name, _)| name != "TMPDIR");
     kept.push(("TMPDIR".to_string(), scratch.display().to_string()));
     #[cfg(windows)]
-    let mut kept = with_system(kept, &crate::windows::shell::plain(scratch).display().to_string(),
+    let mut kept = with_system(kept, &crate::named::windows_named(scratch).display().to_string(),
                                &crate::windows::container_name(&policy.project, policy.level), &|name| std::env::var(name).ok());
     // The person's own proxy settings never reach a command (they may carry credentials, and they name a way out the
     // sandbox does not grant): with the network isolated there is no way out; with the proxy, only nibux's local one.

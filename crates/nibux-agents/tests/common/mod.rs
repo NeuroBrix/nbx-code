@@ -4,10 +4,9 @@
 #![allow(dead_code)]
 use std::path::{Path, PathBuf};
 
-/// `path` without Windows' `\\?\` prefix.
+/// `path` without Windows' `\\?\` prefix (the project's one rule for it).
 pub fn plain(path: &Path) -> PathBuf {
-    let text = path.display().to_string();
-    text.strip_prefix(r"\\?\").map_or_else(|| path.to_path_buf(), PathBuf::from)
+    nibux_sandbox::plain_path(path)
 }
 
 /// `path` as a POSIX shell reads it in a filter or a hook: single-quoted, `/` between its parts.

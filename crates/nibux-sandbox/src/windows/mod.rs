@@ -26,7 +26,7 @@ pub(crate) const CONTAINER_PREFIX: &str = "nibux.";
 /// so an access list giving one project names a container no command of another project runs in. 48 characters at
 /// most: Windows takes 64.
 pub(crate) fn container_name(project: &Path, level: Level) -> String {
-    let path = shell::plain(project);
+    let path = crate::named::windows_named(project);
     let digest = ring::digest::digest(&ring::digest::SHA256, path.as_os_str().as_encoded_bytes());
     let hex: String = digest.as_ref()[..16].iter().map(|byte| format!("{byte:02x}")).collect();
     let level = match level {
@@ -76,7 +76,7 @@ mod driver {
         if policy.network != Network::Isolated {
             return Err(SandboxError::WindowsNetwork(policy.network));
         }
-        let private = shell::plain(scratch);
+        let private = crate::named::windows_named(scratch);
         let argv = match asked {
             Asked::Line(script) => {
                 let prologue = private.join("prologue.ps1");
@@ -84,7 +84,7 @@ mod driver {
                 shell::powershell(&system_root(), &prologue.to_string_lossy(), script)
             }
             Asked::Program(argv) => {
-                let cwd = shell::plain(&policy.project);
+                let cwd = crate::named::windows_named(&policy.project);
                 let program = shell::resolved(&argv[0], env, &cwd.to_string_lossy(), &|path| Path::new(path).is_file()).map_err(SandboxError::Spawn)?;
                 std::iter::once(program).chain(argv[1..].iter().cloned()).collect()
             }

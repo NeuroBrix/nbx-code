@@ -24,7 +24,7 @@
 //! finding `.git` already cut, and leave `.git` inheriting the project's modify entry under the other's command.
 use super::container::Container;
 use super::ledger::{self, Ledger, Line};
-use super::shell::plain;
+use crate::named::windows_named as plain;
 use super::{acl, container_name};
 use crate::{bwrap, placeholder, Level, Policy, SandboxError};
 use std::collections::{BTreeMap, BTreeSet};

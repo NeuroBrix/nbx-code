@@ -195,6 +195,7 @@ dependencies = [
  "nibux-loop",
  "nibux-memory",
  "nibux-permissions",
+ "nibux-sandbox",
  "serde_json",
 ]
 
@@ -329,6 +330,7 @@ name = "nibux-trust"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "nibux-sandbox",
  "serde_json",
 ]
 
