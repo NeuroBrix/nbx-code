@@ -35,6 +35,10 @@ it runs. Check its SHA-256 against the `.sha256` beside it, then take the downlo
     tar xzf nibux-<version>-aarch64-apple-darwin.tar.gz
     xattr -d com.apple.quarantine nibux
 
+A `.sha256` tells you the file arrived whole (integrity), not who made it (authenticity): it comes from the same
+release page as the file, so whoever could change one could change the other. Take both from the project's release
+page on GitHub, over HTTPS; the release is not signed with a key of the project yet.
+
 ### On Windows
 
 The same wheel exists for Windows (x86_64 and arm64), and so does the binary alone, without Python. Both are for the
@@ -48,7 +52,8 @@ first release on; until it is out, the zip and the wheel of a build are what you
       & $HOME\nbx\Scripts\nibux engine setup
 
 - **The binary alone**: `packaging/install.ps1` takes the release's zip for your machine, checks it against the
-  SHA-256 published beside it (a missing or different hash is refused before anything is written), copies `nibux.exe`
+  SHA-256 published beside it (a missing or different hash is refused before anything is written; that shows the zip
+  arrived whole, not who made it, as said above for macOS), copies `nibux.exe`
   and its notices to `%LOCALAPPDATA%\Programs\NBX Code` and puts that folder on your PATH. It runs in Windows
   PowerShell 5.1, as Windows ships it, and in PowerShell 7:
 
