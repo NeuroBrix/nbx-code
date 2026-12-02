@@ -15,6 +15,11 @@ pub(crate) struct Assembly {
 }
 
 impl Assembly {
+    /// Whether the answer's end marker (`data: [DONE]`) came: the answer is whole, nothing after it is read.
+    pub(crate) fn ended(&self) -> bool {
+        self.done
+    }
+
     /// Take bytes of the body as they arrive; whole lines are read, the rest waits.
     pub(crate) fn feed(&mut self, bytes: &[u8], on_delta: &mut dyn FnMut(&Delta)) -> Result<(), ApiError> {
         self.pending.push_str(&String::from_utf8_lossy(bytes));

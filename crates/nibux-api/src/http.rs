@@ -189,23 +189,26 @@ fn read_head(reader: &mut impl BufRead) -> std::io::Result<(u16, bool, Option<us
 
 type Fed = Result<(), ApiError>;
 
-/// A body that runs to the end of the connection.
+/// A body that runs to the end of the connection, or to the answer's end marker: what the connection does after
+/// `data: [DONE]` (held open, or reset as it closes, as Windows does with bytes left unread) is not waited for.
 fn read_plain(reader: &mut impl BufRead, assembly: &mut Assembly, on_delta: &mut dyn FnMut(&Delta)) -> std::io::Result<Fed> {
     let mut buffer = [0u8; 8192];
-    loop {
+    while !assembly.ended() {
         let n = reader.read(&mut buffer)?;
         if n == 0 {
-            return Ok(Ok(()));
+            break;
         }
         if let Err(e) = assembly.feed(&buffer[..n], on_delta) {
             return Ok(Err(e));
         }
     }
+    Ok(Ok(()))
 }
 
-/// A chunked body: each chunk's size in hexadecimal on its own line, a zero-size chunk at the end.
+/// A chunked body: each chunk's size in hexadecimal on its own line, a zero-size chunk at the end (or the answer's
+/// end marker, as above).
 fn read_chunked(reader: &mut impl BufRead, assembly: &mut Assembly, on_delta: &mut dyn FnMut(&Delta)) -> std::io::Result<Fed> {
-    loop {
+    while !assembly.ended() {
         let mut size_line = String::new();
         if reader.read_line(&mut size_line)? == 0 {
             return Ok(Ok(()));
@@ -221,4 +224,5 @@ fn read_chunked(reader: &mut impl BufRead, assembly: &mut Assembly, on_delta: &m
             return Ok(Err(e));
         }
     }
+    Ok(Ok(()))
 }
