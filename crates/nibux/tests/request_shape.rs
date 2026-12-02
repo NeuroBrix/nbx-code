@@ -88,7 +88,7 @@ fn the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_repla
     let p = project("effort");
     for (owner, sent, param) in [("vllm", Some(("chat_template_kwargs", serde_json::json!({"enable_thinking": true}))), "chat_template_kwargs"),
                                  ("openai", Some(("reasoning_effort", serde_json::json!("high"))), "reasoning_effort"),
-                                 ("neurobrix", Some(("chat_template_kwargs", serde_json::json!({"enable_thinking": true}))), "chat_template_kwargs")] {
+                                 ("neurobrix", None, "none")] {
         let (url, bodies) = common::model_with(vec![says("Done.")], models(owner));
         let out = exec(&p, &url, &["--effort", "high"]);
         assert_eq!(out.status.code(), Some(0), "{owner}: {}", said(&out));
@@ -120,7 +120,7 @@ fn the_effort_param_setting_wins_over_the_server_and_server_sends_nothing() {
     let p = project("effortset");
     fs::create_dir_all(p.with_extension("user-nibux")).unwrap();
     fs::write(p.with_extension("user-nibux").join("settings.json"), r#"{"effort": "off", "effort_param": "reasoning_effort"}"#).unwrap();
-    let (url, bodies) = common::model_with(vec![says("Done."), says("Done."), says("Done.")], models("vllm"));
+    let (url, bodies) = common::model_with(vec![says("Done."), says("Done."), says("Done."), says("Done.")], models("vllm"));
     let out = exec(&p, &url, &[]);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
     let body = bodies.recv().unwrap();
@@ -134,6 +134,12 @@ fn the_effort_param_setting_wins_over_the_server_and_server_sends_nothing() {
     assert_eq!(header_of(&journal)["effort"], "server");
     let old = with_header(&journal, "old", |h| { h.remove("effort"); h.remove("effort_param"); h.remove("effort_param_from"); });
     assert_eq!(verified(nibux(&p), &old), Ok(()), "an older header replays as effort server");
+    // effort off in chat_template_kwargs' way: nothing is sent (a template without the key refuses it), and that is said
+    let out = exec(&p, &url, &["--effort", "off", "--effort-param", "chat_template_kwargs"]);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let body = bodies.recv().unwrap();
+    assert!(body.get("reasoning_effort").is_none() && body.get("chat_template_kwargs").is_none(), "off: nothing sent: {body}");
+    assert!(said(&out).contains("effort off is not sent"), "said on screen: {}", said(&out));
     // effort_param none: nothing is sent, and that is said
     let out = exec(&p, &url, &["--effort", "high", "--effort-param", "none"]);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));

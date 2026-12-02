@@ -264,13 +264,14 @@ fn the_sampling_is_sent_as_asked_and_top_p_only_when_set() {
 }
 
 /// The effort in the words of the server's way (design page §36): `reasoning_effort` (off said `none`, the
-/// OpenAI word), or `chat_template_kwargs.enable_thinking`; nothing when no way is asked.
+/// OpenAI word), or `chat_template_kwargs.enable_thinking` (off: nothing, since a template that does not declare the key
+/// is refused by name); nothing when no way is asked.
 #[test]
 fn the_thinking_asked_is_sent_in_the_words_of_its_way_and_recorded_as_sent() {
     let cases = [(Some(Thinking { effort: Effort::High, param: EffortParam::ReasoningEffort }), json!({"reasoning_effort": "high"})),
                  (Some(Thinking { effort: Effort::Off, param: EffortParam::ReasoningEffort }), json!({"reasoning_effort": "none"})),
                  (Some(Thinking { effort: Effort::Low, param: EffortParam::ChatTemplateKwargs }), json!({"chat_template_kwargs": {"enable_thinking": true}})),
-                 (Some(Thinking { effort: Effort::Off, param: EffortParam::ChatTemplateKwargs }), json!({"chat_template_kwargs": {"enable_thinking": false}})),
+                 (Some(Thinking { effort: Effort::Off, param: EffortParam::ChatTemplateKwargs }), json!({})),
                  (Some(Thinking { effort: Effort::High, param: EffortParam::None }), json!({})),
                  (None, json!({}))];
     for (thinking, sent) in cases {
