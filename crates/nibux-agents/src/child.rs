@@ -31,8 +31,8 @@ pub struct Child<'a> {
     pub limits: Limits,
     pub calls: Calls,
     pub cancel: Cancel,
-    /// The parent's consent to a very slow plan (given before, or a yes in its journal): the child does not ask again,
-    /// and its header records it so its journal replays alone.
+    /// The parent's consent to a very slow plan (given before, or a yes in its journal for the child's model): the
+    /// child does not ask again, and its header records it so its journal replays alone.
     pub accept_slow: bool,
 }
 

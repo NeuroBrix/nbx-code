@@ -11,9 +11,10 @@ release it comes before, which names it with its date.
   an hour or more (or an unknown one that is at least an hour), answers `409
   slow_plan_consent_required` with the plan and an estimate. `nibux chat` shows the model, the plan, the estimate and
   asks `Continue? [y/N]` (no by default); a yes sends the same request again with `X-NeuroBrix-Accept-Slow: 1`, and
-  the rest of the session keeps the consent. `nibux exec` starts nothing, says why on standard error and exits 75;
+  the rest of the session keeps the consent for that model (another model, after `/model` or in a subagent, is asked
+  again). `nibux exec` starts nothing, says why on standard error and exits 75;
   `--accept-slow` (setting `accept_slow`, yours only) consents before the session runs. The question and the answer
-  are in the journal and `verify` replays them; a subagent takes its parent's consent.
+  are in the journal and `verify` replays them; a subagent on the same model takes its parent's consent.
 
 ## 0.1.1 (2026-12-02)
 

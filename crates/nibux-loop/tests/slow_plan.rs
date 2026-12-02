@@ -1,7 +1,7 @@
 //! A server that will only run a very slow plan (CPU offload or the CPU alone on a machine with an accelerator, or an
 //! estimate of an hour or more) waits for the person's consent: the loop asks once, resends the same request with the
-//! consent, and the journal keeps both, so the consent holds for the rest of the session and a replay takes the same
-//! steps.
+//! consent, and the journal keeps both, so the consent holds for that model for the rest of the session and a replay
+//! takes the same steps.
 use nibux_api::{ApiError, Cancel, Completion, Delta, Finish, Request, SlowPlan, Transport, Usage};
 use nibux_context::{PlanShown, RepeatRule, Sampling, Setup};
 use nibux_journal::{Journal, Kind, Redactor};
@@ -82,9 +82,13 @@ fn setup() -> Setup {
 }
 
 fn task(journal: &mut Journal, script: &Script, asker: &mut Consents, accept_slow: bool, text: &str) -> Outcome {
+    task_on("acme/big-32b", journal, script, asker, accept_slow, text)
+}
+
+fn task_on(model: &str, journal: &mut Journal, script: &Script, asker: &mut Consents, accept_slow: bool, text: &str) -> Outcome {
     let mut tools = NoTools;
     let mut parts = Parts { journal, transport: script, tools: &mut tools, asker, setup: setup(), mode: Mode::Free, rules: Rules::none(),
-                            model: "acme/big-32b".to_string(), limits: LIMITS, calls: Calls::Auto, cancel: Cancel::new(), accept_slow };
+                            model: model.to_string(), limits: LIMITS, calls: Calls::Auto, cancel: Cancel::new(), accept_slow };
     run(text, &mut parts, &mut |_| {})
 }
 
@@ -142,6 +146,21 @@ fn a_consent_given_once_holds_for_the_later_tasks_of_the_session() {
     assert!(s.requests.borrow()[2].accept_slow, "the second task's first request carries the consent");
     assert_eq!(asker.1.len(), 1, "the person is asked once");
     assert_eq!(replays(&j), None);
+}
+
+#[test]
+fn a_consent_holds_for_its_model_only_and_another_model_asks_again() {
+    let mut j = journal("per-model", json!({}));
+    let s = script(vec![slow(), says("One."), slow()]);
+    let mut asker = Consents(VecDeque::from([true, false]), vec![]);
+    assert_eq!(task_on("acme/big-32b", &mut j, &s, &mut asker, false, "First."), Outcome::Done("One.".to_string()));
+    let second = task_on("acme/other-70b", &mut j, &s, &mut asker, false, "Second.");
+    assert!(matches!(second, Outcome::NeedsConsent(_)), "{second:?}");
+    assert!(!s.requests.borrow()[2].accept_slow, "the yes for acme/big-32b does not travel with acme/other-70b");
+    assert_eq!(asker.1.len(), 2, "the person is asked again for the other model");
+    let events = Journal::read(&path(&j)).unwrap();
+    let consents: Vec<_> = events.iter().filter(|e| e.kind == Kind::Consent).map(|e| e.data["model"].clone()).collect();
+    assert_eq!(consents, [json!("acme/big-32b"), json!("acme/other-70b")], "each answer names the model it is for");
 }
 
 #[test]

@@ -26,11 +26,12 @@
 //!   event may record a switch of model or effort (`invoked`): the task replays with it.
 //! - `compact_now`: a compaction the person asked for, outside any task; its request event says `asked`, and
 //!   `verify` replays it in its place between the tasks.
-//! - A very slow plan (`ApiError::SlowPlan`): the `Asker` is asked once (`slow_plan`, no by default) and the answer
-//!   is a `Consent` event; a yes sends the same request again with the consent, and every later request of the
-//!   session carries it; a no ends the task as `NeedsConsent`. A consent given before (`Parts.accept_slow`, the
-//!   header's `accept_slow`, or a task's `invoked` when it was given on a continued session) is carried from the first
-//!   request; the server asking again despite it is a `Failed`.
+//! - A very slow plan (`ApiError::SlowPlan`): the `Asker` is asked once per model (`slow_plan`, no by default) and the
+//!   answer is a `Consent` event naming the model; a yes sends the same request again with the consent, and every later
+//!   request of the session to that model carries it (another model is asked again); a no ends the task as
+//!   `NeedsConsent`. A consent given before (`Parts.accept_slow`, the header's `accept_slow`, or a task's `invoked`
+//!   when it was given on a continued session) is carried from the first request; the server asking again despite it is
+//!   a `Failed`.
 
 mod consent;
 mod replay;

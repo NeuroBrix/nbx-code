@@ -1781,13 +1781,15 @@ the subagents' shared asker must pass the question on, a test caught one that di
 body as the error and the answer as a `consent` event, and on a yes sends the very same request again. A second 409
 despite the consent fails the task by name: no loop.
 
-**The consent is in the journal.** Whether a request carries it is read from the journal (`consent` yes) or from the
-consent given before (`Parts.accept_slow`): nothing held in memory, so it holds for the next tasks of a chat, for
-`--continue`, and `verify` replays it: the recorded body is fed back as `SlowPlan`, the recorded answers answer.
-`--accept-slow` is recorded in the header of a new session, and in each task's `invoked` when it is given on a continued
-one (the switch mechanism of `/model` and `/effort`, §36), so a replay sends it exactly where the session did. A
-request event records `"accept_slow": true` only when it carried it: older journals replay unchanged. A subagent's
-child takes its parent's consent, and its header records it so its journal replays alone.
+**The consent is in the journal.** Whether a request carries it is read from the journal (a `consent` yes for the model
+the request is sent for: the event names that model, so `/model` or a subagent on another model asks again, the consent
+is for one plan's hours, not for any model) or from the consent given before (`Parts.accept_slow`, for every model):
+nothing held in memory, so it holds for the next tasks of a chat, for `--continue`, and `verify` replays it: the
+recorded body is fed back as `SlowPlan`, the recorded answers answer. `--accept-slow` is recorded in the header of a new
+session, and in each task's `invoked` when it is given on a continued one (the switch mechanism of `/model` and
+`/effort`, §36), so a replay sends it exactly where the session did. A request event records `"accept_slow": true` only
+when it carried it: older journals replay unchanged. A subagent's child on the same model takes its parent's consent (a
+yes for another model does not count), and its header records it so its journal replays alone.
 
 **The person's only.** `accept_slow` is in `PERSONS_ONLY`: a cloned project cannot consent to hours of CPU for the
 person. `--accept-slow` takes no value (the engine's flag has the same name); `exec` ends `NeedsConsent` with exit 75,
@@ -1797,8 +1799,9 @@ itself only runs `neurobrix setup`, which runs no plan: the engine's exit 75 nev
 **Tests** (seen red first: the 409 read as a plain refusal, no header sent, the loop without the consent branch, the
 flag unknown, chat never asked through the shared asker). The transport against a scripted server: the body read by
 name, another 409 still a refusal, the header present only with the consent. The loop: yes resends once with the same
-messages, no stops with the estimate and `--accept-slow`, the consent holds for the next task and is asked once, the
-consent given before is sent from the first request and a second 409 fails, a continued session's consent replays from
-the task's event; each journal verifies. The binary against a server that answers 409 without the header: `exec`
-exits 75 with the warning on standard error and verifies; `--accept-slow` sends it first and the header records it; a
-project's `accept_slow` is refused by name; `chat` asks, `yes` resends, an empty answer stops.
+messages, no stops with the estimate and `--accept-slow`, the consent holds for the next task and is asked once, another
+model is asked again (and in chat after `/model`), the consent given before is sent from the first request and a second
+409 fails, a continued session's consent replays from the task's event; each journal verifies. The binary against a
+server that answers 409 without the header: `exec` exits 75 with the warning on standard error and verifies;
+`--accept-slow` sends it first and the header records it; a project's `accept_slow` is refused by name; `chat` asks,
+`yes` resends, an empty answer stops.

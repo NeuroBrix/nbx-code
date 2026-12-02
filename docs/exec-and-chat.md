@@ -131,7 +131,7 @@ A machine with no accelerator that runs a plan estimated under an hour is not as
 `unknown` when it cannot measure one; nibux shows it as given, never a figure of its own), and waits for a consent.
 nibux does not decide when to ask: it answers what the server asks.
 
-- `nibux chat` asks, once per session:
+- `nibux chat` asks, once per model:
 
   ```
   ? very slow plan  Qwen/Qwen2.5-32B-Instruct
@@ -141,17 +141,18 @@ nibux does not decide when to ask: it answers what the server asks.
   ```
 
   `y` or `yes` sends the very same request again with the consent (the header `X-NeuroBrix-Accept-Slow: 1`; the
-  request's body is not changed), and every later request of the session carries it. Anything else is no: the task
-  stops, nothing runs.
+  request's body is not changed), and every later request of the session to that model carries it (after `/model`,
+  another model is asked again). Anything else is no: the task stops, nothing runs.
 - `nibux exec` has nobody to ask: it starts nothing, writes the plan, the estimate and `Re-run with --accept-slow to
   proceed.` to standard error, and exits **75** (the code `neurobrix` itself uses for the same case).
 - `--accept-slow` (or `"accept_slow": true` in `~/.nibux/settings.json`, `NIBUX_ACCEPT_SLOW=true`) gives the consent
   before the session runs: every request carries it, nobody is asked. It is yours only: a project's files cannot
   consent for you.
 
-The question, the answer and the consent of each request are in the journal (a `consent` event; `"accept_slow": true`
-in the header when it was given before, or in a task's event when it was given on a continued session), so `verify`
-replays them. A subagent takes its parent's consent. Another server never answers this way, and nothing changes there.
+The question, the answer and the consent of each request are in the journal (a `consent` event; `"accept_slow": true` in
+the header when it was given before, or in a task's event when it was given on a continued session), so `verify` replays
+them. A subagent on the same model takes its parent's consent; on another, it is asked. Another server never answers
+this way, and nothing changes there.
 
 ## A chat
 

@@ -5,7 +5,7 @@ use crate::session::Tools;
 use nibux_agents::{dispatch, journal_name, order, Child, Place, TOOL};
 use nibux_api::{Cancel, Transport};
 use nibux_context::Setup;
-use nibux_journal::{Journal, Kind, Redactor};
+use nibux_journal::{Event, Journal, Kind, Redactor};
 use nibux_loop::{Asker, Calls, Limits, ToolRunner, ToolSpecView};
 use nibux_permissions::{Mode, Rules};
 use serde_json::Value;
@@ -82,17 +82,42 @@ fn agent_call(tools: &mut Tools, parent: &mut Parent, arguments: &Value) -> (Str
                         name: journal_name(parent.session, number, &ordered.agent.name), header: parent.header.clone(),
                         redactor: parent.redactor.clone(), transport: parent.transport, asker: &mut asker, setup: parent.setup.clone(),
                         mode: parent.mode, rules: parent.rules.clone(), limits: parent.limits, calls: parent.calls,
-                        cancel: parent.cancel.clone(), accept_slow: parent_consented(parent) };
+                        cancel: parent.cancel.clone(), accept_slow: parent_consented(parent, &ordered.model) };
     tools.as_child(&root, |tools| dispatch(&ordered, place, child, tools))
 }
 
-/// Whether the parent consented to a very slow plan: before the session (its header in force), or a yes in its journal.
-fn parent_consented(parent: &Parent) -> bool {
-    parent.header["accept_slow"] == true || Journal::read(&parent.journal).is_ok_and(|events| nibux_loop::slow_plan_consented(&events))
+/// Whether the parent consented to a very slow plan of the child's model: before the session (its header in force, for
+/// every model), or a yes in its journal for that model. A child on another model is asked itself.
+fn parent_consented(parent: &Parent, model: &str) -> bool {
+    consented_before_or_for(parent.header, Journal::read(&parent.journal).unwrap_or_default().as_slice(), model)
+}
+
+fn consented_before_or_for(header: &Value, events: &[Event], model: &str) -> bool {
+    header["accept_slow"] == true || nibux_loop::slow_plan_consented(events, model)
 }
 
 /// The id of the `agent` call being run: the last permission event of the parent's journal names it.
 fn call_id(journal: &Path) -> String {
     Journal::read(journal).ok().and_then(|events| events.iter().rev().find(|e| e.kind == Kind::Permission && e.data["tool"] == TOOL)
         .and_then(|e| e.data["call"].as_str().map(str::to_string))).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::consented_before_or_for;
+    use nibux_journal::{Event, Kind};
+    use serde_json::{json, Value};
+
+    fn consent(model: &str, answer: bool) -> Event {
+        Event { seq: 3, t_ms: 0, kind: Kind::Consent, data: json!({"answer": answer, "model": model}) }
+    }
+
+    #[test]
+    fn a_child_takes_the_parents_yes_for_its_own_model_only_and_a_consent_given_before_for_every_model() {
+        let events = [consent("acme/big-32b", true), consent("acme/no-8b", false)];
+        assert!(consented_before_or_for(&Value::Null, &events, "acme/big-32b"));
+        assert!(!consented_before_or_for(&Value::Null, &events, "acme/other-70b"), "another model is asked itself");
+        assert!(!consented_before_or_for(&Value::Null, &events, "acme/no-8b"), "a no is not a consent");
+        assert!(consented_before_or_for(&json!({"accept_slow": true}), &[], "acme/other-70b"));
+    }
 }

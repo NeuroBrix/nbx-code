@@ -142,3 +142,17 @@ fn chat_asks_and_a_yes_resends_with_the_consent_a_no_starts_nothing() {
         assert_eq!(consents.try_iter().collect::<Vec<_>>(), sent, "{typed:?}");
     }
 }
+
+#[test]
+fn after_a_model_switch_the_other_model_is_asked_again() {
+    if !common::test_home("after_a_model_switch_the_other_model_is_asked_again") { return; }
+    let p = project("chat-switch");
+    let (url, consents) = server();
+    let mut child = common::nibux_in(&p).args(["chat", "--base-url", &url, "--model", "acme/big-32b", "--trust-project"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"Do the task.\nyes\n/model acme/other-70b\nAgain.\n\n").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let screen = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(screen.matches("Continue? [y/N]").count(), 2, "the yes for acme/big-32b does not cover acme/other-70b: {screen}");
+    assert_eq!(consents.try_iter().collect::<Vec<_>>(), [false, true, false], "{screen}");
+}
