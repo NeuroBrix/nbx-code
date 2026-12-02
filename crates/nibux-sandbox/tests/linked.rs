@@ -110,3 +110,58 @@ fn control_a_read_only_level_command_still_runs_with_a_linked_git() {
     assert!(out.output.contains("fine"), "{}", out.output);
     assert!(!project.join("real-git/hooks/pre-commit").exists(), "the read-only level wrote in the project");
 }
+
+#[test]
+fn a_file_or_folder_of_git_or_nibux_that_is_a_link_refuses_a_command_by_name_and_nothing_is_written() {
+    // (the link, what it points to, relative to the link's folder): a file of the project, a hook script of the
+    // project, a folder of hooks, a link to nothing yet (the command would make its target)
+    let cases = [
+        (".git/config", "../cfg", "cfg"),
+        (".git/hooks/pre-commit", "../../hook.sh", "hook.sh"),
+        (".nibux/rules.json", "../rules", "rules"),
+        (".git/info", "../git-info", "git-info/attributes"),
+        (".git/hooks/post-checkout", "../../nothing-yet", "nothing-yet"),
+    ];
+    for (link, target, written) in cases {
+        let (project, home, _) = world(&format!("symlinked-{}", written.replace('/', "-")));
+        fs::create_dir_all(project.join(".git/hooks")).unwrap();
+        fs::create_dir_all(project.join(".nibux")).unwrap();
+        fs::create_dir_all(project.join("git-info")).unwrap();
+        for file in ["cfg", "hook.sh", "rules"] {
+            fs::write(project.join(file), "kept\n").unwrap();
+        }
+        symlink(target, project.join(link)).unwrap();
+        let refused = refusal(&format!("echo changed > {link}; echo changed > {link}/attributes"), &project, &home);
+        let after = fs::read_to_string(project.join(written)).unwrap_or_else(|_| "kept\n".to_string());
+        assert_eq!(after, "kept\n", "{link} -> {target}: {written} was written through the link");
+        let why = refused.unwrap_or_default();
+        assert!(why.contains(link) && why.contains("link"), "{link}: refused by name: {why}");
+    }
+}
+
+#[test]
+fn a_git_file_naming_a_repository_folder_inside_the_project_refuses_a_command_by_name() {
+    for gitdir in ["inner/repo", "./inner/../inner/repo"] {
+        let (project, home, _) = world(&format!("gitdir-{}", gitdir.len()));
+        fs::create_dir_all(project.join("inner/repo/hooks")).unwrap();
+        fs::write(project.join(".git"), format!("gitdir: {gitdir}\n")).unwrap();
+        let refused = refusal("echo planted > inner/repo/hooks/pre-commit", &project, &home);
+        assert!(!project.join("inner/repo/hooks/pre-commit").exists(), "{gitdir}: a hook was written in the repository folder");
+        let why = refused.unwrap_or_default();
+        assert!(why.contains(".git") && why.contains("gitdir"), "{gitdir}: refused by name: {why}");
+    }
+    // one not made yet: the command would make it
+    let (project, home, _) = world("gitdir-missing");
+    fs::write(project.join(".git"), "gitdir: later/repo\n").unwrap();
+    assert!(refusal("echo fine", &project, &home).is_some_and(|why| why.contains("gitdir")), "a repository folder to be made in the project");
+}
+
+#[test]
+fn control_a_git_file_of_a_worktree_naming_a_folder_outside_the_project_still_runs() {
+    let (project, home, outside) = world("gitdir-outside");
+    fs::create_dir_all(outside.join("main.git/worktrees/w")).unwrap();
+    fs::write(project.join(".git"), format!("gitdir: {}\n", outside.join("main.git/worktrees/w").display())).unwrap();
+    let policy = Policy::new(&project, &home, Level::Project, Network::Isolated);
+    let out = run("echo fine", &policy, &env(), Duration::from_secs(30)).expect("a worktree's .git names its folder in the main repository");
+    assert!(out.output.contains("fine"), "{}", out.output);
+}
