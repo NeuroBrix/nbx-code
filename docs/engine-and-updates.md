@@ -21,8 +21,8 @@ The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.0`, t
 
 ## Setting up the engine: `nibux engine setup`
 
-NeuroBrix needs a build of torch that matches your GPU's driver. NeuroBrix chooses it itself with `neurobrix setup`;
-`nibux engine setup` runs that command and reports what it did. It never does the setup in its place.
+NeuroBrix needs a build of torch that matches your GPU's driver. NeuroBrix chooses it itself with `neurobrix setup`,
+which runs once after the engine is installed; `nibux engine setup` runs that command and reports what it did. It never does the setup in its place.
 
     nibux engine setup
 
@@ -63,6 +63,14 @@ refused by name, with where it goes (`nibux engine setup -- --help`), and nothin
 
   ```
   nibux: neurobrix was found neither next to nibux (/tmp/nbx/bin) nor on PATH: install NeuroBrix in the Python environment nibux is installed in, with pip install "neurobrix>=0.7.6", then run nibux engine setup again
+  ```
+
+- **On an Intel Mac** it is refused by name before anything runs (exit 64): the local engine needs Apple Silicon on
+  macOS (nibux asks `sysctl hw.optional.arm64`, which also answers for a nibux run translated by Rosetta). nibux
+  itself runs there, against a model served elsewhere:
+
+  ```
+  nibux: the local NeuroBrix engine needs Apple Silicon on macOS, and this Mac has an Intel processor: nothing is installed. nibux itself runs here against a model served elsewhere (neurobrix serve on another machine, llama.cpp, Ollama, any OpenAI-compatible server): give its address with --base-url URL
   ```
 
 - **Outside the sandbox.** Unlike every command the model runs, `neurobrix setup` is not confined: it installs

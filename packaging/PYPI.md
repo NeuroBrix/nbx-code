@@ -13,7 +13,9 @@ the operating system enforces.
 
 Wheels for Linux (x86_64 and aarch64, glibc 2.28 or later), macOS (arm64 and x86_64) and Windows (x86_64 and arm64).
 The wheel carries the `nibux` binary alone and depends on the engine, `neurobrix>=0.7.6`; add `--no-deps` to install
-nibux alone, for a model served elsewhere (llama.cpp, Ollama, vLLM). On Windows the binary is also published without
+nibux alone, for a model served elsewhere (llama.cpp, Ollama, vLLM). Once the engine is installed, its own setup runs
+once, `neurobrix setup`: `nibux engine setup` runs it for you. On macOS the local NeuroBrix engine needs Apple Silicon: on an Intel Mac, `nibux engine setup` says so by name
+and installs nothing, and nibux runs against a model served elsewhere (`--base-url`; install it with `--no-deps`). On Windows the binary is also published without
 Python, as a zip that [`install.ps1`](https://github.com/NeuroBrix/nbx-code/blob/main/packaging/install.ps1) installs
 after checking its SHA-256.
 

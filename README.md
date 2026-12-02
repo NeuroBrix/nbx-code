@@ -20,7 +20,10 @@ With Python 3.8 or later, in a virtual environment:
     ~/nbx/bin/nibux engine setup                  # NeuroBrix's own setup: the torch build for your driver
 
 The wheel carries the `nibux` binary and depends on the engine, `neurobrix>=0.7.6` (add `--no-deps` to install nibux
-alone, for a model served elsewhere). [docs/getting-started.md](docs/getting-started.md) has Windows and macOS.
+alone, for a model served elsewhere). Once the engine is installed, its own setup runs once, `neurobrix setup`:
+`nibux engine setup` runs it for you (running `neurobrix setup` yourself is the same).
+On macOS the local NeuroBrix engine needs Apple Silicon: on an Intel Mac, `nibux engine setup` says so by name
+and installs nothing, and nibux runs against a model served elsewhere (`--base-url`; install it with `--no-deps`). [docs/getting-started.md](docs/getting-started.md) has Windows and macOS.
 
 ## Install from source
 
@@ -509,7 +512,7 @@ Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 | system | sandbox |
 |---|---|
 | Linux | bubblewrap (no root needed): both levels and the proxied network. Without bubblewrap, Landlock and seccomp run the `read-only` level; the `project` level and `--network proxy` are refused by name, with the way (install bubblewrap, or use `--level read-only`). |
-| macOS | Seatbelt: both levels and the proxied network. |
+| macOS | Seatbelt: both levels and the proxied network. The local NeuroBrix engine needs Apple Silicon; on an Intel Mac nibux talks to a model served elsewhere. |
 | Windows | native, x86_64 and arm64: each command runs in an AppContainer inside a Job Object, both levels; the proxied network is refused by name in this version. Commands run in Windows PowerShell. Limits: [docs/sandbox.md](docs/sandbox.md). Inside WSL2 the Linux sandbox applies. |
 
 NBX Code never runs a command without a sandbox.
