@@ -7,7 +7,8 @@
 #   3. the archive installs: the installed nibux.exe is the archive's, byte for byte, with the notices beside it;
 #   4. the installed nibux.exe says `nibux <version>` (Windows only: said by name elsewhere);
 #   5. its folder is on the user's PATH (Windows only);
-#   6. -Uninstall takes the files and the PATH entry away, and leaves a file it did not install.
+#   6. -Uninstall takes the files and the PATH entry away, and leaves a file it did not install; the user's PATH is
+#      then the same text as before, an entry written with a variable (%USERPROFILE%\...) still unexpanded.
 param([string]$Dist = (Join-Path $PSScriptRoot '..\dist'), [string]$Shell = 'pwsh')
 $ErrorActionPreference = 'Stop'
 $onWindows = [System.Environment]::OSVersion.Platform -eq 'Win32NT'
@@ -15,13 +16,20 @@ function Pass($m) { Write-Output "PASS $m" }
 function Fail($m) { Write-Output "FAIL $m"; exit 1 }
 $installer = Join-Path $PSScriptRoot 'install.ps1'
 function Install([string[]]$a) { & $Shell -NoProfile -ExecutionPolicy Bypass -File $installer @a 2>&1 | Out-String; $LASTEXITCODE }
-function UserPath { [Environment]::GetEnvironmentVariable('Path', 'User') }
+# the user's PATH as the registry holds it, not expanded (what install.ps1 must give back unchanged)
+function UserPath { (Get-Item -LiteralPath 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
 
 $zip = Get-ChildItem -Path $Dist -Filter 'nibux-*-*windows*.zip' | Select-Object -First 1
 if (-not $zip) { Fail "0 no nibux-<version>-<target>.zip in $Dist" }
 $version = ($zip.Name -replace '^nibux-', '') -replace '-(x86_64|aarch64)-pc-windows-msvc\.zip$', ''
 $work = Join-Path ([IO.Path]::GetTempPath()) ("nbx-install-test-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
+if ($onWindows) {
+  $envKey = Get-Item -LiteralPath 'HKCU:\Environment'
+  $hadPath = $envKey.GetValueNames() -contains 'Path'
+  $orig = ''; $origKind = 'ExpandString'
+  if ($hadPath) { $orig = UserPath; $origKind = $envKey.GetValueKind('Path') }
+}
 try {
   # 1. a changed archive
   $bad = Join-Path $work $zip.Name
@@ -43,7 +51,13 @@ try {
   # 3. installs
   $dest = Join-Path $work 'NBX Code'
   $pathArgs = @(); if (-not $onWindows) { $pathArgs = @('-NoPath') }
-  $before = if ($onWindows) { UserPath } else { $null }
+  $before = $null
+  if ($onWindows) {
+    # an entry written with a variable must stay so: an installer that expands the PATH would change it
+    $seed = '%USERPROFILE%\nbx-keep'; if ($orig) { $seed = "$orig;$seed" }
+    New-ItemProperty -LiteralPath 'HKCU:\Environment' -Name 'Path' -Value $seed -PropertyType ExpandString -Force | Out-Null
+    $before = UserPath
+  }
   $r = Install (@('-Archive', $zip.FullName, '-Destination', $dest) + $pathArgs)
   if ($r[-1] -ne 0) { Fail "3 install exit $($r[-1]): $($r[0])" }
   $ref = Join-Path $work 'ref'; Expand-Archive -Path $zip.FullName -DestinationPath $ref
@@ -73,8 +87,12 @@ try {
     if (Test-Path (Join-Path $dest $n)) { Fail "6 $n still there after -Uninstall" } }
   if (-not (Test-Path $mine)) { Fail "6 -Uninstall removed a file it did not install" }
   if ($onWindows -and ((UserPath) -split ';' -contains $dest)) { Fail "6 $dest still on the user's PATH" }
-  if ($onWindows -and (UserPath) -ne $before) { Fail "6 the user's PATH is not what it was before the install" }
+  if ($onWindows -and (UserPath) -cne $before) { Fail "6 the user's PATH is not what it was before the install: '$(UserPath)', was '$before'" }
   Pass "6 uninstalled: files and PATH entry gone, the person's own file kept"
 } finally {
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+  if ($onWindows) {   # the runner's PATH as it was
+    if ($hadPath) { New-ItemProperty -LiteralPath 'HKCU:\Environment' -Name 'Path' -Value $orig -PropertyType $origKind -Force | Out-Null }
+    else { Remove-ItemProperty -LiteralPath 'HKCU:\Environment' -Name 'Path' -ErrorAction SilentlyContinue }
+  }
 }
