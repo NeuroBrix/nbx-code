@@ -31,17 +31,20 @@ a fresh environment, offline.
 
 ### On macOS
 
-Prefer `pip install nbx-code`: a binary installed by pip runs as it is. The release's `.tar.gz` is signed ad hoc
-only (not notarized by Apple yet), so a copy downloaded with a web browser is stopped by Gatekeeper the first time
-it runs. Check its SHA-256 against the `.sha256` beside it, then take the download mark off:
+From 0.1.1 the macOS binary, in the release's `.tar.gz` and in the wheels, is signed with the project's Developer ID
+and notarized by Apple: Gatekeeper accepts a copy downloaded with a web browser. Check it after unpacking:
 
     shasum -a 256 -c nibux-<version>-aarch64-apple-darwin.tar.gz.sha256
     tar xzf nibux-<version>-aarch64-apple-darwin.tar.gz
-    xattr -d com.apple.quarantine nibux
+    spctl -a -vv nibux                 # accepted, source=Notarized Developer ID
 
 A `.sha256` tells you the file arrived whole (integrity), not who made it (authenticity): it comes from the same
 release page as the file, so whoever could change one could change the other. Take both from the project's release
-page on GitHub, over HTTPS; the release is not signed with a key of the project yet.
+page on GitHub, over HTTPS. On macOS the signature answers who made the binary (`spctl` above); the other systems'
+files are not signed with a key of the project yet.
+
+0.1.0's `.tar.gz` was signed ad hoc only: a downloaded copy needs `xattr -d com.apple.quarantine nibux` (pip installs
+need nothing).
 
 ### On Windows
 

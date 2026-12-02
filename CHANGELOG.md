@@ -4,6 +4,18 @@ Each release has a section here; its text is the release's notes on GitHub (`.gi
 section of the tag's version and refuses one still marked unreleased). A release candidate takes the section of the
 release it comes before, which names it with its date.
 
+## 0.1.1 (2026-12-02)
+
+- **macOS: the binary is signed with the project's Developer ID and notarized by Apple,** in the `.tar.gz` and in
+  the wheels alike (the wheel carries the very binary that was notarized). Gatekeeper accepts a downloaded copy
+  (`spctl -a -vv nibux`: `source=Notarized Developer ID`); the `xattr` step is no longer needed.
+- **`nibux engine setup` on an Intel Mac** says by name that the local NeuroBrix engine needs Apple Silicon on macOS,
+  and installs nothing (exit 64); nibux itself runs there against a model served elsewhere (`--base-url`).
+- The documentation says that the engine's own setup, `neurobrix setup`, runs once after the engine is installed,
+  and that `nibux engine setup` runs it.
+- Releases: each package reaches PyPI from its own job (trusted publishing), checked against the release's
+  `.sha256`, whose one line must name its own wheel.
+
 ## 0.1.0 (2026-12-02)
 
 The first release of NBX Code: a coding agent for your terminal, for open models served on your own hardware. The

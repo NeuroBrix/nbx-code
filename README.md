@@ -5,9 +5,9 @@ The command is `nibux`. It is one Rust binary: no Node, no Python, no cloud acco
 It talks to any OpenAI-compatible chat server, first of all [NeuroBrix](https://github.com/NeuroBrix/neurobrix)'s
 `neurobrix serve`, and it runs every command inside a sandbox the operating system enforces.
 
-> **Status: 0.1.0, the first release,** on PyPI ([nbx-code](https://pypi.org/project/nbx-code/) and
+> **Status: 0.1.1,** on PyPI ([nbx-code](https://pypi.org/project/nbx-code/) and
 > [nibux](https://pypi.org/project/nibux/)) and on the project's
-> [GitHub release](https://github.com/NeuroBrix/nbx-code/releases/tag/v0.1.0) (wheels and binaries, each with its
+> [GitHub release](https://github.com/NeuroBrix/nbx-code/releases/latest) (wheels and binaries, each with its
 > SHA-256). Linux, macOS and native Windows (x86_64 and arm64) are supported; on Windows the release also has a zip
 > that `packaging/install.ps1` installs without Python.
 
@@ -519,10 +519,10 @@ NBX Code never runs a command without a sandbox.
 
 ## Status and known limits
 
-NBX Code is at its first release, 0.1.0 ([CHANGELOG.md](CHANGELOG.md) says what it brings), on PyPI and on the
-project's GitHub release.
+NBX Code is at 0.1.1 ([CHANGELOG.md](CHANGELOG.md) says what each release brings), on PyPI and on the project's
+GitHub release.
 
-Known limits of 0.1.0:
+Known limits of 0.1.1:
 - No web tool and no git tool: git runs through `shell`, and `.git` stays read-only.
 - Permission rules come from files only.
 - Subagents run one at a time, and their steps are not shown live (they are in their journal).
@@ -532,9 +532,7 @@ Known limits of 0.1.0:
 - `--effort` on NeuroBrix serve is not sent (said on screen): the engine takes it only for a model whose chat
   template has the switch, which nibux cannot see; `effort_param: chat_template_kwargs` asks it for such a model.
   `--effort off` is never sent as `chat_template_kwargs`.
-- macOS: the release's `.tar.gz` is not notarized yet, so a downloaded copy needs its quarantine mark removed
-  (`xattr -d com.apple.quarantine nibux`); `pip install` needs nothing
-  ([getting started](docs/getting-started.md#on-macos)).
+- macOS: the local NeuroBrix engine needs Apple Silicon; on an Intel Mac nibux works with a model served elsewhere.
 
 ## Documentation
 

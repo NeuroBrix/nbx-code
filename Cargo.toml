@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/nibux-journal", "crates/nibux-tls", "crates/nibux-api", "crates/nibux-sandbox", "crates/nibux-proxy", "crates/nibux-permissions", "crates/nibux-tools", "crates/nibux-context", "crates/nibux-memory", "crates/nibux-loop", "crates/nibux-view", "crates/nibux-mcp", "crates/nibux-hooks", "crates/nibux-trust", "crates/nibux-agents", "crates/nibux-hub", "crates/nibux"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "Apache-2.0"
 publish = false

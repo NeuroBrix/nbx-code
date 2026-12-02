@@ -1713,6 +1713,15 @@ own GitHub environment (PyPI refuses two identical pending publishers): job `pyp
 nbx-code's six wheels, then job `pypi-nibux` (environment `pypi-nibux`) nibux's one, never before nbx-code's.
 Both check all seven first (`packaging/pypi_release.sh`, then `pypi_files.sh`: each matching its `.sha256`, whose one
 line names it).
+
+**macOS signing (0.1.1).** On the two macOS builds, `packaging/macos_sign.sh` signs the binary right after cargo
+builds it: Developer ID, hardened runtime, secure timestamp, the certificate imported into a keychain of the run
+(random password; deleted at the end with the `.p12`, the App Store Connect key file and the zip, however the script
+ends). It checks the signature (strict, the team's, runtime, timestamp), then `notarytool submit --wait`: anything
+but Accepted fails the build, with Apple's log. A bare program cannot be stapled; Gatekeeper asks Apple online.
+maturin's own cargo run could pack another binary into the wheel, so `packaging/wheel_binary.py` puts the signed one
+in explicitly (and its `RECORD` line); `ci_build.sh` then requires the installed program, the `.tar.gz`'s and the
+signed one to be the same bytes, with a valid signature. The Apple secrets reach the macOS build step only.
 `build-requirements.txt` now lists every artifact of maturin 1.16.0 (the Windows wheels were missing).
 
 **`nibux engine setup`** (`engine.rs`) runs NeuroBrix's own `neurobrix setup` and never does it in its place: the
