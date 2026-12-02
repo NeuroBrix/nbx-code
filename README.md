@@ -450,7 +450,7 @@ NBX Code runs commands a language model chooses. The model is not trusted; neith
 
 **The sandbox decides what a command can do.**
 - Two levels: `project` (writes in the project, never in `.git` or `.nibux`; a `.git` or `.nibux` that is a link,
-  or a file of theirs with a second name, is refused by name: [docs/sandbox.md](docs/sandbox.md)) and `read-only`
+  or a file of theirs that is a link or has a second name, is refused by name: [docs/sandbox.md](docs/sandbox.md)) and `read-only`
   (writes only in a private temporary directory).
 - Your secrets are unreadable at both levels: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/.config/gh`,
   `~/.config/gcloud`, `~/.docker`, `~/.kube`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.config/git/credentials`, `~/.azure`, `~/.vault-token`, `~/.terraform.d`, the keychains, on Windows also the same tools' folders under `AppData\Roaming` (GitHub CLI, gcloud, gnupg, NuGet) and the system's credential stores and keys (`Microsoft\Credentials`, `Microsoft\Protect`), and the project's secret files

@@ -660,9 +660,13 @@ outside the sandbox. So, on Linux:
   target, or run with --level read-only");
   so does ANY link there (`crates/nibux-sandbox/src/linked.rs`, every OS, inside the project or outside it: a
   confined shell on macOS wrote `.git/hooks/pre-commit` through a `.git` linked to a folder of the project, and the
-  person's git ran it), and, on Unix, a hard link of a file directly in `.git`, `.git/hooks` or `.nibux` (bubblewrap
-  measured: `.git/config` changed through its other name). Not deeper (`git clone --local` links the objects); said in
-  docs/sandbox.md. Tests: `tests/linked.rs` (red first: 4 of 6), the Landlock path in `landlock.rs`;
+  person's git ran it); a link directly in `.git`, `.git/hooks` or `.nibux`, to a file, a folder or nothing (every OS:
+  `.git/config` linked to a file of the project let a command set `core.fsmonitor`); a `.git` FILE whose `gitdir:`
+  names a folder inside the project (`..` resolved by name, a folder not made yet included; a worktree's names one
+  outside); and, on Unix, a hard link of a file directly in `.git`, `.git/hooks` or `.nibux` (bubblewrap measured:
+  `.git/config` changed through its other name). Not deeper (`git clone --local` links the objects); said in
+  docs/sandbox.md. Tests: `tests/linked.rs` (red first: 4 of 6, then 2 of 3 for the linked files and the gitdir),
+  the Landlock path in `landlock.rs`;
 - **where bubblewrap is missing,** Landlock + seccomp runs the READ-ONLY level, which is complete under it, and the
   project level is refused by name: "the project level needs bubblewrap on Linux… install bubblewrap, or run with
   --level read-only";

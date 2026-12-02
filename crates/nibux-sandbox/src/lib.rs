@@ -111,9 +111,13 @@ pub enum SandboxError {
     DanglingReadOnly(std::path::PathBuf),
     /// Windows: the network asked is not the isolated one (the only one an AppContainer gives without an administrator).
     WindowsNetwork(Network),
-    /// At the project level, `.git` or `.nibux` is a link (inside the project or outside it): a command could write
-    /// through the link's target, which the sandbox does not lay read-only by that name (`linked`).
+    /// At the project level, `.git` or `.nibux`, or a file or folder directly in `.git`, `.git/hooks` or `.nibux`, is
+    /// a link (inside the project or outside it): a command could write through the link's target, which the sandbox
+    /// does not lay read-only by that name (`linked`).
     LinkedReadOnly(std::path::PathBuf),
+    /// At the project level, `.git` is a file naming its repository folder (`gitdir:`) inside the project: a folder of
+    /// the project, which a command could change (`linked`).
+    GitdirInProject { git: std::path::PathBuf, folder: String },
     /// At the project level (Unix), a file directly in `.git`, `.git/hooks` or `.nibux` has a second name (a hard
     /// link): a command could change it through that name (`linked`).
     HardLinkedReadOnly(std::path::PathBuf),
@@ -147,7 +151,12 @@ impl fmt::Display for SandboxError {
             SandboxError::LinkedReadOnly(path) => write!(
                 f, "{} is a link: at the project level nibux keeps .git and .nibux read-only by their own names, and a \
                     command could change them through what the link points to (and plant a git hook your git then runs); \
-                    put the folder itself there, or run with --level read-only. The command is not run", path.display()),
+                    put the file or folder itself there, or run with --level read-only. The command is not run", path.display()),
+            SandboxError::GitdirInProject { git, folder } => write!(
+                f, "{} names its repository folder inside the project (gitdir: {folder}): at the project level nibux \
+                    keeps .git read-only by its own name, and a command could change that folder (and plant a git hook \
+                    your git then runs); move the repository folder to .git, or run with --level read-only. The command \
+                    is not run", git.display()),
             SandboxError::HardLinkedReadOnly(path) => write!(
                 f, "{} has another name (a hard link): at the project level nibux keeps .git and .nibux read-only by \
                     their own names, and a command could change this file through the other one; remove the other name, \

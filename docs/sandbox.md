@@ -9,9 +9,13 @@ so by name and runs nothing.
 - `--level project` (the default): the command may write in the project, never in `.git` or `.nibux`. They are kept
   read-only by their own names, so no command runs at this level (refused by name, on every system) when another name
   reaches them: `.git` or `.nibux` is a link (a symbolic link or a junction, to a folder inside the project or
-  outside it, or to nothing yet), or, on Linux and macOS, a file directly in `.git`, in `.git/hooks` or directly in
-  `.nibux` has a second name (a hard link). A command could otherwise change them through that other name, and plant
-  a git hook that your own git then runs outside the sandbox.
+  outside it, or to nothing yet); a file or folder directly in `.git`, in `.git/hooks` or directly in `.nibux` is a
+  link (`.git/config` linked to a file of the project, a hook linked to a script of the project); `.git` is a file
+  whose `gitdir:` names a folder inside the project (a worktree's or a submodule's names one outside: it runs); or,
+  on Linux and macOS, a file directly in `.git`, in `.git/hooks` or directly in `.nibux` has a second name (a hard
+  link). A command could otherwise change them through that other name, and plant a git hook or a git setting
+  (`core.hooksPath`, `core.fsmonitor`) that your own git then runs outside the sandbox. Put the file itself there
+  (copy the hook script into `.git/hooks`), or use `--level read-only`.
 - `--level read-only`: the command writes only in a private temporary directory.
 
 At both levels:
@@ -215,11 +219,11 @@ shows the entry while NBX Code runs: a line naming an identifier that starts wit
   one on this machine (loopback) always; another host only with `--network proxy` and the host in `network.json`
   (see [mcp.md](mcp.md)).
 - There is no mode that lets the agent act outside the project.
-- `.git` and `.nibux` reached by another name: the hard links looked for are those of the files directly in `.git`,
-  in `.git/hooks` and directly in `.nibux`, before each command; a hard link deeper (`git clone --local` links the
+- `.git` and `.nibux` reached by another name: the links and hard links looked for are those directly in `.git`,
+  in `.git/hooks` and directly in `.nibux`, before each command; a link or a hard link deeper (`git clone --local` links the
   objects) is not looked for, and one a command makes during its own run is seen only before the next command.
 - Files of the project that your tools run later are files of the project, which a command may write at the project
-  level: a git hook that is a link to a script of the project, the folder `core.hooksPath` names when it lies in the
+  level: the folder `core.hooksPath` names when it lies in the
   project (husky's `.husky`, say), a `Makefile`, a `package.json` script. Read what a session changed before you run
   them (`git diff`), or use `--level read-only`.
 - On Windows:
