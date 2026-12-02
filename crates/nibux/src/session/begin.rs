@@ -100,6 +100,9 @@ pub(super) fn new(base: Base, options: &Options) -> Result<Session, String> {
     fixed.sampling.thinking = effort.thinking;
     let setup = with_started(setup(options, &base.catalogue, fixed), &started);
     let mut header = header(&base, options, &rules, &started);
+    if options.accept_slow {
+        header["accept_slow"] = json!(true);                // the consent given before: the replay reads it here
+    }
     if let (Some(header), Value::Object(fixed)) = (header.as_object_mut(), fixed.header()) {
         header.extend(fixed);
     }
@@ -108,7 +111,8 @@ pub(super) fn new(base: Base, options: &Options) -> Result<Session, String> {
     }
     let name = session_name(&base.project);
     let journal = Journal::create(&base.project, &name, header.clone(), base.redactor.clone()).map_err(|e| e.to_string())?;
-    let recorded = Current { model: options.model.clone().unwrap_or_default(), thinking: fixed.sampling.thinking };
+    let recorded = Current { model: options.model.clone().unwrap_or_default(), thinking: fixed.sampling.thinking,
+                             accept_slow: options.accept_slow };
     Ok(base.session(Begun { journal, name, header, setup, rules, current: recorded.clone(), recorded }, options))
 }
 
@@ -137,8 +141,10 @@ pub(super) fn resumed(base: Base, options: &Options, path: &Path) -> Result<Sess
     let started: Vec<String> = header["session_start"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let fixed = Fixed::recorded(&header)?;
     let setup = with_started(setup(options, &base.catalogue, fixed), &started);
-    let recorded = Current { model: header["model"].as_str().unwrap_or_default().to_string(), thinking: fixed.sampling.thinking };
-    let current = Current { model: options.model.clone().unwrap_or_default(), thinking: switched_thinking(options, &base, &recorded) };
+    let accept_slow = header["accept_slow"] == true;
+    let recorded = Current { model: header["model"].as_str().unwrap_or_default().to_string(), thinking: fixed.sampling.thinking, accept_slow };
+    let current = Current { model: options.model.clone().unwrap_or_default(), thinking: switched_thinking(options, &base, &recorded),
+                            accept_slow: accept_slow || options.accept_slow };
     let journal = Journal::open(path, base.redactor.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(base.session(Begun { journal, name, header, setup, rules, recorded, current }, options))
 }

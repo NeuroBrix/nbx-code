@@ -31,7 +31,7 @@ fn a_completion_is_read_through_the_proxy_over_tls_inside_its_tunnel() {
     let timeouts = Timeouts { connect: Duration::from_secs(5), first_byte: Duration::from_secs(5), between_bytes: Duration::from_secs(2) };
     let transport = HttpTransport::new(&format!("https://api.nibux.test:{port}/v1"), Some("secret-key".to_string()), timeouts).unwrap().with_tls(tls);
     let request = Request { model: "m".to_string(), messages: vec![json!({"role": "user", "content": "hi"})], tools: Vec::new(),
-                            max_tokens: Some(16), sampling: nibux_api::Sampling::REPRODUCIBLE, tool_choice: None, one_call_a_turn: false };
+                            max_tokens: Some(16), sampling: nibux_api::Sampling::REPRODUCIBLE, tool_choice: None, one_call_a_turn: false, accept_slow: false };
     let done = transport.complete(&request, &mut |_: &Delta| {}, &Cancel::new()).unwrap();
     assert_eq!((done.content.as_str(), done.finish), ("Hello", Finish::Stop));
     let tunnel = asked.lock().unwrap()[0].clone();

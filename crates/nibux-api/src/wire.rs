@@ -1,5 +1,5 @@
 //! The request as JSON, and the server's error body.
-use crate::{ApiError, Request};
+use crate::{ApiError, Request, SlowPlan};
 use serde_json::{json, Value};
 
 pub(crate) fn body(request: &Request) -> Vec<u8> {
@@ -24,10 +24,19 @@ pub(crate) fn body(request: &Request) -> Vec<u8> {
     body.to_string().into_bytes()
 }
 
-/// An error answer of the server, as it said it (the OpenAI error body when it is one, the raw text otherwise).
+/// An error answer of the server, as it said it (the OpenAI error body when it is one, the raw text otherwise); a
+/// NeuroBrix server's 409 for a very slow plan by name.
 pub(crate) fn refusal(status: u16, body: &[u8]) -> ApiError {
+    if let Some(plan) = slow_plan(status, body) {
+        return ApiError::SlowPlan(Box::new(plan));
+    }
     let text = String::from_utf8_lossy(body).trim().to_string();
     let error = serde_json::from_slice::<Value>(body).ok().and_then(|v| v.get("error").cloned());
     let field = |name: &str| error.as_ref().and_then(|e| e.get(name)).and_then(Value::as_str).map(str::to_string);
     ApiError::Refused { status, message: field("message").unwrap_or(text), param: field("param"), code: field("code") }
+}
+
+/// The 409 whose flat body says `"error": "slow_plan_consent_required"`.
+fn slow_plan(status: u16, body: &[u8]) -> Option<SlowPlan> {
+    (status == 409).then(|| serde_json::from_slice::<Value>(body).ok()).flatten().and_then(SlowPlan::from_body)
 }

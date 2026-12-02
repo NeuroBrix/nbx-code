@@ -18,6 +18,9 @@ impl Asker for NoOne {
     fn ask(&mut self, _tool: &str, _arguments: &str, _rule: &str) -> bool {
         false
     }
+    fn slow_plan(&mut self, _plan: &nibux_api::SlowPlan) -> bool {
+        false
+    }
 }
 
 impl Session {

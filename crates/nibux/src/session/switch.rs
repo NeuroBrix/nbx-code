@@ -4,11 +4,13 @@
 use nibux_api::Thinking;
 use serde_json::{json, Value};
 
-/// The model and the thinking a task runs with.
+/// The model and the thinking a task runs with, and whether the consent to a very slow plan was given before
+/// (`--accept-slow`: in the header of a new session, in each task's event when given on a continued one).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Current {
     pub(crate) model: String,
     pub(crate) thinking: Option<Thinking>,
+    pub(crate) accept_slow: bool,
 }
 
 impl Current {
@@ -27,6 +29,9 @@ pub(crate) fn invoked(invoked: Value, recorded: &Current, current: &Current) -> 
     let mut invoked = if invoked.is_null() { json!({"rules": [], "model": current.model}) } else { invoked };
     if recorded.thinking != current.thinking {
         record_effort(&mut invoked, current);
+    }
+    if current.accept_slow && !recorded.accept_slow {
+        invoked["accept_slow"] = json!(true);
     }
     invoked
 }
@@ -50,6 +55,9 @@ pub(crate) fn in_force(header: &Value, recorded: &Current, current: &Current) ->
         header["model"] = json!(current.model);
         record_effort(&mut header, current);
     }
+    if current.accept_slow {
+        header["accept_slow"] = json!(true);
+    }
     header
 }
 
@@ -59,7 +67,17 @@ mod tests {
     use nibux_api::{Effort, EffortParam};
 
     fn current(model: &str, thinking: Option<Thinking>) -> Current {
-        Current { model: model.to_string(), thinking }
+        Current { model: model.to_string(), thinking, accept_slow: false }
+    }
+
+    #[test]
+    fn a_consent_given_on_a_continued_session_is_recorded_in_each_task_and_in_a_childs_header() {
+        let header = current("m", None);
+        let given = Current { accept_slow: true, ..header.clone() };
+        assert_eq!(invoked(Value::Null, &header, &given), json!({"rules": [], "model": "m", "accept_slow": true}));
+        assert_eq!(invoked(Value::Null, &given, &given), Value::Null, "given at the start: the header holds it");
+        assert_eq!(in_force(&json!({"model": "m"}), &given, &given)["accept_slow"], true);
+        assert!(in_force(&json!({"model": "m"}), &header, &header).get("accept_slow").is_none());
     }
 
     #[test]

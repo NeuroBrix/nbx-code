@@ -20,7 +20,8 @@ seconds), `--temperature T` (0 to 2, default 0) and `--top-p P` (above 0, at mos
 model samples (the defaults keep a run reproducible; the header records them and `verify` replays them),
 `--effort off|low|medium|high|server` and `--effort-param reasoning_effort|chat_template_kwargs|none` (below),
 `--tls-roots system|bundled` and `--ca-file F` (below), `--proxy URL|none` (below), `--trust-project` (accept an untrusted project's
-`.nibux/` for that run only, never kept: see [trust.md](trust.md)), `--continue` and `--resume <journal>` (below).
+`.nibux/` for that run only, never kept: see [trust.md](trust.md)), `--accept-slow` (consent to a very slow plan of
+a NeuroBrix server, below), `--continue` and `--resume <journal>` (below).
 
 If the API key (`--api-key-file`), or an MCP server's headers, would go over plain `http://` to a host that is not
 this machine, the session says so once at its start (`WARNING: … in clear …`; in JSON lines a `{"event": "warning"}`)
@@ -37,9 +38,10 @@ wins:
 4. `NIBUX_<KEY>` variables: `NIBUX_MODEL`, `NIBUX_BASE_URL`, `NIBUX_MAX_TOKENS`… (a list separated by `:`, by `;` on Windows);
 5. the command line.
 
-Four keys are yours only, never a project's files (2 and 3 are refused by name): `api_key_file`, `ca_file`,
-`tls_roots` and `read` name your own files, what you trust and which of your folders are opened. Set them in
-`~/.nibux/settings.json`, a variable or a flag.
+Some keys are yours only, never a project's files (2 and 3 are refused by name): `api_key_file`, `ca_file`,
+`tls_roots` and `read` name your own files, what you trust and which of your folders are opened; `hub_url`,
+`update_check`, `update_index` and `download_folder` where your login goes and what nibux fetches; `accept_slow`
+whether a very slow plan runs without asking. Set them in `~/.nibux/settings.json`, a variable or a flag.
 
 A file is one JSON object; each key is a flag's name with `_` for `-`, each value what the flag takes:
 
@@ -114,6 +116,35 @@ An HTTP MCP server reached through the proxy obeys the session's network as one 
 refused before anything is sent when the network does not open it.
 
 This proxy has nothing to do with the commands' network: see [sandbox.md](sandbox.md#two-proxies).
+
+## A very slow plan
+
+A NeuroBrix server never refuses a model for lack of memory: as a last resort it runs it with the weights streamed
+from system RAM (CPU offload) or on the CPU alone. Such a plan can take hours, so the server does not start it
+silently: it answers `409` with `"error": "slow_plan_consent_required"`, the plan in plain words and an estimate
+(`unknown` when it cannot measure one), and waits for a consent.
+
+- `nibux chat` asks, once per session:
+
+  ```
+  ? very slow plan  Qwen/Qwen2.5-32B-Instruct
+    CPU offload (weights streamed from system RAM), estimated ~2h 00m (~0.4 tok/s)
+    This may take a very long time.
+    Continue? [y/N]:
+  ```
+
+  `y` or `yes` sends the very same request again with the consent (the header `X-NeuroBrix-Accept-Slow: 1`; the
+  request's body is not changed), and every later request of the session carries it. Anything else is no: the task
+  stops, nothing runs.
+- `nibux exec` has nobody to ask: it starts nothing, writes the plan, the estimate and `Re-run with --accept-slow to
+  proceed.` to standard error, and exits **75** (the code `neurobrix` itself uses for the same case).
+- `--accept-slow` (or `"accept_slow": true` in `~/.nibux/settings.json`, `NIBUX_ACCEPT_SLOW=true`) gives the consent
+  before the session runs: every request carries it, nobody is asked. It is yours only: a project's files cannot
+  consent for you.
+
+The question, the answer and the consent of each request are in the journal (a `consent` event; `"accept_slow": true`
+in the header when it was given before, or in a task's event when it was given on a continued session), so `verify`
+replays them. A subagent takes its parent's consent. Another server never answers this way, and nothing changes there.
 
 ## A chat
 
@@ -269,7 +300,8 @@ What an MCP server's start said goes to standard error there, so standard output
 **Exit codes:** 0 done; 2 the answer was cut by the token bound; 3 the turn limit; 4 failed (a server refusal, a
 refused task, an unknown `/command`); 5 cancelled; 6 stuck (the same call with the same result three times in a row,
 or the same cycle of 2 or 3 calls three times); 64 refused before anything started (the command line, the sandbox
-level, an untrusted project). `nibux verify`: 0 verified, 1 does not verify.
+level, an untrusted project); 75 a NeuroBrix server would run only a very slow plan and `--accept-slow` was not given
+([above](#a-very-slow-plan)). `nibux verify`: 0 verified, 1 does not verify.
 
 ## Approval modes
 

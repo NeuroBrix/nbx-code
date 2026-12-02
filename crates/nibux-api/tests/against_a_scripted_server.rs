@@ -48,7 +48,7 @@ fn chunk(delta: Value, finish: Value) -> Value {
 fn request() -> Request {
     Request { model: "granite".to_string(), messages: vec![json!({"role": "user", "content": "hi"})],
               tools: vec![json!({"type": "function", "function": {"name": "shell", "parameters": {"type": "object"}}})],
-              max_tokens: Some(64), sampling: Sampling::REPRODUCIBLE, tool_choice: None, one_call_a_turn: false }
+              max_tokens: Some(64), sampling: Sampling::REPRODUCIBLE, tool_choice: None, one_call_a_turn: false, accept_slow: false }
 }
 
 fn quick() -> Timeouts {
@@ -323,5 +323,55 @@ fn the_answer_ends_at_its_end_marker_and_the_connection_after_it_is_not_waited_f
         let (done, _) = complete(&url, None);
         assert_eq!(done.map(|c| c.content).ok().as_deref(), Some("ok"), "chunked {chunked}: the turn is complete at [DONE]");
         assert!(started.elapsed() < Duration::from_secs(2), "chunked {chunked}: waited {:?} after [DONE]", started.elapsed());
+    }
+}
+
+/// The NeuroBrix server's answer when the plan it chose is very slow (CPU offload, full CPU, an hour or more): a flat
+/// JSON body under 409, not the OpenAI error object.
+fn slow_plan_body() -> String {
+    json!({"error": "slow_plan_consent_required", "model": "acme/big-32b", "strategy": "cpu_offload",
+           "strategy_label": "CPU offload (weights streamed from system RAM)", "estimate_s": 7200,
+           "estimate_display": "~2h 00m (~0.4 tok/s)", "estimate_rate": {"value": 0.4, "unit": "tok/s"},
+           "message": "Loading acme/big-32b requires CPU offload (estimated: ~2h 00m (~0.4 tok/s)). This may take a very long time."})
+        .to_string()
+}
+
+#[test]
+fn a_slow_plan_that_needs_consent_comes_back_by_name_with_its_estimate() {
+    let (url, _sent) = serve(|s| {
+        let body = slow_plan_body();
+        s.write_all(format!("HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+    });
+    match complete(&url, None).0 {
+        Err(ApiError::SlowPlan(plan)) => {
+            assert_eq!(plan.model, "acme/big-32b");
+            assert_eq!(plan.strategy_label, "CPU offload (weights streamed from system RAM)");
+            assert_eq!(plan.estimate_display, "~2h 00m (~0.4 tok/s)");
+            assert!(plan.message.starts_with("Loading acme/big-32b requires CPU offload"), "{}", plan.message);
+            assert_eq!(plan.body["estimate_s"], 7200, "the whole body is kept for the record");
+        }
+        other => panic!("a 409 slow_plan_consent_required must come back as ApiError::SlowPlan, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_409_that_is_not_the_slow_plan_one_stays_a_refusal() {
+    let (url, _sent) = serve(|s| {
+        let body = json!({"error": {"message": "busy", "type": "conflict"}}).to_string();
+        s.write_all(format!("HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+    });
+    assert!(matches!(complete(&url, None).0, Err(ApiError::Refused { status: 409, .. })));
+}
+
+#[test]
+fn the_consent_header_is_sent_only_when_the_request_carries_the_consent() {
+    for accept_slow in [false, true] {
+        let (url, sent) = serve(|s| s.write_all(sse(&[chunk(json!({"content": "ok"}), json!("stop"))]).as_bytes()).unwrap());
+        let transport = HttpTransport::new(&url, None, quick()).unwrap();
+        let asked = Request { accept_slow, ..request() };
+        transport.complete(&asked, &mut |_| {}, &Cancel::new()).unwrap();
+        let (head, body) = sent.recv().unwrap();
+        assert_eq!(head.to_ascii_lowercase().contains("x-neurobrix-accept-slow: 1\r\n"), accept_slow, "{head}");
+        assert!(body.get("accept_slow").is_none(), "the consent travels in the header; the OpenAI body stays as it is");
     }
 }

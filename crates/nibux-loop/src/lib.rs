@@ -26,10 +26,17 @@
 //!   event may record a switch of model or effort (`invoked`): the task replays with it.
 //! - `compact_now`: a compaction the person asked for, outside any task; its request event says `asked`, and
 //!   `verify` replays it in its place between the tasks.
+//! - A very slow plan (`ApiError::SlowPlan`): the `Asker` is asked once (`slow_plan`, no by default) and the answer
+//!   is a `Consent` event; a yes sends the same request again with the consent, and every later request of the
+//!   session carries it; a no ends the task as `NeedsConsent`. A consent given before (`Parts.accept_slow`, the
+//!   header's `accept_slow`, or a task's `invoked` when it was given on a continued session) is carried from the first
+//!   request; the server asking again despite it is a `Failed`.
 
+mod consent;
 mod replay;
 mod turn;
 
+pub use consent::{consented as slow_plan_consented, refused as slow_plan_refused};
 pub use replay::{verify, Report};
 
 use nibux_api::{Cancel, Transport};
@@ -60,6 +67,9 @@ pub trait ToolRunner {
 pub trait Asker {
     /// `tool` and its `arguments` as the model wrote them; `rule`: the rule that asks.
     fn ask(&mut self, tool: &str, arguments: &str, rule: &str) -> bool;
+    /// The server will run only a very slow plan (`plan` says which and how long): may it? Without a human: no.
+    /// No default: an asker that wraps another must pass the question on.
+    fn slow_plan(&mut self, plan: &nibux_api::SlowPlan) -> bool;
 }
 
 /// Whether a turn MUST be a tool call.
@@ -94,6 +104,8 @@ pub struct Parts<'a> {
     pub limits: Limits,
     pub calls: Calls,
     pub cancel: Cancel,
+    /// The person consented to a very slow plan before the session ran (`--accept-slow`, setting `accept_slow`).
+    pub accept_slow: bool,
 }
 
 /// What the front door shows while a task runs.
@@ -122,6 +134,9 @@ pub enum Outcome {
     Stuck(String),
     Failed(String),
     Cancelled,
+    /// The server will run only a very slow plan and the person did not consent; the words say the estimate and how
+    /// to consent.
+    NeedsConsent(String),
 }
 
 /// Run one task to its end.

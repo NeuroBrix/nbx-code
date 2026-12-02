@@ -31,6 +31,9 @@ pub struct Child<'a> {
     pub limits: Limits,
     pub calls: Calls,
     pub cancel: Cancel,
+    /// The parent's consent to a very slow plan (given before, or a yes in its journal): the child does not ask again,
+    /// and its header records it so its journal replays alone.
+    pub accept_slow: bool,
 }
 
 /// `<parent>-a<N>-<agent>`, a plugin's `:` (and anything but letters, digits, `-`, `_`) made `-`.
@@ -41,10 +44,13 @@ pub fn journal_name(parent: &str, number: u32, agent: &str) -> String {
 
 /// Run the ordered child to its end; its outcome, the journal and the place's fate as ONE tool result.
 pub fn dispatch(order: &Order, place: Place, child: Child, tools: &mut dyn ToolRunner) -> (String, bool) {
-    let Child { project, parent, call, name, mut header, redactor, transport, asker, mut setup, mode, rules, limits, calls, cancel } = child;
+    let Child { project, parent, call, name, mut header, redactor, transport, asker, mut setup, mode, rules, limits, calls, cancel, accept_slow } = child;
     header["model"] = json!(order.model);
     header["rules"] = rules.to_json();
     header["subagent"] = record(order, &parent, &call, &place);
+    if accept_slow {
+        header["accept_slow"] = json!(true);
+    }
     let shown = format!(".nibux/sessions/{name}.jsonl");
     let mut journal = match Journal::create(project, &name, header, redactor) {
         Ok(journal) => journal,
@@ -53,7 +59,7 @@ pub fn dispatch(order: &Order, place: Place, child: Child, tools: &mut dyn ToolR
     setup.instructions = order.agent.prompt.clone();
     let mut filtered = Filtered::new(tools, order.tools.clone());
     let mut parts = Parts { journal: &mut journal, transport, tools: &mut filtered, asker, setup, mode, rules, model: order.model.clone(),
-                            limits, calls, cancel };
+                            limits, calls, cancel, accept_slow };
     let outcome = nibux_loop::run(&order.task, &mut parts, &mut |_| {});
     let (mut text, is_error) = result_of(&order.agent.name, &outcome, &shown);
     text.push('\n');
@@ -80,6 +86,7 @@ pub fn result_of(agent: &str, outcome: &Outcome, journal: &str) -> (String, bool
         Outcome::Stuck(why) => ("stuck", why.clone()),
         Outcome::Failed(why) => ("failed", why.clone()),
         Outcome::Cancelled => ("cancelled", "the task was cancelled".to_string()),
+        Outcome::NeedsConsent(why) => ("needs_consent", why.clone()),
     };
     (format!("error: the subagent {agent} ended {name}: {}\n[subagent {agent}: {name}, journal {journal}]", cut(words)), true)
 }

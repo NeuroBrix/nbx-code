@@ -193,6 +193,15 @@ impl Screen {
         out
     }
 
+    /// The server will run only a very slow plan: the model, the plan in plain words, the estimate (`unknown` when the
+    /// server has none); no is the default.
+    pub fn slow_plan_question(&mut self, model: &str, plan: &str, estimate: &str) -> String {
+        self.asked = true;
+        format!("{}{}  {}\n  {plan}, estimated {estimate}\n  This may take a very long time.\n  Continue? [y/N]: ",
+                self.mark(Role::Question, QUESTION_MARK), self.theme.paint(Role::Question, BOLD, "very slow plan"),
+                self.theme.paint(Role::Tool, BOLD, model))
+    }
+
     /// How a task ended. An answer already streamed is not said twice.
     pub fn ended(&mut self, outcome: &Outcome) -> String {
         let rest = self.narrative.finish();
@@ -203,7 +212,7 @@ impl Screen {
                 format!("{text}{}", n.finish())
             }
             Outcome::Done(_) => String::new(),
-            Outcome::Cut(why) | Outcome::Stuck(why) | Outcome::Failed(why) => self.stopped(why),
+            Outcome::Cut(why) | Outcome::Stuck(why) | Outcome::Failed(why) | Outcome::NeedsConsent(why) => self.stopped(why),
             Outcome::TurnLimit(turns) => self.stopped(&format!("the task did not end in {turns} turns")),
             Outcome::Cancelled => format!("{}\n", self.theme.paint(Role::Dim, PLAIN, "cancelled")),
         };

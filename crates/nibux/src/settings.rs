@@ -24,14 +24,15 @@ pub(crate) const KEYS: &[(&str, Kind)] = &[
     ("api_key_file", Kind::Text), ("wait_first", Kind::Number), ("wait_between", Kind::Number), ("tls_roots", Kind::Text),
     ("ca_file", Kind::List), ("proxy", Kind::Text), ("temperature", Kind::Number), ("top_p", Kind::Number),
     ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number), ("hub_url", Kind::Text),
-    ("update_check", Kind::Switch), ("update_index", Kind::Text), ("download_folder", Kind::Text),
+    ("update_check", Kind::Switch), ("update_index", Kind::Text), ("download_folder", Kind::Text), ("accept_slow", Kind::Switch),
 ];
 
 /// The keys only the person sets (their own file, a variable, a flag), never a project's files: which
 /// file is sent as the key, which authorities and roots are trusted, which of their folders are opened, which hub
-/// their login (its token) is sent to, whether and where nibux asks for a newer version of itself, and where a model's
-/// file is written.
-const PERSONS_ONLY: [&str; 8] = ["api_key_file", "ca_file", "tls_roots", "read", "hub_url", "update_check", "update_index", "download_folder"];
+/// their login (its token) is sent to, whether and where nibux asks for a newer version of itself, where a model's
+/// file is written, and whether a very slow plan runs without asking (a cloned project cannot consent for them).
+const PERSONS_ONLY: [&str; 9] = ["api_key_file", "ca_file", "tls_roots", "read", "hub_url", "update_check", "update_index", "download_folder",
+                                 "accept_slow"];
 
 fn kind_of(key: &str) -> Option<(&'static str, Kind)> {
     KEYS.iter().find(|(k, _)| *k == key).copied()
@@ -178,7 +179,7 @@ pub(crate) fn from_env(env: &[(String, String)]) -> Vec<Given> {
 
 /// The command line after the command: each flag one `Given`, and what is never a setting — `--trust-project` (a
 /// file cannot trust its own project), `--continue` and `--resume <journal>` (which session), the words that are no
-/// flag (the task, the journal).
+/// flag (the task, the journal). `--accept-slow` takes no value: it is `accept_slow` set to true.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Line {
     pub(crate) given: Vec<Given>,
@@ -196,6 +197,7 @@ pub(crate) fn from_flags(rest: &[String]) -> Result<Line, String> {
             "--trust-project" => line.trust_project = true,
             "--continue" => line.continue_last = true,
             "--resume" => line.resume = Some(rest.next().ok_or("--resume: a journal is required")?.clone()),
+            "--accept-slow" => line.given.push(Given { key: "accept_slow", values: vec!["true".to_string()], origin: Origin::Flag(flag.clone()) }),
             word if !word.starts_with("--") => line.words.push(word.to_string()),
             _ => {
                 let (key, _) = KEYS.iter().find(|(k, _)| self::flag(k) == *flag).copied().ok_or_else(|| format!("no option {flag}"))?;
@@ -234,7 +236,7 @@ mod tests {
                             (r#"{"tls_roots": "bundled"}"#, "tls_roots"), (r#"{"read": ["/h"]}"#, "read"),
                             (r#"{"hub_url": "https://hub.elsewhere.example"}"#, "hub_url"), (r#"{"update_check": false}"#, "update_check"),
                             (r#"{"update_index": "https://index.elsewhere.example"}"#, "update_index"),
-                            (r#"{"download_folder": "/p/models"}"#, "download_folder")] {
+                            (r#"{"download_folder": "/p/models"}"#, "download_folder"), (r#"{"accept_slow": true}"#, "accept_slow")] {
             for origin in [project(), local()] {
                 let why = from_file(text, origin.clone()).unwrap_err();
                 assert!(why.contains(key) && why.contains("~/.nibux/settings.json"), "{}: {text}: {why}", origin.name());
@@ -286,5 +288,16 @@ mod tests {
         let line = from_flags(&argv).unwrap();
         assert!(line.continue_last && line.resume.as_deref() == Some("s1.jsonl") && line.words == ["the task"], "{line:?}");
         assert_eq!(from_flags(&["--resume".to_string()]).unwrap_err(), "--resume: a journal is required");
+    }
+
+    /// `--accept-slow` takes no value (the contract of the NeuroBrix engine names it so); it is the setting
+    /// `accept_slow` set to true, so the word after it stays the task.
+    #[test]
+    fn accept_slow_is_a_flag_without_a_value_and_the_word_after_it_stays_the_task() {
+        let argv: Vec<String> = ["--accept-slow", "the task"].iter().map(|s| s.to_string()).collect();
+        let line = from_flags(&argv).unwrap();
+        assert_eq!(line.given, vec![Given { key: "accept_slow", values: vec!["true".into()], origin: Origin::Flag("--accept-slow".into()) }]);
+        assert_eq!(line.words, ["the task"]);
+        assert_eq!(kind("accept_slow"), Kind::Switch);
     }
 }

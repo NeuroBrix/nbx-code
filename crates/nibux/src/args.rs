@@ -143,6 +143,9 @@ pub(crate) struct Options {
     pub(crate) hub_url: String,
     /// Setting `update_check` (the person's only; default on): the daily check for a newer `nbx-code`, and its notice.
     pub(crate) update_check: bool,
+    /// `--accept-slow` (setting `accept_slow`, the person's only): consent given before the session runs to a very slow
+    /// plan of a NeuroBrix server (CPU offload, full CPU, an hour or more); without it chat asks, exec stops (exit 75).
+    pub(crate) accept_slow: bool,
     /// Setting `update_index` (the person's only): the package index asked; `nibux_hub::index::DEFAULT_INDEX` unless
     /// set. Kept without a trailing `/`.
     pub(crate) update_index: String,
@@ -289,7 +292,7 @@ pub(crate) fn defaults(command: Command, subject: String) -> Options {
               network_proxy: false, read: Vec::new(), max_tokens: 1024, max_turns: 30, context_tokens: 8192, api_key_file: None,
               wait_first: 900, wait_between: 300, trust_project: false, ca_files: Vec::new(), tls_roots: nibux_tls::Roots::System,
               sampling: Sampling::REPRODUCIBLE, effort: None, effort_param: None, compact_at: None, proxy: crate::proxied::Choice::Environment,
-              hub_url: nibux_hub::DEFAULT_HUB.to_string(), update_check: true,
+              hub_url: nibux_hub::DEFAULT_HUB.to_string(), update_check: true, accept_slow: false,
               update_index: nibux_hub::index::DEFAULT_INDEX.to_string(), origins: BTreeMap::new(), resume: None,
               passed: Vec::new(), download_folder: None }
 }
@@ -348,6 +351,7 @@ pub(crate) fn set(options: &mut Options, key: &str, value: &str, said_as: &str) 
         "update_check" => options.update_check = word(value, said_as, &[("true", true), ("false", false)])?,
         "update_index" => options.update_index = hub_url(value).map_err(named)?,
         "download_folder" => options.download_folder = Some(std::path::PathBuf::from(value)),
+        "accept_slow" => options.accept_slow = word(value, said_as, &[("true", true), ("false", false)])?,
         other => return set_asked(options, other, value, said_as),
     }
     Ok(())
@@ -411,6 +415,7 @@ pub(crate) fn shown(options: &Options, key: &str) -> String {
         "proxy" => crate::proxied::shown(&options.proxy),
         "hub_url" => options.hub_url.clone(),
         "update_check" => options.update_check.to_string(),
+        "accept_slow" => options.accept_slow.to_string(),
         "update_index" => options.update_index.clone(),
         "download_folder" => options.download_folder.as_ref().map_or("the engine's store".to_string(), |f| f.display().to_string()),
         other => shown_number(options, other),
@@ -497,6 +502,9 @@ mod tests {
         assert_eq!(line(&["whoami", "me"]).unwrap_err(), "no option me");
         assert!(line(&["logout", "--continue"]).unwrap_err().contains("runs no session"));
         assert!(line(&["login", "--hub-url", "ftp://hub.example"]).unwrap_err().starts_with("--hub-url: "));
+        assert!(line(&["exec", "--accept-slow", "--base-url", "http://h/v1", "--model", "m", "x"]).unwrap().accept_slow);
+        assert!(!line(&["exec", "--base-url", "http://h/v1", "--model", "m", "x"]).unwrap().accept_slow, "no consent unless given");
+        assert!(line(&["login", "--accept-slow"]).unwrap_err().starts_with("--accept-slow is not an option of login"));
         assert!(line(&["whoami", "--", "x"]).unwrap_err().starts_with("whoami takes no --"));
         let e = line(&["hub"]).unwrap_err();
         assert!(e.contains("exec, chat, verify, login, logout, whoami, models, update, engine"), "{e}");

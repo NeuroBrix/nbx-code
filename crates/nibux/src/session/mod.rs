@@ -222,7 +222,7 @@ impl Session {
         let mut shared = SharedAsker(&asker);
         let mut parts = Parts { journal: &mut self.journal, transport: &self.transport, tools: &mut tools, asker: &mut shared, setup,
                                 mode: options.mode, rules: task.rules.clone(), model: task.model.clone(), limits: limits(options), calls: options.calls,
-                                cancel };
+                                cancel, accept_slow: self.current.accept_slow };
         inner(&mut parts)
     }
 }

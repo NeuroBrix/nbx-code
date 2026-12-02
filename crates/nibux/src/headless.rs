@@ -9,11 +9,18 @@ use nibux_loop::{Asker, LoopEvent, Outcome};
 use nibux_permissions::Mode;
 use serde_json::{json, Value};
 
-/// Nobody is there: a call that asks is answered no.
+/// The exit code of a task the server would run only with a very slow plan, and no consent was given (`--accept-slow`):
+/// the NeuroBrix engine's own (`EXIT_SLOW_PLAN_CONSENT_REQUIRED`), so a script reads one code for both.
+const SLOW_PLAN_NOT_CONSENTED: u8 = 75;
+
+/// Nobody is there: a call that asks is answered no, and so is a very slow plan (`--accept-slow` consents before).
 struct NoHuman;
 
 impl Asker for NoHuman {
     fn ask(&mut self, _tool: &str, _arguments: &str, _rule: &str) -> bool {
+        false
+    }
+    fn slow_plan(&mut self, _plan: &nibux_api::SlowPlan) -> bool {
         false
     }
 }
@@ -105,6 +112,9 @@ impl Shown {
     /// The end, as the format says it; the exit code.
     fn end(&mut self, session: &Session, outcome: &Outcome) -> u8 {
         let (code, mut end) = ending(outcome);
+        if let Outcome::NeedsConsent(why) = outcome {
+            eprintln!("nibux: {why}");                          // the warning on standard error, whatever the format
+        }
         let journal = session.journal.path();
         if self.format == Format::Text {
             print!("{}", self.screen.ended(outcome));
@@ -152,5 +162,6 @@ fn ending(outcome: &Outcome) -> (u8, Value) {
         Outcome::Failed(why) => (4, json!({"outcome": "failed", "why": why})),
         Outcome::Stuck(why) => (6, json!({"outcome": "stuck", "why": why})),
         Outcome::Cancelled => (5, json!({"outcome": "cancelled"})),
+        Outcome::NeedsConsent(why) => (SLOW_PLAN_NOT_CONSENTED, json!({"outcome": "needs_consent", "why": why})),
     }
 }

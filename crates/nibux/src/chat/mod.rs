@@ -49,6 +49,18 @@ impl Asker for Person {
         self.board.set(true);
         yes
     }
+
+    /// The server will run only a very slow plan: `y` or `yes` consents (for the rest of the session); anything
+    /// else, or the end of the input, is no.
+    fn slow_plan(&mut self, plan: &nibux_api::SlowPlan) -> bool {
+        self.board.set(false);
+        let question = self.screen.borrow_mut().slow_plan_question(&plan.model, &plan.strategy_label, &plan.estimate_display);
+        self.board.write(&question);
+        let mut answer = String::new();
+        let read = io::stdin().lock().read_line(&mut answer).is_ok_and(|n| n > 0);
+        self.board.set(true);
+        read && ["y", "yes"].iter().any(|w| answer.trim().eq_ignore_ascii_case(w))
+    }
 }
 
 pub(crate) fn chat(options: &Options) -> Result<u8, String> {

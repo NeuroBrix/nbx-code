@@ -4,6 +4,16 @@ Each release has a section here; its text is the release's notes on GitHub (`.gi
 section of the tag's version and refuses one still marked unreleased). A release candidate takes the section of the
 release it comes before, which names it with its date.
 
+## 0.1.2 (unreleased)
+
+- **A very slow plan is asked about, never started in silence.** A NeuroBrix server that can run a model only with
+  its weights streamed from system RAM, on the CPU alone, or for an hour or more answers `409
+  slow_plan_consent_required` with the plan and an estimate. `nibux chat` shows the model, the plan, the estimate and
+  asks `Continue? [y/N]` (no by default); a yes sends the same request again with `X-NeuroBrix-Accept-Slow: 1`, and
+  the rest of the session keeps the consent. `nibux exec` starts nothing, says why on standard error and exits 75;
+  `--accept-slow` (setting `accept_slow`, yours only) consents before the session runs. The question and the answer
+  are in the journal and `verify` replays them; a subagent takes its parent's consent.
+
 ## 0.1.1 (2026-12-02)
 
 - **macOS: the binary is signed with the project's Developer ID and notarized by Apple,** in the `.tar.gz` and in

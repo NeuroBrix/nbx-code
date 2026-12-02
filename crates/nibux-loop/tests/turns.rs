@@ -61,6 +61,9 @@ impl Asker for Answers {
         self.1.push(format!("{tool} {arguments} | {rule}"));
         self.0.remove(0)
     }
+    fn slow_plan(&mut self, _plan: &nibux_api::SlowPlan) -> bool {
+        panic!("no slow plan in these turns")
+    }
 }
 
 fn project(name: &str) -> PathBuf {
@@ -98,7 +101,7 @@ fn roomy() -> Setup {
 
 fn go_in(s: &mut Session, mode: Mode, max_turns: u32, calls: Calls, setup: Setup) -> Outcome {
     let mut parts = Parts { journal: &mut s.journal, transport: &s.script, tools: &mut s.tools, asker: &mut s.asker, setup, mode, rules: Rules::none(),
-                            model: "m".to_string(), limits: Limits { max_tokens: 256, max_turns }, calls, cancel: Cancel::new() };
+                            model: "m".to_string(), limits: Limits { max_tokens: 256, max_turns }, calls, cancel: Cancel::new(), accept_slow: false };
     run("Do the task.", &mut parts, &mut |_| {})
 }
 
@@ -379,7 +382,7 @@ fn a_session_of_several_messages_verifies_message_by_message() {
     assert!(matches!(go(&mut s, Mode::Free, 8), Outcome::Stuck(_)), "the first message ends stuck");
     let setup = roomy();
     let mut parts = Parts { journal: &mut s.journal, transport: &s.script, tools: &mut s.tools, asker: &mut s.asker, setup, mode: Mode::Free, rules: Rules::none(),
-                            model: "m".to_string(), limits: LIMITS, calls: Calls::Auto, cancel: Cancel::new() };
+                            model: "m".to_string(), limits: LIMITS, calls: Calls::Auto, cancel: Cancel::new(), accept_slow: false };
     assert_eq!(run("And now list the files.", &mut parts, &mut |_| {}), Outcome::Done("Two files.".to_string()), "the session goes on");
     assert_eq!(kinds(&s).iter().filter(|k| **k == Kind::User).count(), 2);
     let report = verify(s.journal.path(), &Tools::default().specs(), &roomy(), Mode::Free, Calls::Auto, "m", LIMITS).unwrap();
@@ -418,7 +421,7 @@ fn a_rule_decides_a_call_through_the_loop_and_a_replay_reads_the_rules_the_sessi
     let mut tools = RuledTools(Tools::default());
     let mut asker = Answers(vec![], vec![]);
     let mut parts = Parts { journal: &mut journal, transport: &script, tools: &mut tools, asker: &mut asker, setup: roomy(),
-                            mode: Mode::Default, rules, model: "m".to_string(), limits: LIMITS, calls: Calls::Auto, cancel: Cancel::new() };
+                            mode: Mode::Default, rules, model: "m".to_string(), limits: LIMITS, calls: Calls::Auto, cancel: Cancel::new(), accept_slow: false };
     assert_eq!(run("Build it.", &mut parts, &mut |_| {}), Outcome::Done("Built.".to_string()));
     assert!(asker.1.is_empty(), "the rule allowed it: nobody was asked");
     assert_eq!(tools.0.ran.len(), 1, "the call ran");
@@ -465,13 +468,13 @@ fn each_turn_ends_with_its_number_its_tokens_and_whether_the_grammar_shaped_it()
     let mut s = session("turns", vec![calls(&[("c1", "shell", "{}")], Finish::ToolCalls), says("Done.")], vec![]);
     let mut seen = Vec::new();
     let mut parts = Parts { journal: &mut s.journal, transport: &s.script, tools: &mut s.tools, asker: &mut s.asker, setup: roomy(),
-                            mode: Mode::Free, rules: Rules::none(), model: "m".to_string(), limits: LIMITS, calls: Calls::Auto, cancel: Cancel::new() };
+                            mode: Mode::Free, rules: Rules::none(), model: "m".to_string(), limits: LIMITS, calls: Calls::Auto, cancel: Cancel::new(), accept_slow: false };
     run("Do it.", &mut parts, &mut |e| if let nibux_loop::LoopEvent::Turn { number, generated, shaped, .. } = e { seen.push((*number, *generated, *shaped)) });
     assert_eq!(seen, [(1, 5, false), (2, 3, false)], "the scripted answers generated 5 then 3 tokens");
     let mut r = session("turns-required", vec![calls(&[("c1", "answer", r#"{"text": "Done."}"#)], Finish::ToolCalls)], vec![]);
     let mut shaped = Vec::new();
     let mut parts = Parts { journal: &mut r.journal, transport: &r.script, tools: &mut r.tools, asker: &mut r.asker, setup: roomy(),
-                            mode: Mode::Free, rules: Rules::none(), model: "m".to_string(), limits: LIMITS, calls: Calls::Required, cancel: Cancel::new() };
+                            mode: Mode::Free, rules: Rules::none(), model: "m".to_string(), limits: LIMITS, calls: Calls::Required, cancel: Cancel::new(), accept_slow: false };
     run("Do it.", &mut parts, &mut |e| if let nibux_loop::LoopEvent::Turn { shaped: on, .. } = e { shaped.push(*on) });
     assert_eq!(shaped, [true], "under calls required the server's grammar shaped the turn");
 }

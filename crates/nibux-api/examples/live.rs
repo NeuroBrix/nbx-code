@@ -10,7 +10,7 @@ fn main() {
     let timeouts = Timeouts { connect: Duration::from_secs(5), first_byte: Duration::from_secs(600), between_bytes: Duration::from_secs(120) };
     let transport = HttpTransport::new(url, None, timeouts).expect("address");
     let ask = |content: &str, tools: Vec<serde_json::Value>, max_tokens: u32| Request {
-        model: model.clone(), messages: vec![json!({"role": "user", "content": content})], tools, max_tokens: Some(max_tokens), sampling: nibux_api::Sampling::REPRODUCIBLE, tool_choice: None, one_call_a_turn: false };
+        model: model.clone(), messages: vec![json!({"role": "user", "content": content})], tools, max_tokens: Some(max_tokens), sampling: nibux_api::Sampling::REPRODUCIBLE, tool_choice: None, one_call_a_turn: false, accept_slow: false };
     let shell = json!({"type": "function", "function": {"name": "shell", "description": "Run one shell command line in the project.",
         "parameters": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}}});
 

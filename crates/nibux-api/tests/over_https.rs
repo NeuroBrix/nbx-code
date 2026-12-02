@@ -13,7 +13,7 @@ use support::{serve, Pki, Served};
 
 fn request() -> Request {
     Request { model: "granite".to_string(), messages: vec![json!({"role": "user", "content": "hi"})], tools: Vec::new(),
-              max_tokens: Some(16), sampling: nibux_api::Sampling::REPRODUCIBLE, tool_choice: None, one_call_a_turn: false }
+              max_tokens: Some(16), sampling: nibux_api::Sampling::REPRODUCIBLE, tool_choice: None, one_call_a_turn: false, accept_slow: false }
 }
 
 fn quick() -> Timeouts {

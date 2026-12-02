@@ -37,6 +37,8 @@ pub enum Kind {
     Repair,
     /// This journal continues another from one of its events.
     Fork,
+    /// The person's answer when the server asked consent for a very slow plan.
+    Consent,
 }
 
 pub(crate) fn now_ms() -> u64 {

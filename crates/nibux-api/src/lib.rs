@@ -8,7 +8,8 @@
 //!   turn ended (`stop`, `tool_calls`, `length`), the usage when the server states it. A tool call is announced to
 //!   the callback ONCE, whole — whether the server sent it in one delta or in fragments.
 //! - A refusal of the server comes back as the server said it (`ApiError::Refused`: its status, message, param,
-//!   code); nothing is retried in silence.
+//!   code); nothing is retried in silence. A NeuroBrix server's 409 `slow_plan_consent_required` comes back by name
+//!   (`ApiError::SlowPlan`); a request that carries the consent (`accept_slow`) sends `X-NeuroBrix-Accept-Slow: 1`.
 //! - `HttpTransport::owned_by(model)`: who the server's `/v1/models` says serves the model (its `owned_by`).
 //! - `Cancel`: another thread ends the read NOW (the connection is closed, so the server sees it); timeouts are data.
 //! - A stream that ends without its end marker and without a stop reason is not a completion: refused by name.
@@ -44,6 +45,9 @@ pub struct Request {
     pub tool_choice: Option<String>,
     /// Ask the server for at most one call in the turn.
     pub one_call_a_turn: bool,
+    /// The person consents to a very slow plan (CPU offload, full CPU, an hour or more): sent as the header
+    /// `X-NeuroBrix-Accept-Slow: 1`, the body untouched. Without it a NeuroBrix server answers `ApiError::SlowPlan`.
+    pub accept_slow: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -106,6 +110,36 @@ pub enum ApiError {
     Protocol(String),
     /// A failure carried in its own words (a recorded failure fed back by a replay): displayed as it is.
     Said(String),
+    /// The server will run only a very slow plan and waits for the person's consent (409 `slow_plan_consent_required`).
+    SlowPlan(Box<SlowPlan>),
+}
+
+/// What a NeuroBrix server says of a very slow plan before it runs it: the model, the plan in plain words, the
+/// estimate (`"unknown"` when the server cannot measure one: it never makes a number up) and its own warning.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SlowPlan {
+    pub model: String,
+    pub strategy_label: String,
+    pub estimate_display: String,
+    pub message: String,
+    /// The whole body as the server sent it, for the record.
+    pub body: Value,
+}
+
+impl SlowPlan {
+    /// The server's body (`"error": "slow_plan_consent_required"`), the fields it lacks said as unknown; `None` for
+    /// any other body. A replay rebuilds the plan from the body its journal kept.
+    pub fn from_body(body: Value) -> Option<SlowPlan> {
+        if body["error"] != "slow_plan_consent_required" {
+            return None;
+        }
+        let field = |name: &str| body[name].as_str().filter(|s| !s.trim().is_empty()).map(str::to_string);
+        let model = field("model").unwrap_or_else(|| "the model".to_string());
+        let strategy_label = field("strategy_label").or_else(|| field("strategy")).unwrap_or_else(|| "a very slow plan".to_string());
+        let estimate_display = field("estimate_display").unwrap_or_else(|| "unknown".to_string());
+        let message = field("message").unwrap_or_else(|| format!("{model} would run with {strategy_label} (estimated: {estimate_display})."));
+        Some(SlowPlan { model, strategy_label, estimate_display, message, body })
+    }
 }
 
 impl fmt::Display for ApiError {
@@ -118,6 +152,7 @@ impl fmt::Display for ApiError {
             ApiError::Refused { status, message, .. } => write!(f, "the server refused the request ({status}): {message}"),
             ApiError::Protocol(why) => write!(f, "the server's answer is not a chat completion stream: {why}"),
             ApiError::Said(words) => write!(f, "{words}"),
+            ApiError::SlowPlan(plan) => write!(f, "the server asks consent for a very slow plan: {}", plan.message),
         }
     }
 }

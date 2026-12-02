@@ -419,6 +419,7 @@ A task that starts with `/name` runs a command or asks for a skill. In `chat`, `
 | `--tls-roots` | `system`, `bundled` | trust anchors for `https://` servers |
 | `--ca-file F` | a PEM file (repeatable) | adds trust anchors |
 | `--trust-project` | (no value) | accepts an untrusted project's `.nibux/` for this run only |
+| `--accept-slow` | (no value) | consents before the session runs to a very slow plan of a NeuroBrix server (CPU offload, CPU only, an hour or more); without it `chat` asks and `exec` stops with 75; yours only, never a project's ([docs](docs/exec-and-chat.md#a-very-slow-plan)) |
 | `--hub-url` | `https://neurobrix.org` | the hub `login`, `logout`, `whoami` and `models` speak to; yours only, never a project's |
 
 Run `nibux exec` with no task to print the usage.
@@ -435,6 +436,7 @@ Run `nibux exec` with no task to print the usage.
 | 5 | cancelled |
 | 6 | stuck (a repeated call or cycle) |
 | 64 | refused before anything started (the command line, the sandbox level, an untrusted project) |
+| 75 | a NeuroBrix server would run only a very slow plan and `--accept-slow` was not given |
 
 `login`, `logout`, `whoami` and `models` use 0, 1 (not logged in), 4 (the hub could not be reached), 5 (a login
 stopped with Ctrl-C) and 64: see [docs/hub.md](docs/hub.md#exit-codes).

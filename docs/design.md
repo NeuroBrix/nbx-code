@@ -1762,3 +1762,40 @@ notice on the next run, on standard error, once; nothing under `json` and `strea
 `pip`/`python` (stand-ins on PATH stay unrun) and says an unreachable index (exit 4). The binary's other tests turn
 the check off with the person's own variable (`common::nibux_at_home`), so no test reaches a real host. Unit: PEP
 440 spellings and order, Cargo's spelling mapped, the record's day, `kept`'s whole writes and refused links.
+
+## 38. A very slow plan: asked, never started in silence (2026-12-02)
+
+The NeuroBrix engine never refuses a model for lack of memory (its last resort is CPU offload or the CPU alone), and
+never starts such a plan silently: its server answers `409` with a flat body, `"error":
+"slow_plan_consent_required"`, the model, `strategy_label`, `estimate_display` (`unknown` when it cannot measure one:
+it never makes a number up) and a message, and runs the request again once it carries `X-NeuroBrix-Accept-Slow: 1`.
+
+**Where it lives.** `nibux-api` reads that body into `ApiError::SlowPlan` (a typed variant, not a `Refused` with a
+code: the body is flat, not OpenAI's `{"error": {...}}`, and the loop branches on it); `Request.accept_slow` adds the
+header, the body untouched (the contract also allows `"accept_slow": true` in the body; the header keeps the OpenAI
+payload as it is). `nibux-loop` (`consent.rs`) asks the `Asker` once (`slow_plan`, with no default: a wrapper such as
+the subagents' shared asker must pass the question on, a test caught one that did not), records the server's whole
+body as the error and the answer as a `consent` event, and on a yes sends the very same request again. A second 409
+despite the consent fails the task by name: no loop.
+
+**The consent is in the journal.** Whether a request carries it is read from the journal (`consent` yes) or from the
+consent given before (`Parts.accept_slow`): nothing held in memory, so it holds for the next tasks of a chat, for
+`--continue`, and `verify` replays it: the recorded body is fed back as `SlowPlan`, the recorded answers answer.
+`--accept-slow` is recorded in the header of a new session, and in each task's `invoked` when it is given on a continued
+one (the switch mechanism of `/model` and `/effort`, §36), so a replay sends it exactly where the session did. A
+request event records `"accept_slow": true` only when it carried it: older journals replay unchanged. A subagent's
+child takes its parent's consent, and its header records it so its journal replays alone.
+
+**The person's only.** `accept_slow` is in `PERSONS_ONLY`: a cloned project cannot consent to hours of CPU for the
+person. `--accept-slow` takes no value (the engine's flag has the same name); `exec` ends `NeedsConsent` with exit 75,
+`neurobrix`'s own `EXIT_SLOW_PLAN_CONSENT_REQUIRED`, its warning on standard error whatever the output format. nibux
+itself only runs `neurobrix setup`, which runs no plan: the engine's exit 75 never reaches it.
+
+**Tests** (seen red first: the 409 read as a plain refusal, no header sent, the loop without the consent branch, the
+flag unknown, chat never asked through the shared asker). The transport against a scripted server: the body read by
+name, another 409 still a refusal, the header present only with the consent. The loop: yes resends once with the same
+messages, no stops with the estimate and `--accept-slow`, the consent holds for the next task and is asked once, the
+consent given before is sent from the first request and a second 409 fails, a continued session's consent replays from
+the task's event; each journal verifies. The binary against a server that answers 409 without the header: `exec`
+exits 75 with the warning on standard error and verifies; `--accept-slow` sends it first and the header records it; a
+project's `accept_slow` is refused by name; `chat` asks, `yes` resends, an empty answer stops.

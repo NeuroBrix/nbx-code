@@ -27,6 +27,14 @@ CI (`.github/workflows/ci.yml`) runs on a pull request, on `main`, on a tag and 
 to another branch. A newer run of the same pull request or branch cancels the older one; a tag's run and a release
 run (`release.yml`) are never cancelled. Automated review skips draft pull requests (`.coderabbit.yaml`).
 
+## Releases
+
+Changes land on `main` and wait under the next version's section of `CHANGELOG.md`, marked `(unreleased)`. There is
+no release per change: the next version is the next patch (0.1.x), made of every change waiting, once CI is green and
+the release is validated. A patch ships alone, sooner, only for an urgent fix: someone blocked with no workaround, a
+security issue, lost data, a regression of the last release, or an install that does not work. A new minor version is
+a decision of the project's maintainers.
+
 ## Contributor Assignment Agreement
 
 Before your first pull request is merged, you sign the [NeuroBrix Contributor Assignment

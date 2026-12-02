@@ -1,7 +1,7 @@
 //! Verify a recorded session: its answers are fed back to the loop, the loop's decisions are compared with the
 //! journal's, and NOTHING is executed (the tools' results and the human's answers come from the record).
 use crate::{Asker, Calls, Limits, Outcome, Parts, ToolRunner, ToolSpecView};
-use nibux_api::{ApiError, Cancel, Completion, Delta, Effort, EffortParam, Finish, Request, Thinking, ToolCall, Transport, Usage};
+use nibux_api::{ApiError, Cancel, Completion, Delta, Effort, EffortParam, Finish, Request, SlowPlan, Thinking, ToolCall, Transport, Usage};
 use nibux_context::Setup;
 use nibux_journal::{Event, Journal, Kind, Redactor};
 use nibux_permissions::{Mode, Rules};
@@ -35,7 +35,9 @@ pub fn verify(journal: &Path, specs: &[ToolSpecView], setup: &Setup, mode: Mode,
     let mut replayed = Journal::create(&scratch, "verify", recorded[0].data["header"].clone(), Redactor::none()).map_err(|e| e.to_string())?;
     let answers = Recorded { answers: RefCell::new(recorded.iter().filter_map(answer_of).collect()) };
     let mut tools = RecordedTools { specs: specs.to_vec(), results: results_of(&recorded, specs, setup.keeps_plan, calls) };
-    let mut asker = RecordedAnswers(recorded.iter().filter(|e| e.kind == Kind::Permission).filter_map(|e| e.data["answer"].as_bool()).collect());
+    let answers_of = |kind: Kind| recorded.iter().filter(|e| e.kind == kind).filter_map(|e| e.data["answer"].as_bool()).collect();
+    let mut asker = RecordedAnswers { permissions: answers_of(Kind::Permission), consents: answers_of(Kind::Consent) };
+    let consented_before = recorded[0].data["header"]["accept_slow"] == true;
     let rules = Rules::from_json(&recorded[0].data["header"]["rules"])?;
     let mut outcome = Outcome::Cancelled;
     for step in &steps {
@@ -43,8 +45,9 @@ pub fn verify(journal: &Path, specs: &[ToolSpecView], setup: &Setup, mode: Mode,
         let (rules, model) = invoked_parts(invoked, &rules, model)?;
         let mut setup = setup.clone();
         setup.sampling.thinking = invoked_thinking(invoked, setup.sampling.thinking);
+        let accept_slow = consented_before || invoked["accept_slow"] == true;
         let mut parts = Parts { journal: &mut replayed, transport: &answers, tools: &mut tools, asker: &mut asker, setup,
-                                mode, rules, model, limits, calls, cancel: Cancel::new() };
+                                mode, rules, model, limits, calls, cancel: Cancel::new(), accept_slow };
         outcome = match step {
             Step::Task(task, invoked) => crate::run_invoked(task, invoked, &mut parts, &mut |_| {}),
             Step::Compact(invoked) => crate::compact_now(invoked, &mut parts, &mut |_| {}),
@@ -114,6 +117,8 @@ fn answer_of(event: &Event) -> Option<Result<Completion, ApiError>> {
         Kind::Compaction => Some(Ok(Completion { content: text(&event.data["summary"]), tool_calls: Vec::new(), finish: Finish::Stop,
                                                  usage: usage_of(&event.data) })),
         Kind::Error if event.data["what"] == "cancelled" => Some(Err(ApiError::Cancelled)),
+        Kind::Error if event.data["from"] == "server" && event.data["slow_plan"].is_object() =>
+            SlowPlan::from_body(event.data["slow_plan"].clone()).map(|plan| Err(ApiError::SlowPlan(Box::new(plan)))),
         Kind::Error if event.data["from"] == "server" => Some(Err(ApiError::Said(text(&event.data["what"])))),
         _ => None,
     }
@@ -188,10 +193,17 @@ impl ToolRunner for RecordedTools {
     }
 }
 
-struct RecordedAnswers(VecDeque<bool>);
+/// The person's recorded answers: to the tool calls, and to a very slow plan.
+struct RecordedAnswers {
+    permissions: VecDeque<bool>,
+    consents: VecDeque<bool>,
+}
 
 impl Asker for RecordedAnswers {
     fn ask(&mut self, _tool: &str, _arguments: &str, _rule: &str) -> bool {
-        self.0.pop_front().unwrap_or(false)
+        self.permissions.pop_front().unwrap_or(false)
+    }
+    fn slow_plan(&mut self, _plan: &SlowPlan) -> bool {
+        self.consents.pop_front().unwrap_or(false)
     }
 }

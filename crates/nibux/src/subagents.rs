@@ -19,6 +19,9 @@ impl Asker for SharedAsker<'_, '_> {
     fn ask(&mut self, tool: &str, arguments: &str, rule: &str) -> bool {
         self.0.borrow_mut().ask(tool, arguments, rule)
     }
+    fn slow_plan(&mut self, plan: &nibux_api::SlowPlan) -> bool {
+        self.0.borrow_mut().slow_plan(plan)
+    }
 }
 
 /// What a child takes from the parent session and its task.
@@ -79,8 +82,13 @@ fn agent_call(tools: &mut Tools, parent: &mut Parent, arguments: &Value) -> (Str
                         name: journal_name(parent.session, number, &ordered.agent.name), header: parent.header.clone(),
                         redactor: parent.redactor.clone(), transport: parent.transport, asker: &mut asker, setup: parent.setup.clone(),
                         mode: parent.mode, rules: parent.rules.clone(), limits: parent.limits, calls: parent.calls,
-                        cancel: parent.cancel.clone() };
+                        cancel: parent.cancel.clone(), accept_slow: parent_consented(parent) };
     tools.as_child(&root, |tools| dispatch(&ordered, place, child, tools))
+}
+
+/// Whether the parent consented to a very slow plan: before the session (its header in force), or a yes in its journal.
+fn parent_consented(parent: &Parent) -> bool {
+    parent.header["accept_slow"] == true || Journal::read(&parent.journal).is_ok_and(|events| nibux_loop::slow_plan_consented(&events))
 }
 
 /// The id of the `agent` call being run: the last permission event of the parent's journal names it.

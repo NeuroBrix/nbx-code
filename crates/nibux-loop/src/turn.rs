@@ -1,5 +1,5 @@
 //! One task as turns; one turn as a request, an answer, and its calls.
-use crate::{Calls, LoopEvent, Outcome, Parts, ToolSpecView};
+use crate::{consent, Calls, LoopEvent, Outcome, Parts, ToolSpecView};
 use nibux_api::{ApiError, Completion, Delta, Finish, Request, ToolCall};
 use nibux_context::{compaction_now, events, next_request, plan_tool, read_plan, rendered_plan, standing_repeat, Next, PlanShown, Repeat, RequestParts};
 use nibux_journal::{Journal, JournalError, Kind};
@@ -86,9 +86,7 @@ fn turn(parts: &mut Parts, specs: &[ToolSpecView], writing: &mut Option<(std::ti
     let request = Request { model: parts.model.clone(), messages: asked.messages, tools: asked.tools,
                             max_tokens: Some(parts.limits.max_tokens), sampling: parts.setup.sampling,
                             tool_choice: (parts.calls == Calls::Required).then(|| "required".to_string()),
-                            one_call_a_turn: parts.calls == Calls::Required };
-    parts.journal.append(Kind::Request, with_sampling(json!({"model": request.model, "messages": request.messages,
-                                                             "tools": declared(&request.tools), "max_tokens": request.max_tokens}), &request))?;
+                            one_call_a_turn: parts.calls == Calls::Required, accept_slow: consent::given(parts)? };
     let mut show = |d: &Delta| {
         let now = std::time::Instant::now();
         *writing = Some(writing.map_or((now, now), |(first, _)| (first, now)));
@@ -96,13 +94,9 @@ fn turn(parts: &mut Parts, specs: &[ToolSpecView], writing: &mut Option<(std::ti
             on_event(&LoopEvent::Text(t.clone()));
         }
     };
-    let answer = match parts.transport.complete(&request, &mut show, &parts.cancel) {
+    let answer = match sent(parts, request, &mut show)? {
         Ok(answer) => answer,
-        Err(ApiError::Cancelled) => {
-            parts.journal.append(Kind::Error, json!({"what": "cancelled"}))?;
-            return Ok(Some(Outcome::Cancelled));
-        }
-        Err(e) => return Ok(Some(server_said(parts, &e))),
+        Err(ended) => return Ok(Some(ended)),
     };
     parts.journal.append(Kind::Response, response_event(&answer))?;
     match answer.finish {
@@ -120,6 +114,31 @@ fn turn(parts: &mut Parts, specs: &[ToolSpecView], writing: &mut Option<(std::ti
         _ if answer.tool_calls.is_empty() && answer.content.trim().is_empty() && empty_answers_of_this_task(parts)? == 1 => Ok(None),
         _ if answer.tool_calls.is_empty() => Ok(Some(Outcome::Done(answer.content))),
         _ => calls_of_a_turn(parts, specs, &answer.tool_calls, on_event),
+    }
+}
+
+/// The request recorded and sent; its answer, or how the task ends. A very slow plan is asked about once: a yes sends
+/// the very same request again, with the consent.
+fn sent(parts: &mut Parts, mut request: Request, show: &mut dyn FnMut(&Delta)) -> Result<Result<Completion, Outcome>, JournalError> {
+    let event = with_sampling(json!({"model": request.model, "messages": request.messages,
+                                     "tools": declared(&request.tools), "max_tokens": request.max_tokens}), &request);
+    parts.journal.append(Kind::Request, consent::recorded(event.clone(), request.accept_slow))?;
+    loop {
+        match parts.transport.complete(&request, show, &parts.cancel) {
+            Ok(answer) => return Ok(Ok(answer)),
+            Err(ApiError::Cancelled) => {
+                parts.journal.append(Kind::Error, json!({"what": "cancelled"}))?;
+                return Ok(Err(Outcome::Cancelled));
+            }
+            Err(ApiError::SlowPlan(plan)) if !request.accept_slow => {
+                if let Some(stopped) = consent::asked(parts, &plan)? {
+                    return Ok(Err(stopped));
+                }
+                request.accept_slow = true;
+                parts.journal.append(Kind::Request, consent::recorded(event.clone(), true))?;
+            }
+            Err(e) => return Ok(Err(server_said(parts, &e))),
+        }
     }
 }
 
@@ -160,13 +179,14 @@ fn compaction(parts: &mut Parts, asked: RequestParts, covers: u64, summary_token
               on_event: &mut dyn FnMut(&LoopEvent)) -> Result<Option<Outcome>, JournalError> {
     let bound = u32::try_from(summary_tokens).unwrap_or(u32::MAX);
     let request = Request { model: parts.model.clone(), messages: asked.messages, tools: asked.tools,
-                            max_tokens: Some(bound), sampling: parts.setup.sampling, tool_choice: None, one_call_a_turn: false };
+                            max_tokens: Some(bound), sampling: parts.setup.sampling, tool_choice: None, one_call_a_turn: false,
+                            accept_slow: consent::given(parts)? };
     let mut event = json!({"purpose": "compaction", "model": request.model, "messages": request.messages,
                            "tools": declared(&request.tools), "max_tokens": request.max_tokens});
     if let (Some(Value::Object(by)), Some(event)) = (by, event.as_object_mut()) {
         event.extend(by.into_iter().filter(|(_, v)| !v.is_null()));
     }
-    parts.journal.append(Kind::Request, with_sampling(event, &request))?;
+    parts.journal.append(Kind::Request, consent::recorded(with_sampling(event, &request), request.accept_slow))?;
     let summary = match parts.transport.complete(&request, &mut |_| {}, &parts.cancel) {
         Ok(summary) => summary,
         Err(ApiError::Cancelled) => {

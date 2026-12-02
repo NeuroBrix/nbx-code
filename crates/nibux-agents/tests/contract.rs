@@ -108,7 +108,7 @@ fn each_outcome_comes_back_as_one_result_naming_the_outcome_and_the_journal() {
                ("Fine.\n[subagent r: done, journal .nibux/sessions/s-a1-r.jsonl]".to_string(), false));
     for (outcome, name) in [(Outcome::Cut("cut by 256".to_string()), "cut"), (Outcome::TurnLimit(3), "turn_limit"),
                             (Outcome::Stuck("same".to_string()), "stuck"), (Outcome::Failed("server".to_string()), "failed"),
-                            (Outcome::Cancelled, "cancelled")] {
+                            (Outcome::Cancelled, "cancelled"), (Outcome::NeedsConsent("slow".to_string()), "needs_consent")] {
         let (text, error) = result_of("r", &outcome, j);
         assert!(error && text.contains(&format!("ended {name}")) && text.contains(j), "{text}");
     }
@@ -137,6 +137,9 @@ impl Asker for Nobody {
     fn ask(&mut self, _: &str, _: &str, _: &str) -> bool {
         false
     }
+    fn slow_plan(&mut self, _: &nibux_api::SlowPlan) -> bool {
+        false
+    }
 }
 
 fn temp(name: &str) -> PathBuf {
@@ -158,7 +161,7 @@ fn a_child_runs_on_its_own_journal_with_its_prompt_and_tools_and_one_result_come
     let child = Child { project: &project, parent: "s1".to_string(), call: "c7".to_string(), name: journal_name("s1", 1, "reviewer"),
                         header: json!({"level": "project", "model": "big"}), redactor: Redactor::none(), transport: &script, asker: &mut Nobody,
                         setup, mode: Mode::Free, rules: Rules::none(), limits: Limits { max_tokens: 256, max_turns: 8 }, calls: Calls::Auto,
-                        cancel: Cancel::new() };
+                        cancel: Cancel::new(), accept_slow: false };
     let (text, error) = dispatch(&o, Place::Shared(project.clone()), child, &mut tools);
     assert!(!error, "{text}");
     assert_eq!(text, "Reviewed: fine.\n[subagent reviewer: done, journal .nibux/sessions/s1-a1-reviewer.jsonl]");
@@ -313,4 +316,23 @@ fn a_childs_long_answer_is_cut_at_the_tools_bound_and_says_so() {
     let (text, _) = result_of("r", &Outcome::Done("é".repeat(40_000)), ".nibux/sessions/s-a1-r.jsonl");
     assert!(text.len() < 30_300, "{}", text.len());
     assert!(text.contains("bytes cut]") && text.ends_with("[subagent r: done, journal .nibux/sessions/s-a1-r.jsonl]"), "{}", &text[29_000..]);
+}
+
+#[test]
+fn a_child_takes_the_parents_consent_to_a_slow_plan_and_its_header_records_it() {
+    let project = temp("consent");
+    let script = Script(RefCell::new(VecDeque::from([Completion { content: "Done.".to_string(), tool_calls: vec![], finish: Finish::Stop, usage: None }])),
+                        RefCell::new(Vec::new()));
+    let o = order(&json!({"name": "reviewer", "task": "Review it."}), &[agent("reviewer", &["look"], None)], &parent(), "big").unwrap();
+    let setup = Setup { instructions: String::new(), memory: None, tools: vec![], budget_tokens: 100_000, reply_tokens: 0, keeps_plan: false,
+                        plan_shown: PlanShown::InResult, repeat: RepeatRule::NEW, sampling: Sampling::REPRODUCIBLE, compact_at: None };
+    let child = Child { project: &project, parent: "s1".to_string(), call: "c7".to_string(), name: journal_name("s1", 1, "reviewer"),
+                        header: json!({"level": "project", "model": "big"}), redactor: Redactor::none(), transport: &script, asker: &mut Nobody,
+                        setup, mode: Mode::Free, rules: Rules::none(), limits: Limits { max_tokens: 256, max_turns: 8 }, calls: Calls::Auto,
+                        cancel: Cancel::new(), accept_slow: true };
+    let (text, error) = dispatch(&o, Place::Shared(project.clone()), child, &mut Tools::default());
+    assert!(!error, "{text}");
+    assert!(script.1.borrow()[0].accept_slow, "the child's request carries the parent's consent");
+    let events = Journal::read(&project.join(".nibux/sessions/s1-a1-reviewer.jsonl")).unwrap();
+    assert_eq!(events[0].data["header"]["accept_slow"], true);
 }

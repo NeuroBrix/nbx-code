@@ -44,12 +44,15 @@ impl HttpTransport {
         })
     }
 
-    fn send(&self, connection: &mut Connection, body: &[u8]) -> std::io::Result<()> {
+    fn send(&self, connection: &mut Connection, body: &[u8], accept_slow: bool) -> std::io::Result<()> {
         let mut head = format!("POST {}/chat/completions HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\n\
                                 Accept: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n",
                                self.prefix, self.address.authority(), body.len());
         if let Some(key) = &self.api_key {
             head.push_str(&format!("Authorization: Bearer {key}\r\n"));
+        }
+        if accept_slow {
+            head.push_str("X-NeuroBrix-Accept-Slow: 1\r\n");
         }
         head.push_str("\r\n");
         connection.write_all(head.as_bytes())?;
@@ -138,7 +141,7 @@ impl HttpTransport {
     fn exchange(&self, connection: &mut Connection, request: &Request, on_delta: &mut dyn FnMut(&Delta)) -> Result<Completion, ApiError> {
         // the bounds are set on the connection's own handle: on Windows a second handle's would not bound its reads
         let _ = connection.set_write_timeout(Some(self.timeouts.first_byte));   // a server that stops reading
-        self.send(connection, &wire::body(request)).map_err(|e| waited(e, "while the request was sent"))?;
+        self.send(connection, &wire::body(request), request.accept_slow).map_err(|e| waited(e, "while the request was sent"))?;
         let _ = connection.set_read_timeout(Some(self.timeouts.first_byte));
         let mut reader = BufReader::new(connection);
         let (status, chunked, length) = read_head(&mut reader).map_err(|e| waited(e, "before the first byte of the answer"))?;
