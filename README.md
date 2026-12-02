@@ -5,9 +5,9 @@ The command is `nibux`. It is one Rust binary: no Node, no Python, no cloud acco
 It talks to any OpenAI-compatible chat server, first of all [NeuroBrix](https://github.com/NeuroBrix/neurobrix)'s
 `neurobrix serve`, and it runs every command inside a sandbox the operating system enforces.
 
-> **Status: pre-release.** NBX Code is not on PyPI yet and has no published binaries. You build it from source
-> (below). Linux and macOS are supported. On native Windows (x86_64 and arm64) the sandbox and the whole test suite
-> run in CI; a Windows package and a run by hand are still to come.
+> **Status: release candidate 0.1.0rc1.** NBX Code is not on PyPI yet and has no published binaries: you build it
+> from source (below). Linux, macOS and native Windows (x86_64 and arm64) are supported; the release builds a wheel
+> for each, and on Windows also a zip that `packaging/install.ps1` installs without Python.
 
 ## Install (from source)
 
@@ -41,9 +41,9 @@ release's zip against its SHA-256 ([getting started](docs/getting-started.md#on-
 
 ## First run
 
-Start a model server, then run `nibux` in your project folder. With NeuroBrix (0.7.5 or later):
+Start a model server, then run `nibux` in your project folder. With NeuroBrix (0.7.6 or later):
 
-    pip install "neurobrix>=0.7.5"
+    pip install "neurobrix>=0.7.6"
     neurobrix import Qwen/Qwen2.5-Coder-7B-Instruct --accept-license
     neurobrix serve --model Qwen/Qwen2.5-Coder-7B-Instruct --http --http-port 8765
 
@@ -502,18 +502,18 @@ NBX Code never runs a command without a sandbox.
 
 ## Status and known limits
 
-NBX Code is pre-release (version 0.1.0.dev0). It is not on PyPI and has no published binaries yet; build it from source.
+NBX Code is at its first release candidate, 0.1.0rc1 ([CHANGELOG.md](CHANGELOG.md) says what 0.1.0 brings). It is
+not on PyPI and has no published binaries yet; build it from source.
 
-In progress, on the branch `l14-configs` (not on `main`): general settings files, built-in chat commands, resuming
-and continuing a session, effort and sampling options, more output formats, an edits mode, line editing and history
-in the chat prompt, and the proxy for NBX Code's own connections.
-
-Known limits today:
+Known limits of 0.1.0:
 - No web tool and no git tool: git runs through `shell`, and `.git` stays read-only.
-- No line editing or history in the chat prompt (in progress).
 - Permission rules come from files only.
 - Subagents run one at a time, and their steps are not shown live (they are in their journal).
 - MCP: no OAuth, resources or prompts.
+- Windows: commands run in Windows PowerShell, and the proxied network for commands is refused by name
+  ([docs/sandbox.md](docs/sandbox.md)).
+- `--effort` on NeuroBrix serve: a model whose chat template has no thinking switch refuses it by name; `--effort
+  server` (the default) sends nothing.
 
 ## Documentation
 

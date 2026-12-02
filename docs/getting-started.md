@@ -77,10 +77,10 @@ read and written there, inside a sandbox (see [sandbox.md](sandbox.md)).
 
 ## 3. With NeuroBrix
 
-Install NeuroBrix (0.7.5 or later), import a model from the NeuroBrix hub, serve it with its OpenAI-compatible HTTP
+Install NeuroBrix (0.7.6 or later), import a model from the NeuroBrix hub, serve it with its OpenAI-compatible HTTP
 API:
 
-    pip install "neurobrix>=0.7.5"
+    pip install "neurobrix>=0.7.6"
     neurobrix import Qwen/Qwen2.5-Coder-7B-Instruct --accept-license
     neurobrix serve --model Qwen/Qwen2.5-Coder-7B-Instruct --http --http-port 8765
 

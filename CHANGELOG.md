@@ -40,5 +40,10 @@ binary from the release's zip without Python.
 
 ### Known limits
 
+- No web tool and no git tool: git runs through `shell`, and `.git` stays read-only.
+- Permission rules come from files only.
+- Subagents run one at a time; their steps are in their journal, not shown live.
+- MCP: no OAuth, resources or prompts.
 - Windows: the proxied network for commands is refused by name in this version; commands run in Windows PowerShell.
+- `--effort` on NeuroBrix serve: a model whose chat template has no thinking switch refuses it by name.
 - The documentation lists each system's limits: [docs/sandbox.md](docs/sandbox.md).
