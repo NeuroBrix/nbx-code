@@ -45,15 +45,43 @@ function Fetch([string]$from, [string]$into) {
   $to
 }
 
-function Same-Folder([string]$a, [string]$b) { $a.TrimEnd('\', '/') -ieq $b.TrimEnd('\', '/') }
+function Same-Folder([string]$a, [string]$b) {
+  if (-not $a -or -not $b) { return $false }
+  [Environment]::ExpandEnvironmentVariables($a).TrimEnd('\', '/') -ieq [Environment]::ExpandEnvironmentVariables($b).TrimEnd('\', '/')
+}
 
+# The user's PATH as the registry holds it: not expanded (an entry %USERPROFILE%\... stays so) and of its own kind
+# (an expandable string as a rule). Changed as text: adding appends ";<folder>", removing takes out that entry
+# alone, so an install then an uninstall gives the same text back. Windows is told, so new terminals see it.
+$EnvKey = 'HKCU:\Environment'
+function Read-UserPath {
+  $k = Get-Item -LiteralPath $EnvKey
+  if ($k.GetValueNames() -notcontains 'Path') { return @{ Text = ''; Kind = 'ExpandString'; Exists = $false } }
+  @{ Text = [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'); Kind = $k.GetValueKind('Path'); Exists = $true }
+}
+function Tell-Windows {
+  Add-Type -Namespace NbxCode -Name Win32 -MemberDefinition @'
+[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint msg, System.UIntPtr wParam, string lParam,
+  uint flags, uint timeout, out System.UIntPtr result);
+'@
+  $r = [UIntPtr]::Zero
+  [void][NbxCode.Win32]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$r)
+}
 function Set-UserPath([string]$dir, [bool]$add) {
-  $now = [Environment]::GetEnvironmentVariable('Path', 'User')
-  $parts = @(); if ($now) { $parts = @($now -split ';' | Where-Object { $_ -ne '' }) }
-  $others = @($parts | Where-Object { -not (Same-Folder $_ $dir) })
-  if ($add) { if ($others.Count -ne $parts.Count) { return }; $new = $parts + $dir }
-  else { if ($others.Count -eq $parts.Count) { return }; $new = $others }
-  [Environment]::SetEnvironmentVariable('Path', ($new -join ';'), 'User')
+  $now = Read-UserPath
+  $parts = @($now.Text -split ';')
+  $mine = @($parts | Where-Object { Same-Folder $_ $dir })
+  if ($add) {
+    if ($mine.Count) { return }
+    if ($now.Text -eq '') { $new = $dir } else { $new = $now.Text + ';' + $dir }
+  } else {
+    if (-not $mine.Count) { return }
+    $new = (@($parts | Where-Object { -not (Same-Folder $_ $dir) })) -join ';'
+  }
+  if ($new -eq '' -and $now.Exists) { Remove-ItemProperty -LiteralPath $EnvKey -Name 'Path' }
+  else { New-ItemProperty -LiteralPath $EnvKey -Name 'Path' -Value $new -PropertyType $now.Kind -Force | Out-Null }
+  Tell-Windows
 }
 
 if (-not $Destination) { $Destination = Default-Destination }
