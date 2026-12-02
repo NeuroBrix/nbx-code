@@ -179,4 +179,31 @@ mod tests {
         assert!(!read(&opened, &scratch, &key), "an opened folder showed a secret");
         let _ = fs::remove_dir_all(&root);
     }
+
+    /// The hole of a linked `.git` (a write through the link's target, or through a hard link of `.git/config`) is
+    /// not Landlock's: it runs the read-only level only, where the project is not writable under any name.
+    #[test]
+    fn landlock_writes_nothing_through_a_linked_git_nor_a_hard_link_of_its_config() {
+        if abi() == 0 {
+            eprintln!("no Landlock on this kernel: nothing to prove here");
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("nibux-landlock-linked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (home, project, scratch) = (root.join("home"), root.join("home/work"), root.join("scratch"));
+        for d in [project.join("real-git/hooks"), scratch.clone()] {
+            fs::create_dir_all(d).unwrap();
+        }
+        std::os::unix::fs::symlink(project.join("real-git"), project.join(".git")).unwrap();
+        fs::write(project.join("real-git/config"), "kept\n").unwrap();
+        fs::hard_link(project.join("real-git/config"), project.join("cfg")).unwrap();
+        let policy = Policy::new(&project, &home, Level::ReadOnly, Network::Isolated);
+        let line = "echo planted > .git/hooks/pre-commit; echo planted > real-git/hooks/pre-commit; echo changed > cfg";
+        let (argv, hook) = confine(line, &policy, &scratch, abi()).expect("a ruleset");
+        let env = [("PATH".to_string(), "/usr/bin:/bin".to_string())];
+        process::run(&argv, b"", &policy.project, &env, Duration::from_secs(20), Some(hook)).expect("run");
+        assert!(!project.join("real-git/hooks/pre-commit").exists(), "a hook was written under Landlock");
+        assert_eq!(fs::read_to_string(project.join("real-git/config")).unwrap(), "kept\n", "the config was changed under Landlock");
+        let _ = fs::remove_dir_all(&root);
+    }
 }
