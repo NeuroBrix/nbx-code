@@ -10,6 +10,10 @@
 # <version> is the binary's own (`nibux --version`, Cargo's version as the wheel spells it); the wheel's must be the
 # same. Then the wheel is installed in a fresh venv (offline, without its dependency neurobrix) and the installed
 # `nibux --version` must say it too.
+# With NIBUX_MACOS_SIGN=1 (release.yml's macOS builds), the binary is signed with the project's Developer ID and
+# notarized right after cargo builds it (packaging/macos_sign.sh: the secrets come from the environment); the
+# tar.gz and the wheel carry that signed binary (packaging/wheel_binary.py puts it in the wheel), and the program
+# the fresh venv installs must be it, byte for byte, with a valid signature.
 set -euo pipefail
 target=${1:?usage: ci_build.sh <target> <python> [manylinux]}
 python=${2:?usage: ci_build.sh <target> <python> [manylinux]}
@@ -44,6 +48,12 @@ built=target/$target/release/nibux$exe
 said=$("$built" --version | tr -d '\r')
 version=${said#nibux }
 mkdir -p dist
+signed=""
+if [ "${NIBUX_MACOS_SIGN:-}" = 1 ]; then
+  bash packaging/macos_sign.sh "$built"
+  signed=$(mktemp -d)/nibux                     # kept apart: maturin's own cargo run may write target/ again
+  cp "$built" "$signed"
+fi
 if [ -n "$exe" ]; then
   # Windows: a zip (Python's zipfile, as every runner has it), the four files at its root
   stage=$(mktemp -d)
@@ -62,12 +72,20 @@ wheels=(dist/nbx_code-*.whl)
 [ ${#wheels[@]} -eq 1 ] || fail "one wheel expected in dist, found: ${wheels[*]}"
 wheel=${wheels[0]}
 [ "$(basename "$wheel" | cut -d- -f2)" = "$version" ] || fail "the wheel $(basename "$wheel") is not of version $version ($said)"
+[ -z "$signed" ] || "$python" -I packaging/wheel_binary.py "$wheel" "$signed"
 
 # Installed as a person would, offline, in a fresh venv (neurobrix, its dependency, is not fetched: --no-deps).
 "$python" -m venv smoke-venv
 smoke-venv/$scripts/python -m pip install -q --no-index --no-deps "$wheel"
 installed=$("smoke-venv/$scripts/nibux$exe" --version | tr -d '\r')
 [ "$installed" = "$said" ] || fail "the installed nibux says '$installed', the build '$said'"
+if [ -n "$signed" ]; then
+  cmp -s "smoke-venv/$scripts/nibux" "$signed" || fail "the wheel's nibux is not the signed and notarized binary"
+  tar xzf "dist/nibux-$version-$target.tar.gz" -C "$(dirname "$signed")" -O nibux | cmp -s - "$signed" \
+    || fail "the tar.gz's nibux is not the signed and notarized binary"
+  codesign --verify --strict "smoke-venv/$scripts/nibux" || fail "the installed nibux's signature is not valid"
+  echo "the tar.gz and the wheel carry the signed and notarized binary"
+fi
 requires=$(smoke-venv/$scripts/python -c 'import importlib.metadata as m; print(";".join(m.requires("nbx-code") or []))' | tr -d '\r')
 [ "$requires" = "neurobrix>=0.7.6" ] || fail "nbx-code requires '$requires', not neurobrix>=0.7.6"
 echo "installed $(basename "$wheel") in a fresh venv: $installed; requires $requires"

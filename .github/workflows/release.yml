@@ -48,8 +48,22 @@ jobs:
           docker run --rm -v "$PWD:/io" -w /io "${{ matrix.image }}" \
             bash packaging/ci_build.sh ${{ matrix.target }} /opt/python/cp312-cp312/bin/python3 ${{ matrix.compat }}
           sudo chown -R "$(id -u):$(id -g)" dist
-      - name: Build, then install the wheel in a fresh venv and run nibux --version (macOS, Windows)
-        if: ${{ !matrix.image }}
+      - name: Build, then install the wheel in a fresh venv and run nibux --version (Windows)
+        if: runner.os == 'Windows'
+        run: bash packaging/ci_build.sh ${{ matrix.target }} python
+      # macOS: the binary signed with the project's Developer ID and notarized (packaging/macos_sign.sh), then the
+      # tar.gz and the wheel carry it. The Apple secrets reach this step only, through its environment.
+      - name: Build, sign and notarize, then install the wheel in a fresh venv and run nibux --version (macOS)
+        if: runner.os == 'macOS'
+        env:
+          NIBUX_MACOS_SIGN: "1"
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: bash packaging/ci_build.sh ${{ matrix.target }} python
       - name: packaging/install.ps1 on this zip as a person would, in Windows PowerShell 5.1 and in PowerShell 7 (Windows)
         if: runner.os == 'Windows'
