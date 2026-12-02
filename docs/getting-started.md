@@ -25,6 +25,16 @@ elsewhere). The other wheel, `nibux-0.1.0-py3-none-any.whl`, is the same command
 nothing and depends on `nbx-code` at exactly its version. `packaging/install_test.sh` checks a build the same way, in
 a fresh environment, offline.
 
+### On macOS
+
+Prefer `pip install nbx-code`: a binary installed by pip runs as it is. The release's `.tar.gz` is signed ad hoc
+only (not notarized by Apple yet), so a copy downloaded with a web browser is stopped by Gatekeeper the first time
+it runs. Check its SHA-256 against the `.sha256` beside it, then take the download mark off:
+
+    shasum -a 256 -c nibux-<version>-aarch64-apple-darwin.tar.gz.sha256
+    tar xzf nibux-<version>-aarch64-apple-darwin.tar.gz
+    xattr -d com.apple.quarantine nibux
+
 ### On Windows
 
 The same wheel exists for Windows (x86_64 and arm64), and so does the binary alone, without Python. Both are for the

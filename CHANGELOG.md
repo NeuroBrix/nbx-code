@@ -46,5 +46,8 @@ binary from the release's zip without Python.
 - Subagents run one at a time; their steps are in their journal, not shown live.
 - MCP: no OAuth, resources or prompts.
 - Windows: the proxied network for commands is refused by name in this version; commands run in Windows PowerShell.
-- `--effort` on NeuroBrix serve: a model whose chat template has no thinking switch refuses it by name.
+- `--effort` on NeuroBrix serve is not sent unless `effort_param: chat_template_kwargs` asks it (the engine refuses
+  the switch for a model whose template lacks it); `--effort off` is never sent as `chat_template_kwargs`.
+- macOS: the `.tar.gz` is signed ad hoc, not notarized: a downloaded copy needs `xattr -d com.apple.quarantine
+  nibux` (pip installs need nothing).
 - The documentation lists each system's limits: [docs/sandbox.md](docs/sandbox.md).

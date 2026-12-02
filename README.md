@@ -513,8 +513,12 @@ Known limits of 0.1.0:
 - MCP: no OAuth, resources or prompts.
 - Windows: commands run in Windows PowerShell, and the proxied network for commands is refused by name
   ([docs/sandbox.md](docs/sandbox.md)).
-- `--effort` on NeuroBrix serve: a model whose chat template has no thinking switch refuses it by name; `--effort
-  server` (the default) sends nothing.
+- `--effort` on NeuroBrix serve is not sent (said on screen): the engine takes it only for a model whose chat
+  template has the switch, which nibux cannot see; `effort_param: chat_template_kwargs` asks it for such a model.
+  `--effort off` is never sent as `chat_template_kwargs`.
+- macOS: the release's `.tar.gz` is not notarized yet, so a downloaded copy needs its quarantine mark removed
+  (`xattr -d com.apple.quarantine nibux`); `pip install` needs nothing
+  ([getting started](docs/getting-started.md#on-macos)).
 
 ## Documentation
 
