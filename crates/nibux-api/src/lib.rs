@@ -45,8 +45,9 @@ pub struct Request {
     pub tool_choice: Option<String>,
     /// Ask the server for at most one call in the turn.
     pub one_call_a_turn: bool,
-    /// The person consents to a very slow plan (CPU offload, full CPU, an hour or more): sent as the header
-    /// `X-NeuroBrix-Accept-Slow: 1`, the body untouched. Without it a NeuroBrix server answers `ApiError::SlowPlan`.
+    /// The person consents to a very slow plan (CPU offload or the CPU alone on a machine with an accelerator, or an
+    /// estimate of an hour or more): sent as the header `X-NeuroBrix-Accept-Slow: 1`, the body untouched. Without it a
+    /// NeuroBrix server answers `ApiError::SlowPlan`.
     pub accept_slow: bool,
 }
 

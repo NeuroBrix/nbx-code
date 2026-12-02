@@ -6,8 +6,9 @@ release it comes before, which names it with its date.
 
 ## 0.1.2 (unreleased)
 
-- **A very slow plan is asked about, never started in silence.** A NeuroBrix server that can run a model only with
-  its weights streamed from system RAM, on the CPU alone, or for an hour or more answers `409
+- **A very slow plan is asked about, never started in silence.** A NeuroBrix server that would run a model with its
+  weights streamed from system RAM or on the CPU alone although the machine has an accelerator, or with an estimate of
+  an hour or more (or an unknown one that is at least an hour), answers `409
   slow_plan_consent_required` with the plan and an estimate. `nibux chat` shows the model, the plan, the estimate and
   asks `Continue? [y/N]` (no by default); a yes sends the same request again with `X-NeuroBrix-Accept-Slow: 1`, and
   the rest of the session keeps the consent. `nibux exec` starts nothing, says why on standard error and exits 75;

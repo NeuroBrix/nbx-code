@@ -419,7 +419,7 @@ A task that starts with `/name` runs a command or asks for a skill. In `chat`, `
 | `--tls-roots` | `system`, `bundled` | trust anchors for `https://` servers |
 | `--ca-file F` | a PEM file (repeatable) | adds trust anchors |
 | `--trust-project` | (no value) | accepts an untrusted project's `.nibux/` for this run only |
-| `--accept-slow` | (no value) | consents before the session runs to a very slow plan of a NeuroBrix server (CPU offload, CPU only, an hour or more); without it `chat` asks and `exec` stops with 75; yours only, never a project's ([docs](docs/exec-and-chat.md#a-very-slow-plan)) |
+| `--accept-slow` | (no value) | consents before the session runs to a very slow plan of a NeuroBrix server (CPU offload or CPU only on a machine with an accelerator, or an estimate of an hour or more); without it `chat` asks and `exec` stops with 75; yours only, never a project's ([docs](docs/exec-and-chat.md#a-very-slow-plan)) |
 | `--hub-url` | `https://neurobrix.org` | the hub `login`, `logout`, `whoami` and `models` speak to; yours only, never a project's |
 
 Run `nibux exec` with no task to print the usage.

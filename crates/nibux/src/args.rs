@@ -144,7 +144,8 @@ pub(crate) struct Options {
     /// Setting `update_check` (the person's only; default on): the daily check for a newer `nbx-code`, and its notice.
     pub(crate) update_check: bool,
     /// `--accept-slow` (setting `accept_slow`, the person's only): consent given before the session runs to a very slow
-    /// plan of a NeuroBrix server (CPU offload, full CPU, an hour or more); without it chat asks, exec stops (exit 75).
+    /// plan of a NeuroBrix server (CPU offload or the CPU alone on a machine with an accelerator, or an estimate of an
+    /// hour or more); without it chat asks, exec stops (exit 75).
     pub(crate) accept_slow: bool,
     /// Setting `update_index` (the person's only): the package index asked; `nibux_hub::index::DEFAULT_INDEX` unless
     /// set. Kept without a trailing `/`.

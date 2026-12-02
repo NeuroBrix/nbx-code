@@ -121,8 +121,15 @@ This proxy has nothing to do with the commands' network: see [sandbox.md](sandbo
 
 A NeuroBrix server never refuses a model for lack of memory: as a last resort it runs it with the weights streamed
 from system RAM (CPU offload) or on the CPU alone. Such a plan can take hours, so the server does not start it
-silently: it answers `409` with `"error": "slow_plan_consent_required"`, the plan in plain words and an estimate
-(`unknown` when it cannot measure one), and waits for a consent.
+silently when:
+
+- the machine has an accelerator and the plan falls back to CPU offload or the CPU alone, or
+- on any machine, the estimate is an hour or more, or it is unknown with a bound of at least an hour.
+
+A machine with no accelerator that runs a plan estimated under an hour is not asked. When the server asks, it answers
+`409` with `"error": "slow_plan_consent_required"`, the plan in plain words and its estimate (`at least …` or
+`unknown` when it cannot measure one; nibux shows it as given, never a figure of its own), and waits for a consent.
+nibux does not decide when to ask: it answers what the server asks.
 
 - `nibux chat` asks, once per session:
 

@@ -1,7 +1,8 @@
-//! A NeuroBrix server that will only run a very slow plan (CPU offload, full CPU, an hour or more) answers 409
-//! `slow_plan_consent_required` until the request carries `X-NeuroBrix-Accept-Slow: 1`. `exec` has nobody to ask:
-//! without `--accept-slow` it starts nothing, says why on standard error and exits 75 (the engine's own code); with
-//! it, the consent travels from the first request. `chat` asks, `[y/N]`, no by default.
+//! A NeuroBrix server that will only run a very slow plan (CPU offload or the CPU alone on a machine with an
+//! accelerator, or an estimate of an hour or more) answers 409 `slow_plan_consent_required` until the request carries
+//! `X-NeuroBrix-Accept-Slow: 1`. `exec` has nobody to ask: without `--accept-slow` it starts nothing, says why on
+//! standard error and exits 75 (the engine's own code); with it, the consent travels from the first request. `chat`
+//! asks, `[y/N]`, no by default.
 mod common;
 use serde_json::{json, Value};
 use std::fs;

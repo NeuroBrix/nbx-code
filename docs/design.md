@@ -1766,9 +1766,12 @@ the check off with the person's own variable (`common::nibux_at_home`), so no te
 ## 38. A very slow plan: asked, never started in silence (2026-12-02)
 
 The NeuroBrix engine never refuses a model for lack of memory (its last resort is CPU offload or the CPU alone), and
-never starts such a plan silently: its server answers `409` with a flat body, `"error":
-"slow_plan_consent_required"`, the model, `strategy_label`, `estimate_display` (`unknown` when it cannot measure one:
-it never makes a number up) and a message, and runs the request again once it carries `X-NeuroBrix-Accept-Slow: 1`.
+never starts a very slow plan silently: CPU offload or the CPU alone on a machine that has an accelerator, or on any
+machine an estimate of an hour or more (or an unknown one bounded at least an hour); a CPU-only machine with a plan
+under an hour runs unasked. The rule is the server's: nibux never guesses it, it only answers the 409. The server
+answers `409` with a flat body, `"error": "slow_plan_consent_required"`, the model, `strategy_label`,
+`estimate_display` (`at least …` or `unknown` when it cannot measure one: nobody makes a number up, and nibux shows it
+as given) and a message, and runs the request again once it carries `X-NeuroBrix-Accept-Slow: 1`.
 
 **Where it lives.** `nibux-api` reads that body into `ApiError::SlowPlan` (a typed variant, not a `Refused` with a
 code: the body is flat, not OpenAI's `{"error": {...}}`, and the loop branches on it); `Request.accept_slow` adds the

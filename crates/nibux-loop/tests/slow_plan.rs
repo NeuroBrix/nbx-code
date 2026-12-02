@@ -1,6 +1,7 @@
-//! A server that will only run a very slow plan (CPU offload, full CPU, an hour or more) waits for the person's
-//! consent: the loop asks once, resends the same request with the consent, and the journal keeps both, so the
-//! consent holds for the rest of the session and a replay takes the same steps.
+//! A server that will only run a very slow plan (CPU offload or the CPU alone on a machine with an accelerator, or an
+//! estimate of an hour or more) waits for the person's consent: the loop asks once, resends the same request with the
+//! consent, and the journal keeps both, so the consent holds for the rest of the session and a replay takes the same
+//! steps.
 use nibux_api::{ApiError, Cancel, Completion, Delta, Finish, Request, SlowPlan, Transport, Usage};
 use nibux_context::{PlanShown, RepeatRule, Sampling, Setup};
 use nibux_journal::{Journal, Kind, Redactor};

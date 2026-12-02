@@ -1,5 +1,5 @@
 //! The API client against a scripted local server: what it sends, what it reads, what it refuses, how it stops.
-use nibux_api::{ApiError, Cancel, Delta, Effort, EffortParam, Finish, HttpTransport, Request, Sampling, Thinking, Timeouts, Transport};
+use nibux_api::{ApiError, Cancel, Delta, Effort, EffortParam, Finish, HttpTransport, Request, Sampling, SlowPlan, Thinking, Timeouts, Transport};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -326,8 +326,8 @@ fn the_answer_ends_at_its_end_marker_and_the_connection_after_it_is_not_waited_f
     }
 }
 
-/// The NeuroBrix server's answer when the plan it chose is very slow (CPU offload, full CPU, an hour or more): a flat
-/// JSON body under 409, not the OpenAI error object.
+/// The NeuroBrix server's answer when the plan it chose is very slow (CPU offload or the CPU alone on a machine with an
+/// accelerator, or an estimate of an hour or more): a flat JSON body under 409, not the OpenAI error object.
 fn slow_plan_body() -> String {
     json!({"error": "slow_plan_consent_required", "model": "acme/big-32b", "strategy": "cpu_offload",
            "strategy_label": "CPU offload (weights streamed from system RAM)", "estimate_s": 7200,
@@ -374,4 +374,21 @@ fn the_consent_header_is_sent_only_when_the_request_carries_the_consent() {
         assert_eq!(head.to_ascii_lowercase().contains("x-neurobrix-accept-slow: 1\r\n"), accept_slow, "{head}");
         assert!(body.get("accept_slow").is_none(), "the consent travels in the header; the OpenAI body stays as it is");
     }
+}
+
+#[test]
+fn the_estimate_is_shown_as_the_server_gives_it_and_never_made_up() {
+    let plan = |estimate: Value| {
+        let mut body = json!({"error": "slow_plan_consent_required", "model": "acme/big-32b", "strategy": "full_cpu"});
+        body.as_object_mut().unwrap().extend(estimate.as_object().unwrap().clone());
+        SlowPlan::from_body(body).unwrap()
+    };
+    let bound = plan(json!({"estimate_s": null, "estimate_display": "at least ~1h 30m", "estimate_rate": null}));
+    assert_eq!(bound.estimate_display, "at least ~1h 30m", "an 'at least' bound is kept word for word");
+    let unknown = plan(json!({"estimate_s": null, "estimate_display": "unknown", "estimate_rate": null}));
+    assert_eq!(unknown.estimate_display, "unknown");
+    let no_display = plan(json!({"estimate_s": 5400, "estimate_rate": {"value": 0.4, "unit": "tok/s"}}));
+    assert_eq!(no_display.estimate_display, "unknown", "no figure of nibux's own from estimate_s or the rate");
+    assert_eq!(no_display.strategy_label, "full_cpu");
+    assert!(no_display.message.contains("(estimated: unknown)"), "{}", no_display.message);
 }
