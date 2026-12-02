@@ -16,8 +16,8 @@ Both are built for Linux (x86_64 and aarch64, manylinux), macOS (arm64 and x86_6
 They are not on PyPI yet: until they are, build them from a checkout (see
 [getting started](getting-started.md#1-install-nbx-code)).
 
-The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.0.dev0`, the version of the wheel
-`nbx_code-0.1.0.dev0-…whl`.
+The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.0`, the version of the wheel
+`nbx_code-0.1.0-…whl`.
 
 ## Setting up the engine: `nibux engine setup`
 
@@ -79,7 +79,7 @@ Once a day at most, nibux asks the package index whether a newer `nbx-code` is o
 the next command says it in one line on standard error, before its own output:
 
 ```
-nibux: nbx-code 0.2.0 is out (this is 0.1.0.dev0): upgrade with python -m pip install -U nbx-code (the setting update_check false turns this notice off)
+nibux: nbx-code 0.2.0 is out (this is 0.1.0): upgrade with python -m pip install -U nbx-code (the setting update_check false turns this notice off)
 ```
 
 - **It never slows a command.** The check runs in the background, in a process of its own that nibux starts and
@@ -114,7 +114,7 @@ nibux: nbx-code 0.2.0 is out (this is 0.1.0.dev0): upgrade with python -m pip in
 `nibux update` asks the index now, in the foreground, and says both versions and how to upgrade:
 
 ```
-installed: nbx-code 0.1.0.dev0
+installed: nbx-code 0.1.0
 latest on http://127.0.0.1:8933: nbx-code 0.2.0
 to upgrade, in the Python environment nibux is installed in:
   python -m pip install -U nbx-code

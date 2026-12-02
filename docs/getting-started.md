@@ -12,16 +12,16 @@ you see `…`.
 NBX Code is not on PyPI yet. Build the packages from a checkout and install the wheel:
 
     packaging/build_local.sh path/to/maturin      # builds dist/: the binary, the two wheels, SHA256SUMS
-    python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-0.1.0.dev0-*.whl
+    python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-0.1.0-*.whl
     ~/nbx/bin/nibux --version
 
 ```
-nibux 0.1.0.dev0
+nibux 0.1.0
 ```
 
 The wheel only carries the `nibux` binary: there is no Python code in it. It depends on the engine,
 `neurobrix>=0.7.6`, which pip installs with it (add `--no-deps` to install nibux alone, for a model served
-elsewhere). The other wheel, `nibux-0.1.0.dev0-py3-none-any.whl`, is the same command under its own name: it holds
+elsewhere). The other wheel, `nibux-0.1.0-py3-none-any.whl`, is the same command under its own name: it holds
 nothing and depends on `nbx-code` at exactly its version. `packaging/install_test.sh` checks a build the same way, in
 a fresh environment, offline.
 

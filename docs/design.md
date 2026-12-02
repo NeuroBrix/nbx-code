@@ -1686,7 +1686,8 @@ Ctrl-D quits with exit 0; a piped chat reads an escape sequence as text and keep
 
 **Two packages, one version.** `nbx-code` (maturin, the binary alone) now depends on `neurobrix>=0.7.6`, and `nibux`
 (`packaging/meta`) is the command's own name on PyPI: no code, `nbx-code==<version>` exactly. The version stays
-Cargo's alone: `0.1.0-dev0`, which maturin spells `0.1.0.dev0` (PEP 440 reads a `-` before `dev` as its separator);
+Cargo's alone: `0.1.0-dev0` during development, which maturin spells `0.1.0.dev0` (PEP 440 reads a `-` before `dev`
+as its separator), then `0.1.0` for the first release;
 `nibux --version` and the User-Agent say it as the wheel does (`nibux_hub::index::version`), and `nibux`'s version
 is read from the nbx-code wheel of the same build (`build_meta.sh` fills `pyproject.toml.in`), never typed. Its
 backend is setuptools alone, pinned by hash: one pure wheel with no dependency (flit_core refuses a package without a
