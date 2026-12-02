@@ -393,7 +393,14 @@ fn pep440(cargo: &str) -> String {
 fn the_version_is_said_as_the_wheel_spells_it() {
     assert_eq!(pep440("0.1.0-dev0"), "0.1.0.dev0");
     assert_eq!(pep440("0.2.0-rc.1"), "0.2.0rc1");
-    assert!(env!("CARGO_PKG_VERSION").contains("-dev"), "a development version until the first release: {}", env!("CARGO_PKG_VERSION"));
+    assert_eq!(pep440("0.1.0"), "0.1.0");
+    // Cargo's version is one the wheel spells: X.Y.Z, or a prerelease of it (-devN, -a.N, -b.N, -rc.N)
+    let cargo = env!("CARGO_PKG_VERSION");
+    let (release, pre) = cargo.split_once('-').unwrap_or((cargo, ""));
+    let number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    assert!(release.split('.').count() == 3 && release.split('.').all(number), "a release X.Y.Z: {cargo}");
+    assert!(pre.is_empty() || ["dev", "a.", "b.", "rc."].iter().any(|p| pre.strip_prefix(p).is_some_and(number)),
+            "a prerelease the wheel spells (-devN, -a.N, -b.N, -rc.N): {cargo}");
 }
 
 #[test]
