@@ -34,7 +34,7 @@ impl Contact {
 }
 
 /// How a host was seen when the network judged it: at the address it resolved to, through the person's proxy (which
-/// resolves it), or not looked up at all (refused from its name, L12 review MINOR-1).
+/// resolves it), or not looked up at all (refused from its name).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Seen {
     At(IpAddr),
@@ -53,7 +53,7 @@ impl Seen {
 }
 
 impl Gate {
-    /// Whether `host`, as written, may be looked up at all (L12 review, MINOR-1: a DNS query is itself a message out).
+    /// Whether `host`, as written, may be looked up at all (a DNS query is itself a message out).
     /// An address written as such is judged as it is; `localhost` is this machine; any other name only where the
     /// network could open it: always when open, through the proxy only when the allow-list names it, never when closed.
     /// The address it resolves to is judged again (`judge`).

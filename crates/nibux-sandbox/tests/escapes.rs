@@ -489,7 +489,7 @@ fn a_long_lived_program_cannot_write_git_or_nibux_missing_at_its_start() {
 }
 
 /// The person's own proxy settings (credentials included) never reach a command: with the network isolated there is
-/// nothing to reach, and with `--network proxy` only nibux's local proxy is given (found in L14: they were passed on).
+/// nothing to reach, and with `--network proxy` only nibux's local proxy is given (found once: they were passed on).
 #[test]
 fn the_persons_proxy_variables_never_reach_a_command() {
     let w = world("proxyvars");

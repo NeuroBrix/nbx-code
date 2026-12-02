@@ -12,7 +12,7 @@ are never in the same crate.
 
 | # | crate | responsibility (one) | contract, in one line | recipe row | slice |
 |---|---|---|---|---|---|
-| 16 | `nibux-tls` | ONE connection to a server, plain or over TLS (§34; first in the order: it uses no brick, bricks 2 and 11 use it) | `connect(address, wait, tls) -> Connection` (Read + Write, its socket at hand); TLS 1.2 at least, the certificate and the host always checked, never turned off; a refused certificate said by name with the host | — (L12) | L12 |
+| 16 | `nibux-tls` | ONE connection to a server, plain or over TLS (§34; first in the order: it uses no brick, bricks 2 and 11 use it) | `connect(address, wait, tls) -> Connection` (Read + Write, its socket at hand); TLS 1.2 at least, the certificate and the host always checked, never turned off; a refused certificate said by name with the host | — (added for TLS, §34) | §34 |
 | 1 | `nibux-journal` | the append-only record of everything the model saw and everything done for it | `append(event) -> seq`; `read(from) -> events`; `fork(at) -> journal`; never rewrites a line; a torn last line is refused by name | session journal | 1 |
 | 2 | `nibux-api` | one chat completion against an OpenAI-compatible server | `complete(request) -> stream of deltas, then message + tool_calls + usage`; knows no tool, no dialect; a server refusal is returned whole (its `error.message`), never retried silently | dialects (server-side) | 1 |
 | 3 | `nibux-sandbox` | runs ONE command under a policy the OS enforces | `run(command, policy) -> exit, output`; policy is data (level: read-only / write-in-project / full; `.git` read-only; secret variables removed; network: isolated / proxy / open); no driver for this OS or level = refused by name, never run unconfined | local sandbox | 1 (Seatbelt) |
@@ -51,7 +51,7 @@ that needs a hosted service.
   `webpki-roots` 1.0 (the Mozilla set compiled in, used ONLY under `--tls-roots bundled`). Writing TLS ourselves is
   not an option. No other brick names a TLS crate; nibux-api and nibux-mcp reach a server through brick 16 only.
 - HTTP: a BLOCKING client behind brick 2's trait (`ureq`, with rustls for an https server; as built, §11: our own
-  HTTP/1.1 on the standard library's sockets, TLS from brick 16 since L12, §34), not `tokio` + `reqwest`,
+  HTTP/1.1 on the standard library's sockets, TLS from brick 16, §34), not `tokio` + `reqwest`,
   for slices 1-2. Reason: one completion at a time, the server is a local daemon, and five of the eight first bricks
   are pure or blocking by nature (journal, permissions, context, sandbox, tools); parallel tool calls are a scoped
   thread each. An async runtime enters with the brick that needs it (the MCP client, the TUI's event loop), behind the
@@ -256,7 +256,7 @@ The transport of slice 1 is written on the standard library's sockets (plain `ht
 it arrives), not on `ureq`: the cancel handle then closes the very socket the read waits on (so the server sees the
 connection close — the thing brick 2's test measures), the three timeouts are set on that socket, and the crate
 depends on `serde_json` alone. An `https://` address is refused by name; a transport for it (and an async one for
-the bricks that need a runtime) plugs in behind the same `Transport` trait. (L12, §34: the same transport now opens
+the bricks that need a runtime) plugs in behind the same `Transport` trait. (§34: the same transport now opens
 its connection through brick 16, `https://` included; the cancel and the timeouts act on the socket under TLS.)
 
 
@@ -281,7 +281,7 @@ are "the context decides what the model must be told"); (b) the plan tool is noi
 declared is the session's data, not a constant; (c) the agent is to be judged with coding models — granite shows the bricks hold, it does not show the agent is useful.
 
 
-## 13. Slice 2, first lot — what the model must be told: the repeat rule, the plan as session data, compaction
+## 13. Slice 2, first step — what the model must be told: the repeat rule, the plan as session data, compaction
 
 All three are decisions of brick 6 (`nibux-context`: pure, from the journal's events alone); brick 7 only orders.
 Nothing in the journal is rewritten: what the model is told is DERIVED from the events at each request.
@@ -339,11 +339,11 @@ but a human, `verify` and a fork.
 a session recorded with a plan tool does not verify as one without). Journals of slice 1 lack the field and do not
 verify under this build; they stay as the record of their run.
 
-Not in this lot: a full tool set, fine permission rules, a model-specific summary prompt, cutting one oversized
+Not in this step: a full tool set, fine permission rules, a model-specific summary prompt, cutting one oversized
 tool result (a result is already bounded by the tool set's output limit).
 
 
-## 14. Slice 2, second lot — a session a human can watch and continue (brick 9, `nibux-view`; `nibux chat`)
+## 14. Slice 2, second step — a session a human can watch and continue (brick 9, `nibux-view`; `nibux chat`)
 
 Why: JSON lines are for scripts; a person needs to read what happens and to say the next thing in the same
 session.
@@ -368,7 +368,7 @@ failed) is said in one line and the session goes on, except a failure of the jou
 **`verify` on a session of several messages**: every message of the human is replayed in order on one replayed
 journal, and the whole record must come out the same.
 
-Not in this lot: a full-screen interface (panes, scrollback, keys), editing a line with history, interrupting a
+Not in this step: a full-screen interface (panes, scrollback, keys), editing a line with history, interrupting a
 turn from the keyboard, the full tool set and the fine permission rules (next).
 
 **Continued on the same journal.** `--continue` (the project's most recent session: the
@@ -431,7 +431,7 @@ in `exec` the chat-only ones refused (64, no session) and `/tokens --output-form
 first word, the exec refusals, `compaction_now` and its refusal (`nibux-context`), `reserve` (`nibux-memory`), the
 switch record, the unfenced draft.
 
-## 15. Slice 2, third lot — fine permission rules (brick 4 grows; data, never a branch in the loop)
+## 15. Slice 2, third step — fine permission rules (brick 4 grows; data, never a branch in the loop)
 
 Why: a mode is one answer for every call of a kind. A person wants "run the tests without asking me, ask for any
 other command, never `git push`", per project and for themselves. The recipe's permissions row: rules per tool and
@@ -468,10 +468,10 @@ across files; mode `all` ignores allow and keeps deny; a chained command never a
 its part; a malformed file refused with its path and index; the header carries the rules and `verify` uses them
 (a changed file on disk does not change a replay).
 
-Not in this lot: rules a team shares through the repository, rules written from the terminal's question ("always
+Not in this step: rules a team shares through the repository, rules written from the terminal's question ("always
 allow this"), and the full tool set (next).
 
-## 16. Slice 2, fourth lot — the full tool set, one tool per action (`--tools full`, opt-in until run live)
+## 16. Slice 2, fourth step — the full tool set, one tool per action (`--tools full`, opt-in until run live)
 
 Why, measured (2026-11-11, Qwen3-Coder-30B-A3B, `--calls required`): the minimal `edit` is ONE tool
 with four actions, so `old` and `new` are optional in its schema. When the server FORCES a call, its grammar lets the
@@ -503,9 +503,9 @@ each tool run in a scratch project (read numbered, create refuses an existing fi
 several, insert past the end refused, find with `*` across directories and never inside `.git`, search finds a fixed
 string with its line number and never inside `.nibux`); the header records the set and verify uses it.
 
-Not in this lot: web, git as its own tool (git runs through the shell, `.git` read-only), edit by diff.
+Not in this step: web, git as its own tool (git runs through the shell, `.git` read-only), edit by diff.
 
-## 17. Slice 2, fifth lot — an empty last answer is told once
+## 17. Slice 2, fifth step — an empty last answer is told once
 
 Measured (2026-11-11, task "add variance and its test", calls auto): the model fixed a bug and added
 the function, then ended a turn with NO text and NO call; the loop took it as the task done with an empty answer —
@@ -570,7 +570,7 @@ warning, error) in one file, `theme.rs`, with a dark table (the default) and a l
 set, or an output that is not a terminal, gives plain text with the same gutters and no escape sequence.
 
 **Banner.** Two lines: `NBX Code` in the accent colour; `<model> · server <host:port> · sandbox <level>` dim (the
-address nibux was given: it cannot know which engine answers there; it said "engine NeuroBrix" until L10).
+address nibux was given: it cannot know which engine answers there; it said "engine NeuroBrix" at first).
 
 **Tests** (each seen red): the gutter of each lane; the request band spans the width; Markdown (bold, heading, list,
 inline code without backticks, word wrap keeping the gutter); a fence highlighted with numbered lines; the tokenizer
@@ -912,15 +912,15 @@ pages: a limit said by name), then `tools/call` per call. Over stdio, a request 
   before, or one holding anything, is never removed. Seatbelt denies by path, existing or not: not affected.
   Landlock does not run the project level. The config's `env` is added to the parent's environment BEFORE the
   stripping: a variable whose name says secret does not reach the server (its NAME is said in the header); a server
-  that needs a token is a limit of this lot (below).
+  that needs a token is a limit of this step (below).
 - **HTTP:** `"url": "http://host:port/path"`, one POST per message on the standard library's sockets (a small client
   in this crate: nibux-api's transport is shaped around the chat-completion stream, and widening it would put MCP in
   brick 2). `Accept: application/json, text/event-stream`; a JSON body and an event stream are both read (the message
   with our id is the answer); `Mcp-Session-Id` is kept from `initialize` and sent after; the config's `headers` are
-  sent and never recorded (their names only). `https://` was refused by name in this lot (no TLS crate was allowed);
-  since L12 (§34) each POST is one connection of brick 16, `https://` included, the certificate and the host checked,
+  sent and never recorded (their names only). `https://` was refused by name in this step (no TLS crate was allowed);
+  since TLS (§34) each POST is one connection of brick 16, `https://` included, the certificate and the host checked,
   a refused certificate refusing the server at start by name. An HTTP server is nibux's own connection, like the
-  model's: it does not go through the sandbox or the proxy (since L12, it obeys the session's network
+  model's: it does not go through the sandbox or the proxy (since TLS, §34, it obeys the session's network
   all the same).
 
 **Timeouts are data** (`Timeouts { start, call }`, 30 s and 120 s in a session): a server that does not finish its
@@ -958,7 +958,7 @@ session goes on without it, the refusal in the header and one line (`{"event": "
 lines, a sentence in the text view). A server that dies mid-session: the call's result says so (its exit status and
 the last of its stderr); the next calls say it again; it is not restarted.
 
-**Refused by name:** a malformed config (the session stops); `https://` (until L12, §34: now a refused
+**Refused by name:** a malformed config (the session stops); `https://` (until TLS, §34: now a refused
 certificate); a stdio server on a system with no driver;
 a tool name a function name cannot hold; a duplicate full name; a tool whose input schema is over 16 KiB; more than
 100 pages of tools; a message over 4 MiB.
@@ -970,7 +970,7 @@ stdio server confined (a write outside the project done by the plain process —
 sandbox); in the binary: a call asked (default mode, no human: refused), denied and allowed by a rule on the tool's
 full name, a server failing at start said in the header and a line, and `verify` replaying a session with MCP calls.
 
-**Limits of this lot, said:** no TLS (`https://`: lifted by L12, §34); no OAuth; secrets in a server's `env` are
+**Limits of this step, said:** no TLS (`https://`: lifted by §34); no OAuth; secrets in a server's `env` are
 stripped like any other (a server that needs a token cannot have it yet); a project's `mcp.json` starts its servers
 without asking (they are confined like any command; asking the person before a project server first starts is the next
 step); a dead server is not restarted; resources, prompts, sampling and `tools/list_changed` are not followed; an HTTP
@@ -1057,7 +1057,7 @@ plugin's `hooks/hooks.json`, all of the shape
   the call through, at `PreToolUse` too (also in front of an HTTP MCP tool): a hook used as a guard exits 2 on its own
   errors. And `/bin/sh` is often `dash`, which exits 2 when a redirection fails: end a hook with an explicit exit.
 - Limit, said: the sandbox gives the hook's two outputs as one stream; both are what the hook "says".
-- Not built in this lot (built in §31, recorded): `SessionStart` and `Stop`. What they produce would enter the system message or follow the task's
+- Not built in this step (built in §31, recorded): `SessionStart` and `Stop`. What they produce would enter the system message or follow the task's
   end; `verify` would have to run them again to replay, and `verify` runs nothing. Every hook built here leaves its
   output in a tool result or a task's text: the journal holds it, `verify` replays it.
 
@@ -1086,7 +1086,7 @@ confined (§20, §26, §28), but confined is not consented: none of it is used u
 **Brick 18, `nibux-trust`** (it READS the project's `.nibux/` and the person's decisions, and writes a decision the
 person took; it decides nothing else; std, serde_json).
 - `Inventory::of(project)`: every file under `<project>/.nibux/` except nibux's own and the person's own — exactly
-  `sessions/`, `.gitignore` and `nibux.local.md` at its top (and since L14 the chat's `history`, §36) (`PERSONS_OWN`,
+  `sessions/`, `.gitignore` and `nibux.local.md` at its top (and since §36 the chat's `history`) (`PERSONS_OWN`,
   the one definition), nothing else: a loader
   takes any other name, so `plugins/kit.local.x/` or `commands/x.local.md` counts — as (kind, path),
   the kind being its first part (`plugins`, `hooks.json`, `skills`, …). A new or unknown file counts as well: the
@@ -1240,7 +1240,7 @@ is in the kept worktree and NOT in the project, the result names the worktree; a
 a worktree in a project that is not a repository refused by name; the default mode without a human: the `agent` call
 asks, is refused, and the line says how to allow it.
 
-**Limits of this lot, said:** no subagent inside a subagent; children never run at the same time (the loop's order);
+**Limits of this step, said:** no subagent inside a subagent; children never run at the same time (the loop's order);
 the child's steps are not shown live (its journal holds them); a kept worktree is the person's to merge or remove
 (`git -C <repo> worktree remove --force <path>`, reviewed with `git -C <path> diff --ignore-submodules=all`: the message advises only commands that never go into a submodule folder, where the child may have
 written a `.git` naming a program, and warns loudly when it wrote in one); MCP servers and hooks stay the parent's (confined by the parent project's policy,
@@ -1293,7 +1293,7 @@ stream, tool calls as deltas, `tool_choice` "required", `response_format` json_s
 
 The local build uploads nothing. What a machine builds for itself:
 - `packaging/build_local.sh [maturin]` → `dist/`: `nibux-<version>-<target>.tar.gz` (the release binary, `cargo build
-  --release --locked`, with `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` since L12, §34),
+  --release --locked`, with `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` since §34),
   `nbx_code-<version>-py3-none-<tag>.whl`, and `SHA256SUMS` over both.
 - **The wheel is built by maturin** (`pyproject.toml`, `bindings = "bin"`): it carries the binary alone (no Python
   code), so `pip install` puts `nibux` on the PATH. Chosen over the earlier hand-made wheel (`packaging/wheel.py`,
@@ -1374,17 +1374,17 @@ Apache-2.0, ISC, BSD-3-Clause (`subtle`), Unlicense-or-MIT (taken as MIT), CDLA-
 of `webpki-roots`: data, its text carried in the notices). `ring` 0.17.14 declares `Apache-2.0 AND ISC`; its `LICENSE`
 read: new code ISC (Brian Smith), code taken from BoringSSL and OpenSSL Apache-2.0 (`LICENSE-BoringSSL`; OpenSSL's
 files relicensed by it), the fiat-crypto files Apache-2.0, a once_cell polyfill MIT/Apache-2.0; no OpenSSL or SSLeay
-licence remains in 0.17. Crates published in the two weeks before the lot were held back to an older version (`cc`,
+licence remains in 0.17. Crates published in the two weeks before the step were held back to an older version (`cc`,
 `find-msvc-tools`, `walkdir`, `zeroize`, `bytes`). The table: `docs/third-party.md`.
 
-**Size.** The stripped release binary (Linux x86_64, `packaging/build_local.sh`) grows from 2 309 480 bytes before
-L12 to 4 011 928 bytes at its end (+1.70 MB: rustls, ring's code and assembly, the bundled roots, the platform
+**Size.** The stripped release binary (Linux x86_64, `packaging/build_local.sh`) grows from 2 309 480 bytes without
+TLS to 4 011 928 bytes with it (+1.70 MB: rustls, ring's code and assembly, the bundled roots, the platform
 verifier); the tarball from 1 016 928 to 1 841 147 bytes, the wheel from 1 053 339 to 1 899 721 bytes.
 `build_local.sh` and `install_test.sh` pass (7 of 7: no build-host path in the binary or the wheel, ring included).
 
 **Limits, said:** no client certificate; revocation is not checked on Linux (no CRL or OCSP: what the system verifier
 does on macOS and Windows it does); the model's and the MCP servers' connections are nibux's own and do not go
-through the proxy of §22 (since L14 they go through the person's own proxy when one is named: §36); a server that closes without TLS's `close_notify` ends a body read to the end of the
+through the proxy of §22 (since §36 they go through the person's own proxy when one is named: §36); a server that closes without TLS's `close_notify` ends a body read to the end of the
 connection as an error (a cut stream is never taken for a whole one); HTTP/2 is not spoken.
 
 ## 35. nibux's own MCP connections obey the session's network
@@ -1401,7 +1401,7 @@ a command obeys. In `nibux-mcp`, `gate.rs`, data given by the session (`Reach { 
 - **`--network proxy`:** another host is reached only when it is on the SAME allow-list as the commands' proxy,
   matched by the proxy's own `AllowList::allows` (exact host or `*.domain`, any case; a lookalike refused), never a
   copy. The connection is direct (nibux's own, as §22 says of the model's), not through the proxy.
-- **The name before the lookup (L12 review, MINOR-1):** `Gate::may_look_up` judges the host as written first: an
+- **The name before the lookup:** `Gate::may_look_up` judges the host as written first: an
   address written as one is judged as it is; `localhost` is this machine; any other name is looked up only where the
   network could open it (open: always; proxy: only a name on the allow-list; none: never). A name refused here is
   refused by name with no DNS query (a query is itself a message out); the address a name resolves to is judged again.
@@ -1476,7 +1476,7 @@ line.
 stays temperature 0 and no `top_p` sent: a run is reproducible unless asked otherwise. `nibux_api::Sampling` is
 data in the session's `Setup` (it reaches every request, a compaction's and a subagent's too), written by the wire
 (`temperature` always, `top_p` only when set). A request's journal event gains `"sampling"` only when it is not the
-reproducible one (`Sampling::recorded`), so a journal written before L14 is byte-for-byte what a replay rebuilds.
+reproducible one (`Sampling::recorded`), so a journal written before these settings (§36) is byte-for-byte what a replay rebuilds.
 The header records `temperature` (and `top_p` when set); `verify` takes them from it (`recorded.rs`, `Fixed`: what
 a header fixes for a session — plan placement, repeat rule, sampling — read in one place), an absent key meaning
 temperature 0, `top_p` unset.
@@ -1628,7 +1628,7 @@ allow-list; inside the sandbox the proxy variables name it and `NO_PROXY` is emp
 it does not chain through the person's proxy (behind a company proxy, commands reach only what is directly
 reachable; said in `docs/sandbox.md`). The person's proxy carries nibux's own connections only, and its variables
 (`HTTP(S)_PROXY`, `ALL_PROXY`, `NO_PROXY`, any case) never reach a command at any level: they may carry credentials
-(found in L14: under `--network none` they were passed on unchanged).
+(found while writing §36: under `--network none` they were passed on unchanged).
 
 **Tests** (seen red first: `connect` ignored the proxies, `--proxy` was "no option"). In brick 16,
 a tiny CONNECT proxy in the tests (`support::connect_proxy`, recording each head; a name it tunnels to 127.0.0.1, an

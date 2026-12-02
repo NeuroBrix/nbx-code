@@ -67,7 +67,7 @@ pub struct Setup {
     /// How the server samples: sent with every request; a header without it is `Sampling::REPRODUCIBLE`.
     pub sampling: Sampling,
     /// Compact when the conversation reaches this share of the budget, in percent; `None`: when it would
-    /// overflow the budget (the rule before L14, and a header without `compact_at`).
+    /// overflow the budget (the rule before `compact_at` existed, and a header without it).
     pub compact_at: Option<u8>,
 }
 

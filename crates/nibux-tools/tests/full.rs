@@ -143,7 +143,7 @@ fn an_edit_returns_where_it_landed_as_numbered_lines_with_their_context() {
     assert!(said.contains("- 2 │ a = 1\n+ 2 │ a = 10\n  3 │ b = 2"), "a whole line with its newline is one line: {said}");
 }
 
-/// Found writing the docs (L10) on Linux: a create under a folder that does not exist was said "exists", because
+/// Found writing the docs on Linux: a create under a folder that does not exist was said "exists", because
 /// the shell's "Directory nonexistent" was read as text. Whether the file exists is now the writer's own exit code.
 #[test]
 fn a_create_in_a_missing_folder_says_the_folder_is_missing_never_that_the_file_exists() {

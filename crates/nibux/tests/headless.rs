@@ -673,7 +673,7 @@ fn verify_refuses_a_repeat_cycle_no_build_writes_by_name() {
     }
 }
 
-/// L12 review, MINOR-2: an API key that would go over plain http to another machine is said at start, as a warning event
+/// An API key that would go over plain http to another machine is said at start, as a warning event
 /// (the session still runs: a server on the person's own network is a common setup); none for this machine.
 #[test]
 fn a_key_over_plain_http_to_another_machine_is_warned_at_start() {

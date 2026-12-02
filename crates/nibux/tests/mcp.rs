@@ -243,7 +243,7 @@ fn a_user_server_or_hook_cannot_write_the_projects_nibux_in_a_project_without_on
     }
 }
 
-/// Ruling on the L14 hand-in: a trusted project's server of the name of one of the person's replaces it, and the start
+/// A trusted project's server of the name of one of the person's replaces it, and the start
 /// says which file the server in force comes from and which of the person's it replaces (a line, and the header).
 #[cfg(any(target_os = "linux", windows))]
 #[test]

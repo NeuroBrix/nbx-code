@@ -523,5 +523,5 @@ fn a_sampling_other_than_the_reproducible_one_is_sent_recorded_and_replayed() {
     let mut plain = session("reproducible", vec![says("Done.")], vec![]);
     go(&mut plain, Mode::Free, 8);
     let request = Journal::read(plain.journal.path()).unwrap().into_iter().find(|e| e.kind == Kind::Request).unwrap();
-    assert!(request.data.get("sampling").is_none(), "a reproducible request is recorded as before L14: {}", request.data);
+    assert!(request.data.get("sampling").is_none(), "a reproducible request is recorded as before sampling options existed: {}", request.data);
 }

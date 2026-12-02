@@ -63,7 +63,7 @@ impl Shown {
         if self.format == Format::Text {
             println!("{}", self.screen.banner(options.model.as_deref().unwrap_or(""), server, self.level));
         }
-        for warning in &session.in_clear {                      // a secret over plain http to another machine: said (L12 review, MINOR-2)
+        for warning in &session.in_clear {                      // a secret over plain http to another machine: said
             self.note(warning, json!({"event": "warning", "text": warning, "level": self.level}));
         }
         for o in &session.mcp_overridden {                       // a trusted project's server in place of the person's: said

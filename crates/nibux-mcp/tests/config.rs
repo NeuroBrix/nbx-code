@@ -104,7 +104,7 @@ fn a_projects_server_never_takes_the_name_of_a_persons_plugin_server() {
     assert!(refused[1].0 == "gh-api" && refused[1].1.contains(".nibux/plugins/gh"), "{refused:?}");
 }
 
-/// Ruling on the L14 hand-in: a project's server of the name of one of the person's replaces it (as most tools do) only
+/// A project's server of the name of one of the person's replaces it (as most tools do) only
 /// once the project is trusted, and the start says which file it comes from. Not trusted, the person's is kept and every
 /// server of the project is named as ignored.
 #[test]

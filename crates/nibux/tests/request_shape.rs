@@ -52,7 +52,7 @@ fn the_sampling_asked_is_sent_recorded_and_replayed_and_a_header_without_it_is_t
     assert_eq!((body["temperature"].as_f64(), body.get("top_p")), (Some(0.0), None), "the default stays reproducible: {body}");
     let journal = session_of(&out);
     let old = with_header(&journal, "old", |h| { h.remove("temperature"); h.remove("top_p"); });
-    assert_eq!(verified(nibux(&p), &old), Ok(()), "a header written before L14 replays as temperature 0, top_p unset");
+    assert_eq!(verified(nibux(&p), &old), Ok(()), "an older header replays as temperature 0, top_p unset");
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn the_effort_param_setting_wins_over_the_server_and_server_sends_nothing() {
     let journal = session_of(&out);
     assert_eq!(header_of(&journal)["effort"], "server");
     let old = with_header(&journal, "old", |h| { h.remove("effort"); h.remove("effort_param"); h.remove("effort_param_from"); });
-    assert_eq!(verified(nibux(&p), &old), Ok(()), "a header written before L14 replays as effort server");
+    assert_eq!(verified(nibux(&p), &old), Ok(()), "an older header replays as effort server");
     // effort_param none: nothing is sent, and that is said
     let out = exec(&p, &url, &["--effort", "high", "--effort-param", "none"]);
     assert_eq!(out.status.code(), Some(0), "{}", said(&out));
@@ -169,7 +169,7 @@ fn compact_at_compacts_at_its_share_of_the_window_is_recorded_and_replayed() {
     let out = exec(&p, &url, &[]);
     assert_eq!(header_of(&session_of(&out))["compact_at"], "overflow", "the default is today's: on overflow");
     let old = with_header(&session_of(&out), "older", |h| { h.remove("compact_at"); });
-    assert_eq!(verified(nibux(&p), &old), Ok(()), "a header written before L14 compacts on overflow");
+    assert_eq!(verified(nibux(&p), &old), Ok(()), "an older header compacts on overflow");
     for bad in ["0", "101", "half"] {
         let out = exec(&p, &url, &["--compact-at", bad]);
         assert_eq!(out.status.code(), Some(64), "{bad}: {}", said(&out));

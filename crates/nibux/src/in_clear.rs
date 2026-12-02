@@ -1,4 +1,4 @@
-//! What would travel in clear (L12 review, MINOR-2): the model API key, or an MCP server's headers, sent over plain
+//! What would travel in clear: the model API key, or an MCP server's headers, sent over plain
 //! `http://` to a host that is not this machine. Said once at the session's start, as a warning, never refused: a
 //! server on another machine of the person's own network over plain http is a common local setup.
 use nibux_mcp::{Config as McpConfig, Spec as McpSpec};

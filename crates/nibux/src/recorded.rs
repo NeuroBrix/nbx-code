@@ -40,7 +40,7 @@ impl Fixed {
     /// A recorded session's. A header without `plan_shown` had the plan in the system message; without `repeat_by` it
     /// compared arguments as written (before 2026-11-30); without `repeat_cycle` it caught only the same call in a row
     /// (before 2026-12-01); without `temperature` / `top_p` it sampled at temperature 0, `top_p` unset, and without
-    /// `effort` it said nothing of the thinking, and without `compact_at` it compacted on overflow (before L14).
+    /// `effort` it said nothing of the thinking, and without `compact_at` it compacted on overflow (written before those settings).
     /// A `repeat_cycle` no build writes (0 turns the rule off; larger than today's; not a number) is refused by name
     ///: the journal is neither replayed nor continued.
     pub(crate) fn recorded(header: &Value) -> Result<Fixed, String> {
@@ -83,7 +83,7 @@ mod tests {
         assert_eq!(Fixed::recorded(&fixed.header()).unwrap(), fixed);
         let old = Fixed::recorded(&json!({"level": "project"})).unwrap();
         assert_eq!((old.plan_shown, old.repeat.by, old.repeat.longest_cycle), (PlanShown::InSystem, RepeatBy::AsWritten, 1));
-        assert_eq!(old.sampling, Sampling::REPRODUCIBLE, "a header before L14 sampled at temperature 0, top_p unset");
+        assert_eq!(old.sampling, Sampling::REPRODUCIBLE, "an older header sampled at temperature 0, top_p unset");
         assert_eq!(old.compact_at, None, "and compacted on overflow");
     }
 }

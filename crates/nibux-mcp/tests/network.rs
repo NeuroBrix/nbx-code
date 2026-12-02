@@ -89,7 +89,7 @@ fn start_url(url: &str, gate: Gate) -> Servers {
     Servers::start(&Config { servers: vec![entry], ..Config::none() }, &policy, &[], &Reach { gate, ..Reach::default() }, timeouts)
 }
 
-/// L12 review, MINOR-1: a host the network does not open is refused from its name, BEFORE any lookup (a DNS query is itself
+/// A host the network does not open is refused from its name, BEFORE any lookup (a DNS query is itself
 /// a message out). `.invalid` never resolves: a refusal by the network, not "could not be reached", shows no lookup ran.
 #[test]
 fn a_remote_name_the_network_does_not_open_is_refused_before_any_lookup() {
