@@ -61,4 +61,4 @@ if [ "$status" != "Accepted" ]; then
   [ -n "$id" ] && xcrun notarytool log "$id" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
   fail "notarization is '${status:-no answer}', not Accepted: the binary is not released"
 fi
-spctl --assess --verbose=2 --type install "$binary" 2>&1 || true     # said for the log; the Mac pass checks it
+spctl --assess --verbose=2 --type install "$binary" 2>&1 || true     # said in the log; the condition is the notarization above
