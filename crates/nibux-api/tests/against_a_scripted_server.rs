@@ -302,3 +302,26 @@ fn the_models_list_says_who_serves_the_model() {
     let (url, _) = serve(|s| { let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found"); });
     assert!(HttpTransport::new(&url, None, quick()).unwrap().owned_by("m").is_err(), "a server without the list says so");
 }
+
+/// The answer ends at its end marker (`data: [DONE]`): what the connection does after it is not waited for. A server
+/// that keeps the connection open (or, on Windows, resets it as it closes) must not fail a turn already complete.
+#[test]
+fn the_answer_ends_at_its_end_marker_and_the_connection_after_it_is_not_waited_for() {
+    for chunked in [false, true] {
+        let (url, _rx) = serve(move |s| {
+            let events = [chunk(json!({"content": "ok"}), json!("stop"))];
+            let body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect::<String>() + "data: [DONE]\n\n";
+            let out = if chunked {
+                format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n", body.len())
+            } else {
+                format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n{body}")
+            };
+            let _ = s.write_all(out.as_bytes());
+            thread::sleep(Duration::from_secs(3));                  // held open, longer than the wait between bytes
+        });
+        let started = std::time::Instant::now();
+        let (done, _) = complete(&url, None);
+        assert_eq!(done.map(|c| c.content).ok().as_deref(), Some("ok"), "chunked {chunked}: the turn is complete at [DONE]");
+        assert!(started.elapsed() < Duration::from_secs(2), "chunked {chunked}: waited {:?} after [DONE]", started.elapsed());
+    }
+}
