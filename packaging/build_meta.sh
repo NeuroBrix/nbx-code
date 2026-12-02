@@ -21,7 +21,9 @@ done
 work=$(mktemp -d); trap 'rm -rf "${work:?}"' EXIT
 mkdir "$work/src"
 sed "s/@VERSION@/$version/g" "$root/packaging/meta/pyproject.toml.in" > "$work/src/pyproject.toml"
-cp "$root/packaging/meta/README.md" "$root/LICENSE" "$root/NOTICE" "$work/src/"
+cp "$root/LICENSE" "$root/NOTICE" "$work/src/"
+# its page on PyPI: what this package is, then nbx-code's own page (packaging/PYPI.md, its title left out)
+{ cat "$root/packaging/meta/README.md"; echo; sed 1d "$root/packaging/PYPI.md"; } > "$work/src/README.md"
 
 "$python" -m venv "$work/venv"
 bin=$work/venv/bin; [ -d "$bin" ] || bin=$work/venv/Scripts                # Windows

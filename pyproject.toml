@@ -12,7 +12,7 @@ build-backend = "maturin"
 name = "nbx-code"
 dynamic = ["version"]
 description = "NBX Code: a coding agent for your terminal, for open models served on your own hardware."
-readme = "README.md"
+readme = "packaging/PYPI.md"      # the page on PyPI (its links absolute); README.md is the repository's
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.8"
