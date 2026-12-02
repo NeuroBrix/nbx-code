@@ -8,8 +8,10 @@
 //!   the person's Python environment. The first line says so, with the exact command (`command_line`: each argument
 //!   quoted when it has to be); the output is passed through as it comes; the last line says the exit code, which is
 //!   nibux's own.
+//! - On an Intel Mac it is refused by name before anything runs: the local engine needs Apple Silicon on macOS
+//!   (`sysctl hw.optional.arm64`); nibux itself runs there against a model served elsewhere (`--base-url`).
 //! - Exit codes: neurobrix's own (4 when it could not be started, or was ended without one); 64 a refusal (none
-//!   found).
+//!   found, an Intel Mac).
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -65,8 +67,32 @@ pub(crate) fn neurobrix(then: &str) -> Result<PathBuf, String> {
     })
 }
 
+/// Why the local engine cannot run on this machine, or `None`: `os` is the system nibux runs on, `apple_silicon` the
+/// answer of `sysctl hw.optional.arm64` on macOS (`None` when it could not be read: the engine's own setup decides).
+fn no_local_engine(os: &str, apple_silicon: Option<bool>) -> Option<String> {
+    (os == "macos" && apple_silicon == Some(false)).then(|| {
+        "the local NeuroBrix engine needs Apple Silicon on macOS, and this Mac has an Intel processor: nothing is \
+         installed. nibux itself runs here against a model served elsewhere (neurobrix serve on another machine, \
+         llama.cpp, Ollama, any OpenAI-compatible server): give its address with --base-url URL"
+            .to_string()
+    })
+}
+
+/// macOS: whether the processor is Apple Silicon (`hw.optional.arm64` is 1 there, a translated nibux included; an
+/// Intel Mac says 0 or does not know the name); `None` elsewhere, or when `sysctl` could not be run.
+fn apple_silicon() -> Option<bool> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.optional.arm64"]).output().ok()?;
+    Some(out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "1")
+}
+
 /// `nibux engine setup [-- ARG...]`: `neurobrix setup ARG...`.
 pub(crate) fn setup(passed: &[String]) -> Result<u8, String> {
+    if let Some(why) = no_local_engine(std::env::consts::OS, apple_silicon()) {
+        return Err(why);
+    }
     let neurobrix = neurobrix("run nibux engine setup again")?;
     let args: Vec<String> = std::iter::once("setup".to_string()).chain(passed.iter().cloned()).collect();
     Ok(run(&neurobrix, &args, "nibux engine setup", "it installs into the Python environment it belongs to"))
@@ -118,6 +144,18 @@ mod tests {
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         file
+    }
+
+    #[test]
+    fn an_intel_mac_is_refused_by_name_and_apple_silicon_and_other_systems_go_on() {
+        let intel = no_local_engine("macos", Some(false)).expect("an Intel Mac has no local engine");
+        for words in ["Apple Silicon", "Intel", "--base-url", "OpenAI-compatible"] {
+            assert!(intel.contains(words), "{words}: {intel}");
+        }
+        assert_eq!(no_local_engine("macos", Some(true)), None, "Apple Silicon, even under Rosetta");
+        assert_eq!(no_local_engine("macos", None), None, "not known: neurobrix setup decides");
+        assert_eq!(no_local_engine("linux", None), None);
+        assert_eq!(no_local_engine("windows", None), None);
     }
 
     #[test]
