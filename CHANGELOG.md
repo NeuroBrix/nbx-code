@@ -1,9 +1,12 @@
 # Changes
 
 Each release has a section here; its text is the release's notes on GitHub (`.github/workflows/release.yml` reads the
-section of the tag's version and refuses one still marked unreleased).
+section of the tag's version and refuses one still marked unreleased). A release candidate takes the section of the
+release it comes before, which names it with its date.
 
 ## 0.1.0 (unreleased)
+
+Release candidate 0.1.0rc1 (2026-12-02): to try before the release; not on PyPI.
 
 The first release of NBX Code: a coding agent for your terminal, for open models served on your own hardware. The
 command is `nibux`, one Rust binary.
