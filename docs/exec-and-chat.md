@@ -64,8 +64,8 @@ it (`--effort-param`, or the setting `effort_param`, always wins):
 - `none`: nothing is sent, and nibux says so on screen.
 
 Without `effort_param`, nibux reads the server's `/v1/models` once at the start: `owned_by` `vllm`, `sglang` or
-`llamacpp` gives `chat_template_kwargs`; `neurobrix` gives `none` (NeuroBrix serve 0.7.1 accepts neither field);
-anything else `reasoning_effort`. A server that refuses the field says so, by name. The header records the effort,
+`llamacpp` gives `chat_template_kwargs`, and so does `neurobrix` (NeuroBrix serve refuses it by name for a model
+whose chat template has no `enable_thinking`: `--effort server` then); anything else `reasoning_effort`. A server that refuses the field says so, by name. The header records the effort,
 the way and why it was chosen; `verify` replays them.
 
 ## An https server

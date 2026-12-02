@@ -1504,9 +1504,9 @@ each replay now has its own.
 **Which way.** The setting always wins. Without it, the front door (`crates/nibux/src/effort.rs`, once at the
 session's start, and only when an effort is asked) reads the server's `/v1/models` (`HttpTransport::owned_by`: the
 entry with the model's id, else the first) and chooses from its `owned_by`: `vllm`, `sglang`, `llamacpp` →
-`chat_template_kwargs`; `neurobrix` → `none` (serve 0.7.1 refuses `reasoning_effort` by name and does not take
-`chat_template_kwargs`; when a later engine accepts `chat_template_kwargs.enable_thinking`, the mapping changes
-then); anyone else, or a list that names nobody or cannot be read → `reasoning_effort`. A server that
+`chat_template_kwargs`; `neurobrix` → `chat_template_kwargs` too (serve takes it since 0.7.4, and the wheel asks
+`neurobrix>=0.7.6`; serve 0.7.1 refused both fields, the mapping was `none` until then; a model whose template does
+not declare `enable_thinking` is refused by name, before anything runs); anyone else, or a list that names nobody or cannot be read → `reasoning_effort`. A server that
 refuses the field is said by name, as any refusal (brick 2).
 
 **Recorded and replayed.** The thinking is part of `Sampling`, so it reaches every request; the request's event
@@ -1516,8 +1516,8 @@ taken); `verify` takes the effort and its way from the header (`Fixed`), never a
 without them said nothing of the thinking. `/effort` in chat: §14.
 
 **Tests** (seen red first). Through the binary, against a scripted server whose `/v1/models` names
-`vllm`, `openai`, `neurobrix`: `chat_template_kwargs`, `reasoning_effort`, nothing (said on screen); the header's three
-keys; each verifies, and stripped of the effort no longer does (when something was sent). The setting wins over the
+`vllm`, `openai`, `neurobrix`: `chat_template_kwargs`, `reasoning_effort`, `chat_template_kwargs`; `effort_param
+none` sends nothing (said on screen); the header's three keys; each verifies, and stripped of the effort no longer does (when something was sent). The setting wins over the
 list (`effort: off`, `effort_param: reasoning_effort` against `vllm` sends `"none"`); `server` sends nothing; an old
 header verifies; `--effort max` refused. In `nibux-api`: each way's words, recorded as sent; the models list read
 (the model's entry, else the first; a 404 is an error). Unit: the `owned_by` table.

@@ -35,7 +35,9 @@ pub(crate) fn resolve(options: &Options, transport: &HttpTransport) -> Resolved 
 pub(crate) fn for_owner(owner: &str) -> EffortParam {
     match owner.to_ascii_lowercase().as_str() {
         "vllm" | "sglang" | "llamacpp" | "llama.cpp" | "llama-cpp" => EffortParam::ChatTemplateKwargs,
-        "neurobrix" => EffortParam::None,                 // serve 0.7.1 refuses both by name (engine request for 0.7.3)
+        // NeuroBrix serve takes `chat_template_kwargs` since 0.7.4 (nibux asks >=0.7.6); a model whose template has no
+        // `enable_thinking` is refused by name, before anything runs
+        "neurobrix" => EffortParam::ChatTemplateKwargs,
         _ => EffortParam::ReasoningEffort,
     }
 }
@@ -47,7 +49,7 @@ mod tests {
     #[test]
     fn the_way_follows_the_owner_the_plan_names() {
         for (owner, way) in [("vllm", EffortParam::ChatTemplateKwargs), ("llamacpp", EffortParam::ChatTemplateKwargs),
-                             ("SGLang", EffortParam::ChatTemplateKwargs), ("neurobrix", EffortParam::None),
+                             ("SGLang", EffortParam::ChatTemplateKwargs), ("neurobrix", EffortParam::ChatTemplateKwargs),
                              ("openai", EffortParam::ReasoningEffort), ("system", EffortParam::ReasoningEffort)] {
             assert_eq!(for_owner(owner), way, "{owner}");
         }
