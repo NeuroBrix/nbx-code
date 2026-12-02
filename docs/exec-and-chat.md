@@ -60,12 +60,15 @@ it (`--effort-param`, or the setting `effort_param`, always wins):
 
 - `reasoning_effort` (OpenAI-style servers): `"reasoning_effort": "high"`; `off` is sent as `"none"`.
 - `chat_template_kwargs` (vLLM, SGLang, llama.cpp with Qwen3, DeepSeek, GLM templates):
-  `"chat_template_kwargs": {"enable_thinking": true}` (`false` for `off`).
+  `"chat_template_kwargs": {"enable_thinking": true}`. `off` sends nothing in this way, and nibux says so: a server
+  whose model's template does not declare the key refuses it by name (NeuroBrix serve), so the template's own default
+  applies.
 - `none`: nothing is sent, and nibux says so on screen.
 
 Without `effort_param`, nibux reads the server's `/v1/models` once at the start: `owned_by` `vllm`, `sglang` or
-`llamacpp` gives `chat_template_kwargs`, and so does `neurobrix` (NeuroBrix serve refuses it by name for a model
-whose chat template has no `enable_thinking`: `--effort server` then); anything else `reasoning_effort`. A server that refuses the field says so, by name. The header records the effort,
+`llamacpp` gives `chat_template_kwargs`; `neurobrix` gives `none` (NeuroBrix serve takes `chat_template_kwargs` only
+for a model whose chat template declares `enable_thinking`, which nibux cannot see: for such a model, set
+`effort_param` to `chat_template_kwargs`); anything else `reasoning_effort`. A server that refuses the field says so, by name. The header records the effort,
 the way and why it was chosen; `verify` replays them.
 
 ## An https server

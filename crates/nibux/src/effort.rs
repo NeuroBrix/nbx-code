@@ -2,7 +2,7 @@
 //! at the session's start, into the way this server takes it. The setting always wins; without it, the server's
 //! `/v1/models` `owned_by` chooses; a server that names nobody gets `reasoning_effort`, the OpenAI way.
 use crate::args::Options;
-use nibux_api::{EffortParam, HttpTransport, Thinking};
+use nibux_api::{Effort, EffortParam, HttpTransport, Thinking};
 
 /// The thinking a session sends, where its way came from (for the header), and what to say on screen.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,8 +26,14 @@ pub(crate) fn resolve(options: &Options, transport: &HttpTransport) -> Resolved 
             Err(why) => (EffortParam::ReasoningEffort, format!("default (the server's /v1/models could not be read: {why})")),
         },
     };
-    let note = (param == EffortParam::None).then(|| format!(
-        "effort {} is not sent: effort_param none ({from}); the server decides how long the model thinks", effort.name()));
+    let note = match param {
+        EffortParam::None => Some(format!(
+            "effort {} is not sent: effort_param none ({from}); the server decides how long the model thinks", effort.name())),
+        EffortParam::ChatTemplateKwargs if effort == Effort::Off => Some(format!(
+            "effort off is not sent as chat_template_kwargs ({from}): a model whose template lacks the key refuses it; \
+             the template's own default applies")),
+        _ => None,
+    };
     Resolved { thinking: Some(Thinking { effort, param }), from: Some(from), note }
 }
 
@@ -35,9 +41,10 @@ pub(crate) fn resolve(options: &Options, transport: &HttpTransport) -> Resolved 
 pub(crate) fn for_owner(owner: &str) -> EffortParam {
     match owner.to_ascii_lowercase().as_str() {
         "vllm" | "sglang" | "llamacpp" | "llama.cpp" | "llama-cpp" => EffortParam::ChatTemplateKwargs,
-        // NeuroBrix serve takes `chat_template_kwargs` since 0.7.4 (nibux asks >=0.7.6); a model whose template has no
-        // `enable_thinking` is refused by name, before anything runs
-        "neurobrix" => EffortParam::ChatTemplateKwargs,
+        // NeuroBrix serve takes `chat_template_kwargs` only for a model whose template declares the key (refused by
+        // name otherwise, the first turn failing), and nibux cannot see the template: nothing sent, said once;
+        // `effort_param: chat_template_kwargs` asks it for a model that has the switch
+        "neurobrix" => EffortParam::None,
         _ => EffortParam::ReasoningEffort,
     }
 }
@@ -49,7 +56,7 @@ mod tests {
     #[test]
     fn the_way_follows_the_owner_the_plan_names() {
         for (owner, way) in [("vllm", EffortParam::ChatTemplateKwargs), ("llamacpp", EffortParam::ChatTemplateKwargs),
-                             ("SGLang", EffortParam::ChatTemplateKwargs), ("neurobrix", EffortParam::ChatTemplateKwargs),
+                             ("SGLang", EffortParam::ChatTemplateKwargs), ("neurobrix", EffortParam::None),
                              ("openai", EffortParam::ReasoningEffort), ("system", EffortParam::ReasoningEffort)] {
             assert_eq!(for_owner(owner), way, "{owner}");
         }

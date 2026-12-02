@@ -39,9 +39,12 @@ impl Effort {
 pub enum EffortParam {
     /// `reasoning_effort: low|medium|high` (OpenAI-style; off is said `none`, the OpenAI word for no reasoning).
     ReasoningEffort,
-    /// `chat_template_kwargs: {"enable_thinking": bool}` (vLLM, SGLang, llama.cpp with Qwen3, DeepSeek, GLM templates).
+    /// `chat_template_kwargs: {"enable_thinking": true}` (vLLM, SGLang, llama.cpp with Qwen3, DeepSeek, GLM templates).
+    /// Off sends nothing: a server whose model's template does not declare the key refuses it by name (NeuroBrix
+    /// serve), so off is never worth a refused turn; the template's own default then applies.
     ChatTemplateKwargs,
-    /// Nothing is sent: the server has no switch it accepts (neurobrix serve 0.7.1 refuses both by name).
+    /// Nothing is sent: the server has no switch it accepts, or one nibux cannot know the model takes (NeuroBrix
+    /// serve refuses `chat_template_kwargs` for a model whose template lacks the key).
     None,
 }
 
@@ -76,7 +79,8 @@ impl Thinking {
     fn fields(self) -> Option<(&'static str, Value)> {
         match self.param {
             EffortParam::ReasoningEffort => Some(("reasoning_effort", json!(if self.effort == Effort::Off { "none" } else { self.effort.name() }))),
-            EffortParam::ChatTemplateKwargs => Some(("chat_template_kwargs", json!({"enable_thinking": self.effort != Effort::Off}))),
+            EffortParam::ChatTemplateKwargs if self.effort == Effort::Off => None,
+            EffortParam::ChatTemplateKwargs => Some(("chat_template_kwargs", json!({"enable_thinking": true}))),
             EffortParam::None => None,
         }
     }

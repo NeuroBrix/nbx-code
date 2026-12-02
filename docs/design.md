@@ -1503,15 +1503,16 @@ each replay now has its own.
 | way | what is sent |
 |---|---|
 | `reasoning_effort` | `"reasoning_effort": "low" / "medium" / "high"`; off is sent `"none"` (the OpenAI word for no reasoning: `off` is no server's) |
-| `chat_template_kwargs` | `"chat_template_kwargs": {"enable_thinking": <effort != off>}` |
+| `chat_template_kwargs` | `"chat_template_kwargs": {"enable_thinking": true}`; off: nothing, said on screen (a template without the key is refused by name, so off is never worth a failed turn; the template's default applies) |
 | `none` | nothing; said on screen: `effort high is not sent: effort_param none (…); the server decides how long the model thinks` |
 
 **Which way.** The setting always wins. Without it, the front door (`crates/nibux/src/effort.rs`, once at the
 session's start, and only when an effort is asked) reads the server's `/v1/models` (`HttpTransport::owned_by`: the
 entry with the model's id, else the first) and chooses from its `owned_by`: `vllm`, `sglang`, `llamacpp` →
-`chat_template_kwargs`; `neurobrix` → `chat_template_kwargs` too (serve takes it since 0.7.4, and the wheel asks
-`neurobrix>=0.7.6`; serve 0.7.1 refused both fields, the mapping was `none` until then; a model whose template does
-not declare `enable_thinking` is refused by name, before anything runs); anyone else, or a list that names nobody or cannot be read → `reasoning_effort`. A server that
+`chat_template_kwargs`; `neurobrix` → `none`, said on screen (serve takes `chat_template_kwargs` since 0.7.4, but
+only for a model whose template declares the key, and refuses it by name otherwise, the first turn failing: measured
+on macOS with a granite model; `/v1/models` does not say the template's keys, so nibux cannot choose per model:
+`effort_param: chat_template_kwargs` asks it for a model that has the switch); anyone else, or a list that names nobody or cannot be read → `reasoning_effort`. A server that
 refuses the field is said by name, as any refusal (brick 2).
 
 **Recorded and replayed.** The thinking is part of `Sampling`, so it reaches every request; the request's event
@@ -1521,8 +1522,8 @@ taken); `verify` takes the effort and its way from the header (`Fixed`), never a
 without them said nothing of the thinking. `/effort` in chat: §14.
 
 **Tests** (seen red first). Through the binary, against a scripted server whose `/v1/models` names
-`vllm`, `openai`, `neurobrix`: `chat_template_kwargs`, `reasoning_effort`, `chat_template_kwargs`; `effort_param
-none` sends nothing (said on screen); the header's three keys; each verifies, and stripped of the effort no longer does (when something was sent). The setting wins over the
+`vllm`, `openai`, `neurobrix`: `chat_template_kwargs`, `reasoning_effort`, nothing (said on screen); `effort_param
+none` and off in `chat_template_kwargs`' way send nothing (said on screen); the header's three keys; each verifies, and stripped of the effort no longer does (when something was sent). The setting wins over the
 list (`effort: off`, `effort_param: reasoning_effort` against `vllm` sends `"none"`); `server` sends nothing; an old
 header verifies; `--effort max` refused. In `nibux-api`: each way's words, recorded as sent; the models list read
 (the model's entry, else the first; a 404 is an error). Unit: the `owned_by` table.
