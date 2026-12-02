@@ -1,6 +1,7 @@
 # A release: one binary per system and its wheel (packaging/ci_build.sh), plus the package `nibux` (no code: it
 # depends on nbx-code at exactly its version; packaging/build_meta.sh). Every file is kept as an artifact of the run;
-# on a tag `v*` they are also attached to its GitHub release. Publishing the wheels to PyPI is a separate, manual job
+# on a tag `v*` they are also attached to a DRAFT release of that tag (a prerelease when the tag has a `-`), whose
+# notes are the tag's section of CHANGELOG.md: a person publishes the draft by hand, so a tag alone publishes nothing. Publishing the wheels to PyPI is a separate, manual job
 # (workflow_dispatch with publish=yes): nothing reaches PyPI from a tag, nor from a run started with publish=no.
 name: Release
 on:
@@ -86,11 +87,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { path: dist, merge-multiple: true }
-      - name: Attach to the release
+      - name: The tag's notes, from CHANGELOG.md (the tag must be v + Cargo's version, its section dated)
+        run: sh packaging/release_notes.sh "${GITHUB_REF_NAME}" > notes.md
+      - name: Attach to a draft release (published by hand)
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-        run: gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --verify-tag --notes-file /dev/null
+        run: |
+          pre=""; case "${GITHUB_REF_NAME}" in *-*) pre=--prerelease ;; esac
+          gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --verify-tag --draft $pre \
+            --title "NBX Code ${GITHUB_REF_NAME#v}" --notes-file notes.md
   pypi:
     needs: [build, meta]
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'yes'

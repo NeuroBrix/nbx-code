@@ -1,0 +1,41 @@
+# Changes
+
+Each release has a section here; its text is the release's notes on GitHub (`.github/workflows/release.yml` reads the
+section of the tag's version and refuses one still marked unreleased).
+
+## 0.1.0 (unreleased)
+
+The first release of NBX Code: a coding agent for your terminal, for open models served on your own hardware. The
+command is `nibux`, one Rust binary.
+
+### Install
+
+    pip install nbx-code        # or: pip install nibux, the same command under its own name
+
+Wheels for Linux (x86_64 and aarch64, manylinux 2.28), macOS (arm64 and x86_64) and Windows (x86_64 and arm64), each
+with a SHA-256 file. The wheel carries the binary alone and depends on the engine, `neurobrix>=0.7.6`;
+`nibux engine setup` then runs NeuroBrix's own setup for your GPU. On Windows, `packaging/install.ps1` installs the
+binary from the release's zip without Python.
+
+### What it does
+
+- **Chat and one-shot tasks** (`nibux chat`, `nibux exec`) against any OpenAI-compatible server, first of all
+  `neurobrix serve`; llama.cpp and Ollama work too.
+- **Every command in a sandbox the system enforces:** bubblewrap, seccomp and Landlock on Linux, Seatbelt on macOS,
+  an AppContainer inside a Job Object on Windows. Two levels (`read-only`, `project`); your secrets and personal
+  folders are unreadable at both. Commands' network is off, or goes through a proxy that allows only the hosts you
+  name (Linux and macOS).
+- **Approval modes and permission rules** for what runs without asking; trust on first use for a project's own
+  rules, hooks and servers.
+- **Project memory** (`nibux.md`), rules, skills, commands and subagents (one worktree each).
+- **MCP servers** over stdio and HTTP/HTTPS, plugins and hooks.
+- **A journal of every session**, checked by `nibux verify`; sessions resume and continue.
+- **The NeuroBrix hub:** `nibux login` (device login), `nibux models` and `nibux models get`, which asks you to
+  accept a model's licence in the terminal before it downloads and checks the file's SHA-256.
+- **Updates:** at most once a day, in the background, nibux says when a newer release is out; `nibux update` checks
+  now. `"update_check": false` turns it off.
+
+### Known limits
+
+- Windows: the proxied network for commands is refused by name in this version; commands run in Windows PowerShell.
+- The documentation lists each system's limits: [docs/sandbox.md](docs/sandbox.md).
