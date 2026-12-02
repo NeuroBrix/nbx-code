@@ -13,10 +13,19 @@ design decision, discussed in an issue first, and its licence (transitive crates
 
 - `cargo test` and `cargo clippy --all-targets -- -D warnings` pass on your system.
 - **A new rule comes with a test that fails without it.** Change the code the rule holds and see the test go red, then
-  restore it.
+  restore it. The red is seen on your machine: a commit pushed is green (CI is not where a test is shown failing).
 - A change to the sandbox comes with an escape test: what it must refuse, and a control showing the same action
   succeeding without the sandbox.
 - Nothing is cut or guessed in silence. A limit that ends a task ends it by name, with its numbers.
+- **A flaky test is fixed the same day, or quarantined:** `#[ignore = "flaky: <issue link>"]`, with an issue that
+  says what fails and how often. It is never left to pass on a retry.
+- Push your commits together, then ask once for a new review: each push to a pull request starts its checks again.
+
+## CI
+
+CI (`.github/workflows/ci.yml`) runs on a pull request, on `main`, on a tag and when started by hand, never on a push
+to another branch. A newer run of the same pull request or branch cancels the older one; a tag's run and a release
+run (`release.yml`) are never cancelled. Automated review skips draft pull requests (`.coderabbit.yaml`).
 
 ## Contributor Assignment Agreement
 

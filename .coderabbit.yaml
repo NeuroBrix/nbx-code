@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Automated review: pull requests ready for review only (a draft is not reviewed).
+language: en-US
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false

@@ -5,6 +5,8 @@
 # Each job provides what the tests need and says so; a test that still cannot run is named at the end
 # (testing/skip.rs, testing/ci-not-run.sh), never skipped in silence.
 # commit-messages reads every commit message of the history (testing/ci-commit-words.sh).
+# No run on a push to another branch: a branch is tested by its pull request, or by hand. A newer run of the same ref
+# (a pull request pushed again, main pushed again) cancels the one in progress; a tag's run is never cancelled.
 name: CI
 on:
   push:
@@ -12,6 +14,9 @@ on:
     tags: ['*']
   pull_request:
   workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 permissions:
   contents: read
 jobs:
