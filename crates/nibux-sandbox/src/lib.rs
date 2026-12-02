@@ -42,6 +42,7 @@
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod bwrap;
 mod environment;
+mod linked;
 mod named;
 #[cfg(target_os = "linux")]
 mod landlock;
@@ -110,8 +111,12 @@ pub enum SandboxError {
     DanglingReadOnly(std::path::PathBuf),
     /// Windows: the network asked is not the isolated one (the only one an AppContainer gives without an administrator).
     WindowsNetwork(Network),
-    /// Windows, at the project level: `.git` or `.nibux` is a link, which no access list keeps read-only.
+    /// At the project level, `.git` or `.nibux` is a link (inside the project or outside it): a command could write
+    /// through the link's target, which the sandbox does not lay read-only by that name (`linked`).
     LinkedReadOnly(std::path::PathBuf),
+    /// At the project level (Unix), a file directly in `.git`, `.git/hooks` or `.nibux` has a second name (a hard
+    /// link): a command could change it through that name (`linked`).
+    HardLinkedReadOnly(std::path::PathBuf),
     /// Windows: the access list of this path could not be read or set for the sandbox's container.
     Access { path: std::path::PathBuf, why: std::io::Error },
     /// Windows: the ledger of the access lists the sandbox changes could not be written under the home's `.nibux`.
@@ -140,9 +145,13 @@ impl fmt::Display for SandboxError {
                 if *network == Network::Proxy { "the proxied network" } else { "an opened network" },
                 if *network == Network::Proxy { " (the sandbox reaches a proxy on this machine only with an administrator's exemption)" } else { "" }),
             SandboxError::LinkedReadOnly(path) => write!(
-                f, "{} is a link: on Windows nibux keeps .git and .nibux read-only by their own access lists, which a \
-                    link does not carry; put the folder itself there, or run with --level read-only. The command is not run",
-                path.display()),
+                f, "{} is a link: at the project level nibux keeps .git and .nibux read-only by their own names, and a \
+                    command could change them through what the link points to (and plant a git hook your git then runs); \
+                    put the folder itself there, or run with --level read-only. The command is not run", path.display()),
+            SandboxError::HardLinkedReadOnly(path) => write!(
+                f, "{} has another name (a hard link): at the project level nibux keeps .git and .nibux read-only by \
+                    their own names, and a command could change this file through the other one; remove the other name, \
+                    or run with --level read-only. The command is not run", path.display()),
             SandboxError::Access { path, why } => write!(
                 f, "the access of {} could not be set for the sandbox ({why}): the command would not be confined as \
                     asked, so it is not run", path.display()),
@@ -165,7 +174,7 @@ pub fn run(command: &str, policy: &Policy, env: &[(String, String)], limit: Dura
 /// writer: the write itself is then judged by the profile, like any other).
 pub fn run_with_input(command: &str, input: &[u8], policy: &Policy, env: &[(String, String)], limit: Duration)
                       -> Result<Outcome, SandboxError> {
-    refuse_dangling_read_only(policy)?;
+    linked::refuse_other_names(policy)?;
     let scratch = process::Scratch::new().map_err(|e| SandboxError::Spawn(e.to_string()))?;
     let (child_env, stripped) = environment::for_child(env, policy, scratch.path());
     let (argv, hook) = confined(Asked::Line(command), policy, scratch.path(), &child_env)?;
@@ -179,7 +188,7 @@ pub fn start(argv: &[String], policy: &Policy, env: &[(String, String)]) -> Resu
     if argv.is_empty() {
         return Err(SandboxError::Spawn("no program to start".to_string()));
     }
-    refuse_dangling_read_only(policy)?;
+    linked::refuse_other_names(policy)?;
     let scratch = process::Scratch::new().map_err(|e| SandboxError::Spawn(e.to_string()))?;
     let held = held_read_only(policy).map_err(|e| SandboxError::Spawn(format!("a read-only directory could not be made: {e}")))?;
     let (child_env, stripped) = environment::for_child(env, policy, scratch.path());
@@ -235,22 +244,6 @@ impl Asked<'_> {
             Asked::Line(line) => std::borrow::Cow::Borrowed(line),
             Asked::Program(argv) => format!("exec {}", argv.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" ")).into(),
         }
-    }
-}
-
-/// At the project level, a read-only directory (`.git`, `.nibux`) that is a link to nothing is refused by name: every
-/// driver lays read-only only what exists (bubblewrap mounts what it finds; Seatbelt judges the path a write resolves
-/// to), so the link's target, once a command made it, would be writable. Every OS, a one-shot command or a long-lived
-/// program alike. At the read-only level nothing in the project is writable: nothing to refuse.
-fn refuse_dangling_read_only(policy: &Policy) -> Result<(), SandboxError> {
-    if policy.level != Level::Project {
-        return Ok(());
-    }
-    let dangling = |path: &std::path::PathBuf| std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
-        && std::fs::metadata(path).is_err();
-    match policy.project_read_only.iter().map(|name| policy.project.join(name)).find(dangling) {
-        Some(path) => Err(SandboxError::DanglingReadOnly(path)),
-        None => Ok(()),
     }
 }
 

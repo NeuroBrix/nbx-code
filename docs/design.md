@@ -658,6 +658,11 @@ outside the sandbox. So, on Linux:
   it, would be writable (on every OS: Seatbelt judges the path a write resolves to): at the project level it refuses
   every command and program by name, before anything starts ("… is a link to nothing … remove the link or make its
   target, or run with --level read-only");
+  so does ANY link there (`crates/nibux-sandbox/src/linked.rs`, every OS, inside the project or outside it: a
+  confined shell on macOS wrote `.git/hooks/pre-commit` through a `.git` linked to a folder of the project, and the
+  person's git ran it), and, on Unix, a hard link of a file directly in `.git`, `.git/hooks` or `.nibux` (bubblewrap
+  measured: `.git/config` changed through its other name). Not deeper (`git clone --local` links the objects); said in
+  docs/sandbox.md. Tests: `tests/linked.rs` (red first: 4 of 6), the Landlock path in `landlock.rs`;
 - **where bubblewrap is missing,** Landlock + seccomp runs the READ-ONLY level, which is complete under it, and the
   project level is refused by name: "the project level needs bubblewrap on Linux… install bubblewrap, or run with
   --level read-only";
