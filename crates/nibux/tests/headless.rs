@@ -379,6 +379,23 @@ fn ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("session: "), "and says where the journal is");
 }
 
+/// Cargo's version as the wheel and the package index spell it (PEP 440, as maturin writes it): `0.1.0-dev0` is
+/// `0.1.0.dev0`, `0.2.0-rc.1` is `0.2.0rc1`.
+fn pep440(cargo: &str) -> String {
+    match cargo.split_once('-') {
+        Some((release, pre)) if pre.starts_with("dev") => format!("{release}.{pre}"),
+        Some((release, pre)) => format!("{release}{}", pre.replace('.', "")),
+        None => cargo.to_string(),
+    }
+}
+
+#[test]
+fn the_version_is_said_as_the_wheel_spells_it() {
+    assert_eq!(pep440("0.1.0-dev0"), "0.1.0.dev0");
+    assert_eq!(pep440("0.2.0-rc.1"), "0.2.0rc1");
+    assert!(env!("CARGO_PKG_VERSION").contains("-dev"), "a development version until the first release: {}", env!("CARGO_PKG_VERSION"));
+}
+
 #[test]
 fn the_version_is_said_and_nothing_else_is_done() {
     if !common::test_home("the_version_is_said_and_nothing_else_is_done") { return; }
@@ -386,7 +403,7 @@ fn the_version_is_said_and_nothing_else_is_done() {
     for flag in ["--version", "-V"] {
         let out = nibux(&p, &[flag]);
         assert_eq!(out.status.code(), Some(0));
-        assert_eq!(String::from_utf8_lossy(&out.stdout), format!("nibux {}\n", env!("CARGO_PKG_VERSION")));
+        assert_eq!(String::from_utf8_lossy(&out.stdout), format!("nibux {}\n", pep440(env!("CARGO_PKG_VERSION"))));
     }
     assert!(!p.join(".nibux").exists(), "no session was opened");
 }

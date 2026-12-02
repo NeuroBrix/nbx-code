@@ -160,13 +160,14 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "nibux"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "libc",
  "nibux-agents",
  "nibux-api",
  "nibux-context",
  "nibux-hooks",
+ "nibux-hub",
  "nibux-journal",
  "nibux-loop",
  "nibux-mcp",
@@ -186,7 +187,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-agents"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-api",
  "nibux-context",
@@ -199,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-api"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-tls",
  "rcgen",
@@ -209,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-context"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-api",
  "nibux-journal",
@@ -218,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-hooks"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-permissions",
  "nibux-sandbox",
@@ -226,8 +227,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nibux-hub"
+version = "0.1.0-dev0"
+dependencies = [
+ "libc",
+ "nibux-tls",
+ "nibux-trust",
+ "ring",
+ "serde_json",
+]
+
+[[package]]
 name = "nibux-journal"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "serde",
  "serde_json",
@@ -235,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-loop"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-api",
  "nibux-context",
@@ -247,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-mcp"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-permissions",
  "nibux-proxy",
@@ -260,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-memory"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "libc",
  "nibux-sandbox",
@@ -270,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-permissions"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-sandbox",
  "serde_json",
@@ -278,14 +290,14 @@ dependencies = [
 
 [[package]]
 name = "nibux-proxy"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "nibux-sandbox"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-proxy",
  "ring",
@@ -294,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-tls"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "rcgen",
  "rustls",
@@ -305,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-tools"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-permissions",
  "nibux-sandbox",
@@ -314,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-trust"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "libc",
  "serde_json",
@@ -322,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "nibux-view"
-version = "0.1.0"
+version = "0.1.0-dev0"
 dependencies = [
  "nibux-loop",
  "serde_json",

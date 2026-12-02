@@ -9,18 +9,30 @@ you see `…`.
 
 ## 1. Install NBX Code
 
-NBX Code is not on PyPI yet. Build the two packages from a checkout and install the wheel:
+NBX Code is not on PyPI yet. Build the packages from a checkout and install the wheel:
 
-    packaging/build_local.sh path/to/maturin      # builds dist/: the binary, the wheel, SHA256SUMS
-    python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-0.1.0-*.whl
+    packaging/build_local.sh path/to/maturin      # builds dist/: the binary, the two wheels, SHA256SUMS
+    python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-0.1.0.dev0-*.whl
     ~/nbx/bin/nibux --version
 
 ```
-nibux 0.1.0
+nibux 0.1.0.dev0
 ```
 
-The wheel only carries the `nibux` binary: there is no Python code in it. `packaging/install_test.sh` checks a
-build the same way, in a fresh environment, offline.
+The wheel only carries the `nibux` binary: there is no Python code in it. It depends on the engine,
+`neurobrix>=0.7.6`, which pip installs with it (add `--no-deps` to install nibux alone, for a model served
+elsewhere). The other wheel, `nibux-0.1.0.dev0-py3-none-any.whl`, is the same command under its own name: it holds
+nothing and depends on `nbx-code` at exactly its version. `packaging/install_test.sh` checks a build the same way, in
+a fresh environment, offline.
+
+Then let NeuroBrix pick the torch build your GPU's driver needs:
+
+    ~/nbx/bin/nibux engine setup
+
+It runs NeuroBrix's own `neurobrix setup`, the one installed next to `nibux`, outside the sandbox (it installs into
+this environment), and says what it ran and how it ended. Once a day at most, nibux also checks in the background
+whether a newer NBX Code is out, and says so on a later run; `nibux update` checks now. Both are described in
+[engine-and-updates.md](engine-and-updates.md), with what the check sends and how to turn it off.
 
 ## 2. A project to try it on
 
@@ -205,3 +217,4 @@ hold `tool_choice` "required" on every turn in our runs, so keep the default `--
   [plugins-and-hooks.md](plugins-and-hooks.md), [trust.md](trust.md).
 - [sandbox.md](sandbox.md): what a command may and may not do, on each system.
 - [verify.md](verify.md): the journal, and replaying a session.
+- [engine-and-updates.md](engine-and-updates.md): `nibux engine setup`, the update check, `nibux update`.

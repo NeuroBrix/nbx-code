@@ -1,5 +1,7 @@
-# A release: one binary per system and its wheel, attached to the GitHub release of a tag `v*`. Publishing the
-# wheels to PyPI is a separate, manual job (workflow_dispatch with publish=yes): nothing reaches PyPI from a tag alone.
+# A release: one binary per system and its wheel (packaging/ci_build.sh), plus the package `nibux` (no code: it
+# depends on nbx-code at exactly its version; packaging/build_meta.sh). Every file is kept as an artifact of the run;
+# on a tag `v*` they are also attached to its GitHub release. Publishing the wheels to PyPI is a separate, manual job
+# (workflow_dispatch with publish=yes): nothing reaches PyPI from a tag, nor from a run started with publish=no.
 name: Release
 on:
   push:
@@ -9,47 +11,80 @@ on:
       publish:
         description: "upload the wheels to PyPI (yes to publish)"
         default: "no"
+# read by default: only `attach`, which creates the GitHub release and uploads its files, is given contents: write
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - { os: macos-14, target: aarch64-apple-darwin }
-          - { os: macos-13, target: x86_64-apple-darwin }
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, compat: manylinux_2_28, image: "quay.io/pypa/manylinux_2_28_x86_64" }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, compat: manylinux_2_28, image: "quay.io/pypa/manylinux_2_28_aarch64" }
+          # Linux: inside the manylinux image (docker run, so no action runs in it), its Python 3.12
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, image: "quay.io/pypa/manylinux_2_28_x86_64", compat: manylinux_2_28 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, image: "quay.io/pypa/manylinux_2_28_aarch64", compat: manylinux_2_28 }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: windows-11-arm, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
-    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash          # Git Bash on Windows: the same script everywhere
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Toolchain
+      - name: Python (macOS, Windows)
+        if: ${{ !matrix.image }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Build, then install the wheel in a fresh venv and run nibux --version (Linux, in the manylinux image)
+        if: ${{ matrix.image }}
         run: |
-          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: Build
-        # the paths compiled into the binary say nothing of the runner (as packaging/build_local.sh does)
-        run: |
-          echo "RUSTFLAGS=--remap-path-prefix=$PWD=/nibux --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup" >> "$GITHUB_ENV"
-          RUSTFLAGS="--remap-path-prefix=$PWD=/nibux --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup" cargo build --release --locked --target ${{ matrix.target }}
-      - name: Archive, checksum, wheel
-        run: |
-          VERSION=$(target/${{ matrix.target }}/release/nibux --version | cut -d' ' -f2)
-          mkdir -p dist
-          tar czf dist/nibux-$VERSION-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release nibux -C "$GITHUB_WORKSPACE" LICENSE NOTICE THIRD_PARTY_NOTICES.md
-          (cd dist && shasum -a 256 nibux-$VERSION-${{ matrix.target }}.tar.gz > nibux-$VERSION-${{ matrix.target }}.tar.gz.sha256 2>/dev/null || sha256sum nibux-$VERSION-${{ matrix.target }}.tar.gz > nibux-$VERSION-${{ matrix.target }}.tar.gz.sha256)
-          # the wheel by maturin (pyproject.toml, bindings "bin"): it audits the binary's glibc symbols against the tag
-          python3 -m pip install --require-hashes -r packaging/build-requirements.txt
-          maturin build --release --target ${{ matrix.target }} --out dist ${{ matrix.compat && format('--compatibility {0}', matrix.compat) || '' }}
+          docker run --rm -v "$PWD:/io" -w /io "${{ matrix.image }}" \
+            bash packaging/ci_build.sh ${{ matrix.target }} /opt/python/cp312-cp312/bin/python3 ${{ matrix.compat }}
+          sudo chown -R "$(id -u):$(id -g)" dist
+      - name: Build, then install the wheel in a fresh venv and run nibux --version (macOS, Windows)
+        if: ${{ !matrix.image }}
+        run: bash packaging/ci_build.sh ${{ matrix.target }} python
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nibux-${{ matrix.target }}
           path: dist/*
-  attach:
+  meta:
+    # the package `nibux`, its version read from the nbx-code wheel of this run: pure Python, built once. It needs only
+    # the Linux x86_64 wheel, so another system that could not build (a runner never found) does not hold it back;
+    # attach and pypi still need every build.
     needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: { name: nibux-x86_64-unknown-linux-gnu, path: built }
+      - name: Build the package nibux, then install both offline and run nibux --version
+        run: |
+          mkdir dist && cp built/nbx_code-*.whl dist/
+          bash packaging/build_meta.sh dist python
+          python -m venv smoke
+          smoke/bin/pip install -q --no-index --no-deps dist/nbx_code-*.whl dist/nibux-*-py3-none-any.whl
+          smoke/bin/nibux --version
+          [ "$(smoke/bin/nibux --version)" = "nibux $(basename dist/nibux-*-py3-none-any.whl | cut -d- -f2)" ]
+          rm dist/nbx_code-*.whl
+          (cd dist && for f in *.whl; do sha256sum "$f" > "$f.sha256"; done)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nibux-py3-none-any
+          path: dist/*
+  attach:
+    needs: [build, meta]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { path: dist, merge-multiple: true }
@@ -57,11 +92,12 @@ jobs:
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --verify-tag --notes-file /dev/null
   pypi:
-    needs: build
+    needs: [build, meta]
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'yes'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
+      contents: read
       id-token: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

@@ -17,6 +17,14 @@ pub(crate) fn warnings(base_url: &str, has_key: bool, mcp: &McpConfig) -> Vec<St
     key.into_iter().chain(headers).collect()
 }
 
+/// The person's hub login (its token, and the code that gets it) sent over plain `http://` to a host that is not this
+/// machine: said once by the hub's command, as the API key is.
+pub(crate) fn hub_warning(hub: &str) -> Option<String> {
+    remote_plain(hub).map(|place| format!(
+        "WARNING: your hub login (its token) goes to {place} over plain http, in clear: anyone on the network path can read \
+         it; use https:// if the hub offers it"))
+}
+
 /// The `host:port` of a plain `http://` URL whose host is not this machine (a loopback address or `localhost`), as
 /// written: no lookup.
 fn remote_plain(url: &str) -> Option<&str> {
@@ -51,6 +59,15 @@ mod tests {
         for quiet in [("https://api.example/v1", true), ("http://127.0.0.1:8080/v1", true), ("http://localhost:8080/v1", true),
                       ("http://[::1]:8080/v1", true), ("http://192.168.1.5:8080/v1", false), ("HTTPS://api.example/v1", true)] {
             assert!(warnings(quiet.0, quiet.1, &none).is_empty(), "{quiet:?}");
+        }
+    }
+
+    #[test]
+    fn a_hub_login_over_plain_http_to_another_machine_is_said_and_nothing_else() {
+        let said = hub_warning("http://hub.example:8080").unwrap();
+        assert!(said.contains("hub login") && said.contains("hub.example:8080") && said.contains("in clear"), "{said}");
+        for quiet in ["https://neurobrix.org", "http://127.0.0.1:8080", "http://localhost:9", "http://[::1]:9"] {
+            assert_eq!(hub_warning(quiet), None, "{quiet}");
         }
     }
 

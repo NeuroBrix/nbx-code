@@ -19,6 +19,8 @@ mod skip;
 pub use skip::skipped;
 
 pub mod stdio_server;
+#[cfg(any(target_os = "linux", windows))]
+pub mod terminal;
 
 /// Whether this test can have a `~/.nibux` of its own here; when not, it is said skipped by name.
 pub fn test_home(test: &str) -> bool {
@@ -88,10 +90,19 @@ pub fn example(name: &str) -> PathBuf {
     built
 }
 
-/// `nibux` started in `project` with `user` (a test folder) as its `~/.nibux`; arguments follow.
+/// `nibux` started in `project` with `user` (a test folder) as its `~/.nibux`; arguments follow. Its daily update
+/// check is turned off (`NIBUX_UPDATE_CHECK=false`, the person's own switch): a test never reaches a real index. The
+/// tests of the check remove the variable and name a fake index on 127.0.0.1.
 pub fn nibux_at_home(project: &Path, user: &Path) -> Command {
+    nibux_exe_at_home(Path::new(env!("CARGO_BIN_EXE_nibux")), project, user)
+}
+
+/// The same with another copy of the binary (`exe`): what is installed next to it is then the test's to choose.
+pub fn nibux_exe_at_home(exe: &Path, project: &Path, user: &Path) -> Command {
     std::fs::create_dir_all(user).unwrap();
-    home::nibux(project, user)
+    let mut command = home::nibux(exe, project, user);
+    command.env("NIBUX_UPDATE_CHECK", "false");
+    command
 }
 
 /// `nibux` started in `project` with its own test home beside it (`<project>.user-nibux`) as `~/.nibux`.
@@ -116,12 +127,12 @@ mod home {
     }
 
     /// bubblewrap binds `user` over `~/.nibux` (made first: the mount point) and starts nibux in `project`.
-    pub(super) fn nibux(project: &Path, user: &Path) -> Command {
+    pub(super) fn nibux(exe: &Path, project: &Path, user: &Path) -> Command {
         let nibux = person().join(".nibux");
         std::fs::create_dir_all(&nibux).unwrap();
         let mut command = Command::new(BWRAP);
         command.args(["--dev-bind", "/", "/", "--bind"]).arg(user).arg(&nibux)
-            .arg("--chdir").arg(project).arg(env!("CARGO_BIN_EXE_nibux"));
+            .arg("--chdir").arg(project).arg(exe);
         command
     }
 }
@@ -205,7 +216,7 @@ mod home {
     }
 
     /// nibux started in `project` with the profile's `~/.nibux` pointing at `user`, held for this test.
-    pub(super) fn nibux(project: &Path, user: &Path) -> Command {
+    pub(super) fn nibux(exe: &Path, project: &Path, user: &Path) -> Command {
         assert!(available().0, "a test asked for a test home on a machine not declared disposable");
         let nibux = person().join(".nibux");
         HELD.with(|held| {
@@ -219,7 +230,7 @@ mod home {
         });
         empty(&nibux);
         link(&super::real(user), &nibux);
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nibux"));
+        let mut command = Command::new(exe);
         command.current_dir(project);
         command
     }
@@ -337,4 +348,57 @@ pub fn verified_with(mut verify: Command, journal: &Path, more: &[&str]) -> Resu
 /// The text answer a scripted model gives.
 pub fn says(text: &str) -> Value {
     json!({"content": text})
+}
+
+/// One request a fake hub received: its request line (`POST /api/auth/device/code HTTP/1.1`), its Authorization
+/// header, its JSON body (null when there is none).
+#[derive(Debug, Clone)]
+pub struct HubRequest {
+    pub line: String,
+    pub authorization: Option<String>,
+    pub body: Value,
+}
+
+/// A fake NeuroBrix hub on 127.0.0.1: each path answers with its next scripted (status, JSON body), a path with no
+/// answer left 404; every request goes to the receiver.
+pub fn hub_with(routes: Vec<(&str, Vec<(u16, Value)>)>) -> (String, mpsc::Receiver<HubRequest>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let mut routes: std::collections::HashMap<String, std::vec::IntoIter<(u16, Value)>> =
+        routes.into_iter().map(|(path, answers)| (path.to_string(), answers.into_iter())).collect();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let request = read_hub_request(&mut stream);
+            let path = request.line.split_whitespace().nth(1).unwrap_or_default().to_string();
+            let (status, body) = routes.get_mut(&path).and_then(Iterator::next).unwrap_or((404, json!({"error": "not_found"})));
+            let _ = tx.send(request);
+            let text = body.to_string();
+            let out = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                              text.len());
+            let _ = stream.write_all(out.as_bytes());
+        }
+    });
+    (url, rx)
+}
+
+fn read_hub_request(stream: &mut std::net::TcpStream) -> HubRequest {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let (mut line, mut length, mut authorization) = (String::new(), 0usize, None);
+    reader.read_line(&mut line).unwrap();
+    loop {
+        let mut header = String::new();
+        reader.read_line(&mut header).unwrap();
+        if header == "\r\n" || header.is_empty() { break; }
+        let (name, value) = header.split_once(':').unwrap_or((&header, ""));
+        match name.to_ascii_lowercase().as_str() {
+            "content-length" => length = value.trim().parse().unwrap(),
+            "authorization" => authorization = Some(value.trim().to_string()),
+            _ => {}
+        }
+    }
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body).unwrap();
+    HubRequest { line: line.trim_end().to_string(), authorization, body: serde_json::from_slice(&body).unwrap_or(Value::Null) }
 }

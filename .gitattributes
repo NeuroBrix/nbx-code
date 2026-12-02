@@ -1,0 +1,2 @@
+# Shell scripts keep LF line endings on every checkout (bash on Windows runs packaging/ci_build.sh).
+*.sh text eol=lf

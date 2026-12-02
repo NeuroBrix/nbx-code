@@ -7,12 +7,13 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// What a key holds: one text, one number, or a list (a repeatable flag).
+/// What a key holds: one text, one number, a list (a repeatable flag), or a switch (`true` or `false`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Text,
     Number,
     List,
+    Switch,
 }
 
 /// Every key, its kind. Its flag is `--` and the key with `-` for `_`; its variable `NIBUX_` and the key in capitals.
@@ -22,12 +23,15 @@ pub(crate) const KEYS: &[(&str, Kind)] = &[
     ("read", Kind::List), ("max_tokens", Kind::Number), ("max_turns", Kind::Number), ("context_tokens", Kind::Number),
     ("api_key_file", Kind::Text), ("wait_first", Kind::Number), ("wait_between", Kind::Number), ("tls_roots", Kind::Text),
     ("ca_file", Kind::List), ("proxy", Kind::Text), ("temperature", Kind::Number), ("top_p", Kind::Number),
-    ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number),
+    ("effort", Kind::Text), ("effort_param", Kind::Text), ("compact_at", Kind::Number), ("hub_url", Kind::Text),
+    ("update_check", Kind::Switch), ("update_index", Kind::Text), ("download_folder", Kind::Text),
 ];
 
 /// The keys only the person sets (their own file, a variable, a flag), never a project's files: which
-/// file is sent as the key, which authorities and roots are trusted, which of their folders are opened.
-const PERSONS_ONLY: [&str; 4] = ["api_key_file", "ca_file", "tls_roots", "read"];
+/// file is sent as the key, which authorities and roots are trusted, which of their folders are opened, which hub
+/// their login (its token) is sent to, whether and where nibux asks for a newer version of itself, and where a model's
+/// file is written.
+const PERSONS_ONLY: [&str; 8] = ["api_key_file", "ca_file", "tls_roots", "read", "hub_url", "update_check", "update_index", "download_folder"];
 
 fn kind_of(key: &str) -> Option<(&'static str, Kind)> {
     KEYS.iter().find(|(k, _)| *k == key).copied()
@@ -102,6 +106,19 @@ pub(crate) fn below_flags(home: &Path, project: &Path, env: &[(String, String)])
     Ok(given)
 }
 
+/// The person's layers only: their file, then the variables. What the hub's commands read: every key they take is the
+/// person's alone, so a project's files (and the question of trusting them) have nothing to give them.
+pub(crate) fn persons_layers(home: &Path, env: &[(String, String)]) -> Result<Vec<Given>, String> {
+    let file = home.join(".nibux").join("settings.json");
+    let mut given = match std::fs::read_to_string(&file) {
+        Ok(text) => from_file(&text, Origin::User(file))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(format!("{}: {e}", file.display())),
+    };
+    given.extend(from_env(env));
+    Ok(given)
+}
+
 /// A settings file: one JSON object, each key one of `KEYS` with a value of its kind.
 pub(crate) fn from_file(text: &str, origin: Origin) -> Result<Vec<Given>, String> {
     let place = origin.place().unwrap_or_default();
@@ -110,8 +127,10 @@ pub(crate) fn from_file(text: &str, origin: Origin) -> Result<Vec<Given>, String
     object.iter().map(|(key, value)| {
         let (key, kind) = kind_of(key).ok_or_else(|| format!("{place}: no setting {key:?}; the settings are: {}", names()))?;
         if PERSONS_ONLY.contains(&key) && matches!(origin, Origin::Project(_) | Origin::Local(_)) {
-            return Err(format!("{place}: {key} is not a project's to set: it names your own files, what you trust or \
-                                which of your folders are opened; set it in ~/.nibux/settings.json, NIBUX_{} or {}",
+            return Err(format!("{place}: {key} is not a project's to set: it names your own files, what you trust, \
+                                which of your folders are opened, where your hub login is sent, whether and where \
+                                nibux checks for updates or where a model's file is written; set it in \
+                                ~/.nibux/settings.json, NIBUX_{} or {}",
                                key.to_uppercase(), flag(key)));
         }
         let values = values_of(value, kind).ok_or_else(|| format!("{place}: {key}: {} is expected, not {value}", expected(kind)))?;
@@ -125,6 +144,7 @@ fn values_of(value: &Value, kind: Kind) -> Option<Vec<String>> {
         (Kind::Text, Value::String(s)) => Some(vec![s.clone()]),
         (Kind::Number, Value::Number(n)) => Some(vec![n.to_string()]),
         (Kind::List, Value::Array(items)) => items.iter().map(|i| i.as_str().map(str::to_string)).collect(),
+        (Kind::Switch, Value::Bool(on)) => Some(vec![on.to_string()]),
         _ => None,
     }
 }
@@ -134,6 +154,7 @@ fn expected(kind: Kind) -> &'static str {
         Kind::Text => "a string",
         Kind::Number => "a number",
         Kind::List => "a list of strings",
+        Kind::Switch => "true or false",
     }
 }
 
@@ -210,7 +231,10 @@ mod tests {
         let project = || Origin::Project(PathBuf::from("/p/.nibux/settings.json"));
         let local = || Origin::Local(PathBuf::from("/p/.nibux/settings.local.json"));
         for (text, key) in [(r#"{"api_key_file": "/h/.aws/credentials"}"#, "api_key_file"), (r#"{"ca_file": ["/p/ca.pem"]}"#, "ca_file"),
-                            (r#"{"tls_roots": "bundled"}"#, "tls_roots"), (r#"{"read": ["/h"]}"#, "read")] {
+                            (r#"{"tls_roots": "bundled"}"#, "tls_roots"), (r#"{"read": ["/h"]}"#, "read"),
+                            (r#"{"hub_url": "https://hub.elsewhere.example"}"#, "hub_url"), (r#"{"update_check": false}"#, "update_check"),
+                            (r#"{"update_index": "https://index.elsewhere.example"}"#, "update_index"),
+                            (r#"{"download_folder": "/p/models"}"#, "download_folder")] {
             for origin in [project(), local()] {
                 let why = from_file(text, origin.clone()).unwrap_err();
                 assert!(why.contains(key) && why.contains("~/.nibux/settings.json"), "{}: {text}: {why}", origin.name());

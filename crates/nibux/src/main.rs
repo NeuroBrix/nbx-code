@@ -28,15 +28,30 @@
 //! - A session with subagents gives the model the `agent` tool (brick 12): each call a child run on its own journal.
 //! - Without a human, a call that asks is answered no, and the model is told which option would allow it.
 //! - The home is read from the user database, never from `$HOME`; a `$HOME` that disagrees is refused by name.
+//! - `nibux login`, `nibux logout`, `nibux whoami`, `nibux models` (`hub/`): the person's login on the NeuroBrix hub
+//!   (`--hub-url`, setting `hub_url`, the person's only; default `https://neurobrix.org`), kept in `~/.nibux/hub.json`;
+//!   the models the hub lets the coding agent propose; `nibux models get <org/name>`: one model's file fetched (its
+//!   licence accepted at the terminal first when the hub asks), verified, and handed to `neurobrix import`. Their exit
+//!   codes are said in `hub/mod.rs`.
+//! - `nibux engine setup [-- ARG...]` (`engine.rs`): NeuroBrix's own `neurobrix setup`, the one installed next to nibux
+//!   first, run OUTSIDE the sandbox with what follows `--` passed as typed, the exact command said first; nibux exits
+//!   with its code.
+//! - The update check (`update.rs`): before a command, a newer `nbx-code` seen by an earlier check is said in one line
+//!   on standard error (never under `exec`'s JSON outputs); once a day at most, a new check runs in the background and
+//!   never holds the command up. `nibux update` asks now and says the pip line; nothing is ever installed. Settings
+//!   `update_check` and `update_index`, the person's only.
 //! - Exit codes: 0 done (or verified), 1 a session that does not verify, 2 cut by the token bound, 3 the turn limit,
 //!   4 failed, 5 cancelled, 6 stuck (the same call, or the same cycle of 2 or 3 calls, with the same results three times in a row), 64 a refusal before anything started (usage, the level, the home).
 
 mod args;
 mod builtins;
 mod chat;
+mod command_line;
 mod effort;
+mod engine;
 mod headless;
 mod home;
+mod hub;
 mod in_clear;
 mod interrupt;
 mod paths;
@@ -47,6 +62,7 @@ mod session;
 mod settings;
 mod subagents;
 mod tls;
+mod update;
 mod usage;
 
 use std::process::ExitCode;
@@ -54,6 +70,10 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: nibux exec \"<task>\" --base-url http(s)://host:port/v1 --model <id> [--level read-only|project] \
 [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--tools minimal|full] [--output-format stream-json|json|text] [--theme dark|light] [--network none|proxy] [--read FOLDER]... [--max-tokens N] [--max-turns N] [--context-tokens N] [--compact-at P] [--api-key-file F] [--wait-first S] [--wait-between S] [--temperature T] [--top-p P] [--effort off|low|medium|high|server] [--effort-param reasoning_effort|chat_template_kwargs|none] [--tls-roots system|bundled] [--ca-file F]... [--trust-project] [--continue | --resume <journal>]\n       \
 nibux chat --base-url http(s)://host:port/v1 --model <id> [the options of exec]\n       nibux verify <journal> [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--model <id>] [--max-tokens N] [--max-turns N] [--context-tokens N]\n       \
+nibux login | logout | whoami | models [--hub-url http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
+nibux models get <org/name> [--download-folder FOLDER] [the options of models]     (fetches the model's file, then runs neurobrix import)\n       \
+nibux update [--update-index http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
+nibux engine setup [-- ARG...]     (runs NeuroBrix's neurobrix setup ARG..., outside the sandbox)\n       \
 every option but --trust-project, --continue and --resume may also be set in ~/.nibux/settings.json, <project>/.nibux/settings.json, <project>/.nibux/settings.local.json or NIBUX_<KEY>";
 
 fn main() -> ExitCode {
@@ -67,21 +87,32 @@ fn main() -> ExitCode {
         }
     }
     if matches!(argv.as_slice(), [flag] if flag == "--version" || flag == "-V") {
-        println!("nibux {}", env!("CARGO_PKG_VERSION"));
+        println!("nibux {}", nibux_hub::index::version());          // as the wheel spells it (PEP 440)
         return ExitCode::SUCCESS;
     }
-    let below = match layers() {
-        Ok(below) => below,
+    if let [cmd, flags @ ..] = argv.as_slice() {
+        if cmd == update::CHILD {
+            return ExitCode::from(update::in_background(flags));
+        }
+    }
+    let (home, below) = match layers(&argv) {
+        Ok(layers) => layers,
         Err(refusal) => return not_started(&refusal),
     };
     let options = match args::parse_over(&argv, below) {
         Ok(options) => options,
         Err(refusal) => return refused(&refusal),
     };
+    if !matches!(options.command, args::Command::Update | args::Command::Engine) {
+        update::before(&options, &home, &argv);
+    }
     let done = match options.command {
         args::Command::Exec => resume::resumed(&options).and_then(|options| headless::exec(&options)),
         args::Command::Chat => resume::resumed(&options).and_then(|options| chat::chat(&options)),
         args::Command::Verify => session::verify(&options),
+        args::Command::Update => update::run(&options),
+        args::Command::Engine => engine::setup(&options.passed),
+        _ => hub::run(&options),
     };
     match done {
         Ok(code) => ExitCode::from(code),
@@ -89,12 +120,19 @@ fn main() -> ExitCode {
     }
 }
 
-/// The settings under the command line (design page §36): the person's file, the project's two, the variables.
-fn layers() -> Result<Vec<settings::Given>, String> {
+/// The home, and the settings under the command line (design page §36): the person's file, the project's two, the
+/// variables; for a command that runs no session (the hub's, `update`, `engine`), the person's file and the variables
+/// only (each key they take is the person's alone).
+fn layers(argv: &[String]) -> Result<(std::path::PathBuf, Vec<settings::Given>), String> {
     let home = home::from_user_database()?;
-    let project = crate::paths::project()?;
     let env: Vec<(String, String)> = std::env::vars().collect();
-    settings::below_flags(&home, &project, &env)
+    if args::command_of(argv).is_ok_and(args::Command::is_persons) {
+        let below = settings::persons_layers(&home, &env)?;
+        return Ok((home, below));
+    }
+    let project = crate::paths::project()?;
+    let below = settings::below_flags(&home, &project, &env)?;
+    Ok((home, below))
 }
 
 /// The session refused to start (the home, a settings file, trust, sandbox): said by name, not a usage error.

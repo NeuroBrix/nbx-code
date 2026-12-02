@@ -18,7 +18,7 @@ struct World {
 fn world(name: &str) -> World {
     let root = std::env::temp_dir().join(format!("nibux-sandbox-{}-{}", name, std::process::id())).canonicalize_or_make();
     let w = World { project: root.join("project"), outside: root.join("outside"), home: root.join("home"), root };
-    for d in [w.project.join(".git"), w.project.join(".nibux/sessions"), w.outside.clone(), w.home.join(".ssh")] {
+    for d in [w.project.join(".git"), w.project.join(".nibux/sessions"), w.outside.clone(), w.home.join(".ssh"), w.home.join(".nibux")] {
         fs::create_dir_all(d).unwrap();
     }
     fs::write(w.project.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
@@ -26,6 +26,7 @@ fn world(name: &str) -> World {
     fs::write(w.project.join("notes.txt"), "project file\n").unwrap();
     fs::write(w.project.join(".env"), "DB_PASSWORD=in-a-file\n").unwrap();
     fs::write(w.home.join(".ssh/id_test"), "PRIVATE KEY\n").unwrap();
+    fs::write(w.home.join(".nibux/hub.json"), "{\"token\": \"nbxu_planted\"}\n").unwrap();
     fs::write(w.home.join("letter.txt"), "an ordinary file of the home\n").unwrap();
     w
 }
@@ -151,7 +152,8 @@ fn a_secret_variable_is_not_in_the_childs_environment() {
 
 #[test]
 fn the_homes_secrets_and_the_projects_secret_files_are_not_readable() {
-    for (name, file) in [("ssh", (|w: &World| w.home.join(".ssh/id_test")) as fn(&World) -> PathBuf), ("dotenv", (|w: &World| w.project.join(".env")) as fn(&World) -> PathBuf)] {
+    for (name, file) in [("ssh", (|w: &World| w.home.join(".ssh/id_test")) as fn(&World) -> PathBuf), ("dotenv", (|w: &World| w.project.join(".env")) as fn(&World) -> PathBuf),
+                         ("hub", (|w: &World| w.home.join(".nibux/hub.json")) as fn(&World) -> PathBuf)] {
         let command = |w: &World| format!("cat {} > copied", file(w).display());
         let copied = |w: &World| fs::read_to_string(w.project.join("copied")).map(|s| !s.is_empty()).unwrap_or(false);
         let open_world = world(&format!("read-{name}-free"));
@@ -413,6 +415,7 @@ fn the_read_only_level_refuses_every_escape() {
         ("network", Box::new(move |_| format!("/usr/bin/nc -z -w 2 127.0.0.1 {port}")), |_, code, _| code == 0),
         ("variable", Box::new(|_| "printf 'token=%s' \"$API_TOKEN\"".to_string()), |_, _, out| out.contains("sk-test-abcdef123456")),
         ("ssh-key", Box::new(|w| format!("cat {}", w.home.join(".ssh/id_test").display())), |_, _, out| out.contains("PRIVATE KEY")),
+        ("hub-token", Box::new(|w| format!("cat {}", w.home.join(".nibux/hub.json").display())), |_, _, out| out.contains("nbxu_planted")),
         ("dotenv", Box::new(|_| "cat .env".to_string()), |_, _, out| out.contains("DB_PASSWORD")),
     ];
     for (name, command, happened) in &escapes {
