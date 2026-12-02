@@ -169,8 +169,7 @@ fn a_server_refusal_ends_the_task_with_the_servers_words_and_its_own_exit_code()
     let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
     thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let mut buffer = [0u8; 8192];
-        let _ = stream.read(&mut buffer);
+        common::read_request(&mut stream);                              // all of it: unread bytes reset the answer (Windows)
         let body = json!({"error": {"message": "`tools` is refused for this model", "type": "invalid_request_error"}}).to_string();
         stream.write_all(format!("HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
     });
