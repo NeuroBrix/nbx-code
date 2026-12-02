@@ -3,6 +3,7 @@
 # GitHub runner (Linux: inside the manylinux image; macOS and Windows: on the runner, Git Bash on Windows). NOTHING is
 # uploaded here.
 #   dist/nibux-<version>-<target>.tar.gz   the release binary, with LICENSE, NOTICE and THIRD_PARTY_NOTICES.md
+#                                          (Windows: dist/nibux-<version>-<target>.zip, what packaging/install.ps1 takes)
 #   dist/nbx_code-<version>-py3-none-<tag>.whl   the wheel carrying the same binary (maturin; on Linux its tag is
 #                                          maturin's audit of the binary's glibc symbols against <manylinux>)
 #   dist/<file>.sha256                     one per file above
@@ -43,7 +44,15 @@ built=target/$target/release/nibux$exe
 said=$("$built" --version | tr -d '\r')
 version=${said#nibux }
 mkdir -p dist
-tar czf "dist/nibux-$version-$target.tar.gz" -C "target/$target/release" "nibux$exe" -C "$PWD" LICENSE NOTICE THIRD_PARTY_NOTICES.md
+if [ -n "$exe" ]; then
+  # Windows: a zip (Python's zipfile, as every runner has it), the four files at its root
+  stage=$(mktemp -d)
+  cp "target/$target/release/nibux$exe" LICENSE NOTICE THIRD_PARTY_NOTICES.md "$stage/"
+  (cd "$stage" && "$python" -m zipfile -c archive.zip "nibux$exe" LICENSE NOTICE THIRD_PARTY_NOTICES.md)
+  mv "$stage/archive.zip" "dist/nibux-$version-$target.zip" && rm -rf "${stage:?}"
+else
+  tar czf "dist/nibux-$version-$target.tar.gz" -C "target/$target/release" "nibux$exe" -C "$PWD" LICENSE NOTICE THIRD_PARTY_NOTICES.md
+fi
 
 # The wheel, by maturin (pyproject.toml, bindings "bin"), in a venv of its own: the same cargo build, reused.
 "$python" -m venv build-venv
@@ -63,7 +72,8 @@ requires=$(smoke-venv/$scripts/python -c 'import importlib.metadata as m; print(
 [ "$requires" = "neurobrix>=0.7.6" ] || fail "nbx-code requires '$requires', not neurobrix>=0.7.6"
 echo "installed $(basename "$wheel") in a fresh venv: $installed; requires $requires"
 
-(cd dist && for f in *.tar.gz *.whl; do
+(cd dist && for f in nibux-*.tar.gz nibux-*.zip *.whl; do
+  [ -e "$f" ] || continue
   if command -v sha256sum > /dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi > "$f.sha256"
 done)
 rm -rf build-venv smoke-venv

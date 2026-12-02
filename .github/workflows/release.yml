@@ -48,6 +48,12 @@ jobs:
       - name: Build, then install the wheel in a fresh venv and run nibux --version (macOS, Windows)
         if: ${{ !matrix.image }}
         run: bash packaging/ci_build.sh ${{ matrix.target }} python
+      - name: packaging/install.ps1 on this zip as a person would, in Windows PowerShell 5.1 and in PowerShell 7 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./packaging/install_test.ps1 -Dist dist -Shell powershell; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./packaging/install_test.ps1 -Dist dist -Shell pwsh; if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nibux-${{ matrix.target }}
@@ -109,5 +115,5 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { path: dist, merge-multiple: true }
-      - run: rm -f dist/*.tar.gz dist/*.sha256
+      - run: rm -f dist/*.tar.gz dist/*.zip dist/*.sha256      # PyPI takes the wheels only
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

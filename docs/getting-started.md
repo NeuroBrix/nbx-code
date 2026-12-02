@@ -25,6 +25,32 @@ elsewhere). The other wheel, `nibux-0.1.0-py3-none-any.whl`, is the same command
 nothing and depends on `nbx-code` at exactly its version. `packaging/install_test.sh` checks a build the same way, in
 a fresh environment, offline.
 
+### On Windows
+
+The same wheel exists for Windows (x86_64 and arm64), and so does the binary alone, without Python. Both are for the
+first release on; until it is out, the zip and the wheel of a build are what you install.
+
+- **The wheel**, with Python 3.8 or later (`py` is Windows' Python launcher), in PowerShell:
+
+      py -m venv $HOME\nbx
+      & $HOME\nbx\Scripts\pip install nbx-code
+      & $HOME\nbx\Scripts\nibux --version
+      & $HOME\nbx\Scripts\nibux engine setup
+
+- **The binary alone**: `packaging/install.ps1` takes the release's zip for your machine, checks it against the
+  SHA-256 published beside it (a missing or different hash is refused before anything is written), copies `nibux.exe`
+  and its notices to `%LOCALAPPDATA%\Programs\NBX Code` and puts that folder on your PATH. It runs in Windows
+  PowerShell 5.1, as Windows ships it, and in PowerShell 7:
+
+      powershell -ExecutionPolicy Bypass -File install.ps1 -Version 0.1.0
+      powershell -ExecutionPolicy Bypass -File install.ps1 -Archive .\nibux-0.1.0-x86_64-pc-windows-msvc.zip
+      powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+
+  `-Archive` takes a zip already here, its `.sha256` beside it; `-Destination` another folder; `-NoPath` leaves your
+  PATH as it is. `-Uninstall` removes only the files it installed. The binary alone has no NeuroBrix beside it, so
+  `nibux engine setup` is the wheel's: this route suits a model served elsewhere (llama.cpp, Ollama, another
+  machine). `packaging/install_test.ps1` checks a build's zip the same way.
+
 Then let NeuroBrix pick the torch build your GPU's driver needs:
 
     ~/nbx/bin/nibux engine setup
