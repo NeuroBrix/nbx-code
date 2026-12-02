@@ -2,7 +2,7 @@
 //! with credentials (sent as `Proxy-Authorization`, recorded and shown nowhere: the header keeps the proxy's
 //! host:port), `NO_PROXY` reached directly, the setting `proxy` above the variables (`none` turns it off), a variable
 //! that is not a proxy refused by name.
-#![cfg(any(target_os = "linux", windows))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod common;
 #[path = "../../nibux-tls/tests/support/mod.rs"]
 mod support;

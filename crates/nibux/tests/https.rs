@@ -1,7 +1,7 @@
 //! The model's API and an HTTP MCP server over https, through the `nibux` command (design page §34): scripted https
 //! servers (rustls's server side, a certificate for `localhost` made at test time) reached with their CA added by
 //! `--ca-file`; without it, or with an expired certificate, refused by name with the server's host.
-#![cfg(any(target_os = "linux", windows))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod common;
 #[path = "../../nibux-tls/tests/support/mod.rs"]
 mod support;

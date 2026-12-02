@@ -4,7 +4,7 @@
 //! plain `.nbx` name, its sha256 verified; then handed to `neurobrix import`. A fake hub on 127.0.0.1
 //! (`common::hub_with`), a fake file host over https with a test CA given as the person's `ca_file` setting
 //! (`support`), a fake `neurobrix` that records its arguments, and a terminal the test holds (`common::terminal`).
-#![cfg(any(target_os = "linux", windows))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod common;
 #[path = "../../nibux-tls/tests/support/mod.rs"]
 mod support;

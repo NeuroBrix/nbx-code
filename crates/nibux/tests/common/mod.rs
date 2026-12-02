@@ -19,7 +19,7 @@ mod skip;
 pub use skip::skipped;
 
 pub mod stdio_server;
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub mod terminal;
 
 /// Whether this test can have a `~/.nibux` of its own here; when not, it is said skipped by name.

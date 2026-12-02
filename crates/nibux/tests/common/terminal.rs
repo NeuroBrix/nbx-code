@@ -55,7 +55,7 @@ mod system {
     pub fn start(mut command: Command) -> Terminal {
         let (mut master, mut slave) = (0, 0);
         // SAFETY: two out-parameters; no name, settings or size asked
-        let made = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) };
+        let made = unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
         assert_eq!(made, 0, "openpty");
         // SAFETY: both descriptors were just opened and are owned here only
         let (master, slave) = unsafe { (File::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };

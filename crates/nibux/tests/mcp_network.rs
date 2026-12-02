@@ -2,7 +2,7 @@
 //! a server on an address of this machine that is not a loopback one stands for a remote host. `--network none`:
 //! refused by name, said on screen and in the header; `--network proxy` with the host in the test's
 //! `~/.nibux/network.json`: reached, one line on screen, recorded in the header; not listed: refused.
-#![cfg(any(target_os = "linux", windows))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod common;
 #[path = "../../nibux-tls/tests/support/mod.rs"]
 mod support;

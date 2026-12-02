@@ -3,7 +3,7 @@
 //! The same keys on each system; the terminal differs (`terminal`): a Unix pseudo-terminal, or a Windows pseudo-console
 //! (ConPTY), which draws the screen again its own way, so there the test waits for what was said, not for how it was
 //! drawn.
-#![cfg(any(target_os = "linux", windows))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod common;
 
 use common::terminal::{self, wait_for};
