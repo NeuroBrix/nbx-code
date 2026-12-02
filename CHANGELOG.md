@@ -7,7 +7,8 @@ release it comes before, which names it with its date.
 ## 0.1.0 (unreleased)
 
 Release candidates (to try before the release; not on PyPI): 0.1.0rc1 (2026-12-02); 0.1.0rc2 (2026-12-02), where a
-`.git` or `.nibux` reached by another name (a link, a hard link of its files) is refused by name.
+`.git` or `.nibux` reached by another name (a link, a hard link of its files) is refused by name; 0.1.0rc3
+(2026-12-02), where `--effort off` no longer fails a first turn on NeuroBrix serve.
 
 The first release of NBX Code: a coding agent for your terminal, for open models served on your own hardware. The
 command is `nibux`, one Rust binary.
