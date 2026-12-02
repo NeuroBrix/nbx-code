@@ -4,12 +4,7 @@ Each release has a section here; its text is the release's notes on GitHub (`.gi
 section of the tag's version and refuses one still marked unreleased). A release candidate takes the section of the
 release it comes before, which names it with its date.
 
-## 0.1.0 (unreleased)
-
-Release candidates (to try before the release; not on PyPI): 0.1.0rc1 (2026-12-02); 0.1.0rc2 (2026-12-02), where a
-`.git` or `.nibux` reached by another name (a link, a hard link of its files) is refused by name; 0.1.0rc3
-(2026-12-02), where `--effort off` no longer fails a first turn on NeuroBrix serve, and an answer is
-whole at its end marker (a connection reset after it no longer fails the turn).
+## 0.1.0 (2026-12-02)
 
 The first release of NBX Code: a coding agent for your terminal, for open models served on your own hardware. The
 command is `nibux`, one Rust binary.
@@ -29,7 +24,8 @@ binary from the release's zip without Python.
   `neurobrix serve`; llama.cpp and Ollama work too.
 - **Every command in a sandbox the system enforces:** bubblewrap, seccomp and Landlock on Linux, Seatbelt on macOS,
   an AppContainer inside a Job Object on Windows. Two levels (`read-only`, `project`); your secrets and personal
-  folders are unreadable at both. Commands' network is off, or goes through a proxy that allows only the hosts you
+  folders are unreadable at both; at the project level `.git` and `.nibux` stay read-only, and one reached by another
+  name (a link, a hard link, a `gitdir:` in the project) is refused by name. Commands' network is off, or goes through a proxy that allows only the hosts you
   name (Linux and macOS).
 - **Approval modes and permission rules** for what runs without asking; trust on first use for a project's own
   rules, hooks and servers.
@@ -53,3 +49,10 @@ binary from the release's zip without Python.
 - macOS: the `.tar.gz` is signed ad hoc, not notarized: a downloaded copy needs `xattr -d com.apple.quarantine
   nibux` (pip installs need nothing).
 - The documentation lists each system's limits: [docs/sandbox.md](docs/sandbox.md).
+
+Release candidates (to try before the release; not on PyPI): 0.1.0rc1 (2026-12-02); 0.1.0rc2 (2026-12-02), where a
+`.git` or `.nibux` reached by another name (a link, a hard link of its files) is refused by name; 0.1.0rc3
+(2026-12-02), where `--effort off` no longer fails a first turn on NeuroBrix serve, and an answer is
+whole at its end marker (a connection reset after it no longer fails the turn). Since rc3: a file or folder in
+`.git`, `.git/hooks` or `.nibux` that is a link, and a `.git` file naming a folder of the project, are refused by
+name too.

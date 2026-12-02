@@ -5,8 +5,8 @@ The command is `nibux`. It is one Rust binary: no Node, no Python, no cloud acco
 It talks to any OpenAI-compatible chat server, first of all [NeuroBrix](https://github.com/NeuroBrix/neurobrix)'s
 `neurobrix serve`, and it runs every command inside a sandbox the operating system enforces.
 
-> **Status: release candidate 0.1.0rc3.** NBX Code is not on PyPI yet and has no published binaries: you build it
-> from source (below). Linux, macOS and native Windows (x86_64 and arm64) are supported; the release builds a wheel
+> **Status: 0.1.0, the first release.** Its wheels and binaries, each with its SHA-256, are on the project's GitHub
+> release; `pip install nbx-code` once it is on PyPI. You can also build it from source (below). Linux, macOS and native Windows (x86_64 and arm64) are supported; the release builds a wheel
 > for each, and on Windows also a zip that `packaging/install.ps1` installs without Python.
 
 ## Install (from source)
@@ -503,8 +503,8 @@ NBX Code never runs a command without a sandbox.
 
 ## Status and known limits
 
-NBX Code is at its third release candidate, 0.1.0rc3 ([CHANGELOG.md](CHANGELOG.md) says what 0.1.0 brings). It is
-not on PyPI and has no published binaries yet; build it from source.
+NBX Code is at its first release, 0.1.0 ([CHANGELOG.md](CHANGELOG.md) says what it brings). Its wheels and binaries
+are on the project's GitHub release; PyPI follows.
 
 Known limits of 0.1.0:
 - No web tool and no git tool: git runs through `shell`, and `.git` stays read-only.
