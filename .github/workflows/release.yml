@@ -2,8 +2,8 @@
 # depends on nbx-code at exactly its version; packaging/build_meta.sh). Every file is kept as an artifact of the run;
 # on a tag `v*` they are also attached to a DRAFT release of that tag (marked a prerelease when its version has a
 # letter: v0.1.0rc1), whose notes come from CHANGELOG.md (packaging/release_notes.sh): a person publishes the draft by
-# hand, so a tag alone publishes nothing. Publishing the wheels to PyPI is a separate, manual job
-# (workflow_dispatch on the tag with publish=yes) that uploads the wheels of the tag's published GitHub release, checked
+# hand, so a tag alone publishes nothing. Publishing the wheels to PyPI is separate and manual (workflow_dispatch on the
+# tag with publish=yes): two jobs, one a package, upload the wheels of the tag's published GitHub release, checked
 # against their .sha256 (packaging/pypi_files.sh): nothing reaches PyPI from a tag, nor from a run started with publish=no.
 name: Release
 on:
@@ -107,10 +107,13 @@ jobs:
           pre=""; case "${GITHUB_REF_NAME#v}" in *[!0-9.]*) pre=--prerelease ;; esac
           gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --verify-tag --draft $pre \
             --title "NBX Code ${GITHUB_REF_NAME#v}" --notes-file notes.md
+  # PyPI, on a dispatch on the tag with publish=yes: the wheels of the tag's GitHub release (published by hand from the
+  # draft its run made), never a new build. Each package has its own publisher on PyPI, bound to its own environment
+  # (PyPI refuses two identical pending publishers), so each is its own job: `pypi` uploads nbx-code's six wheels,
+  # then `pypi-nibux` nibux's one (it depends on nbx-code at exactly its version: never on PyPI without it). Both check
+  # all seven with packaging/pypi_files.sh (each matching its .sha256) before taking theirs; trusted publishing, no
+  # token kept anywhere. This run builds nothing.
   pypi:
-    # On a dispatch on the tag, with publish=yes: the wheels of the tag's GitHub release (published by hand from the
-    # draft its run made), never a new build. packaging/pypi_files.sh checks they are its 7 wheels, each matching its
-    # .sha256; then trusted publishing (no token kept anywhere). This run builds nothing.
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'yes'
     runs-on: ubuntu-latest
     environment: pypi
@@ -119,11 +122,21 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: The release's wheels, checked
+      - name: The release's nbx-code wheels, checked
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-        run: |
-          case "${GITHUB_REF}" in refs/tags/v*) ;; *) echo "publish from a tag: dispatch this on the tag, not ${GITHUB_REF}" >&2; exit 1 ;; esac
-          gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir release --pattern '*.whl' --pattern '*.whl.sha256'
-          mkdir dist && sh packaging/pypi_files.sh release "${GITHUB_REF_NAME}" | xargs -I{} cp {} dist/
-          ls -l dist
+        run: sh packaging/pypi_release.sh nbx-code
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+  pypi-nibux:
+    needs: pypi
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'yes'
+    runs-on: ubuntu-latest
+    environment: pypi-nibux
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The release's nibux wheel, checked
+        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+        run: sh packaging/pypi_release.sh nibux
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

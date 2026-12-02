@@ -1,18 +1,26 @@
 #!/bin/sh
-# pypi_files.sh <dir> <tag>: the wheels PyPI is given, checked: <dir> holds the files of the tag's GitHub release (the
+# pypi_files.sh <dir> <tag> [nbx-code|nibux]: the wheels PyPI is given, checked: <dir> holds the files of the tag's GitHub release (the
 # ones built, installed and tested by the tag's run of .github/workflows/release.yml), and what goes to PyPI is
 # exactly its seven wheels of the tag's version: nbx-code for Linux x86_64 and aarch64 (manylinux), macOS x86_64 and
 # arm64, Windows x86_64 and arm64, and nibux (no code). Each must match the SHA-256 published beside it, whose one
 # line names that wheel (`<sha256>  <name>`, or `<sha256> *<name>` as written on Windows). Prints their
 # paths, one a line; refused (exit 1, said why) when one is missing, changed, of another version or not one of these.
-# release.yml's `pypi` job runs it, and so does a person who uploads by hand: the same files either way.
+# With a package named, only its wheels are printed (PyPI's publisher of each package is its own job), after the same
+# check of all seven. release.yml's two PyPI jobs run it: the same files, checked the same way, whatever uploads them.
 set -eu
-dir=${1:?usage: pypi_files.sh <dir> <tag>}
-tag=${2:?usage: pypi_files.sh <dir> <tag>}
+dir=${1:?usage: pypi_files.sh <dir> <tag> [nbx-code|nibux]}
+tag=${2:?usage: pypi_files.sh <dir> <tag> [nbx-code|nibux]}
+package=${3:-}
 fail() { echo "pypi_files.sh: $1" >&2; exit 1; }
 [ -d "$dir" ] || fail "no folder $dir"
 version=${tag#v}
 [ "$version" != "$tag" ] || fail "the tag $tag does not start with v"
+case $package in
+  "") only='*' ;;
+  nbx-code) only='nbx_code-*' ;;
+  nibux) only='nibux-*' ;;
+  *) fail "$package is not a package of the release (nbx-code or nibux)" ;;
+esac
 
 # each wheel, one of the seven
 wanted='manylinux_2_28_x86_64 manylinux_2_28_aarch64 macosx_*_x86_64 macosx_*_arm64 win_amd64 win_arm64'
@@ -47,4 +55,4 @@ for w in $wanted; do
 done
 [ -e "$dir/nibux-$version-py3-none-any.whl" ] || fail "no nibux-$version-py3-none-any.whl in $dir"
 [ "$found" = 7 ] || fail "$found wheels in $dir, not the release's 7"
-for wheel in "$dir"/*.whl; do echo "$wheel"; done
+for wheel in "$dir"/$only.whl; do echo "$wheel"; done

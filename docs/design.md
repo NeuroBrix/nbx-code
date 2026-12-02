@@ -1707,7 +1707,12 @@ module; hatchling brings four more packages to pin).
 image, started with `docker run` so that no action runs in the container), macOS arm64 and x86_64, Windows x86_64 and
 arm64 (Git Bash; maturin makes a `win_*` wheel of `nibux.exe`); then the pure `nibux` wheel. Each wheel is installed
 in a fresh venv, offline and without the engine (`--no-deps`), and its `nibux --version` compared with the build's.
-The files stay artifacts of the run; PyPI only by hand (`publish=yes`), the GitHub release only on a tag.
+The files stay artifacts of the run; PyPI only by hand (`publish=yes`, dispatched on the tag, from its published
+GitHub release), the GitHub release only on a tag. Each package has its own trusted publisher on PyPI, bound to its
+own GitHub environment (PyPI refuses two identical pending publishers): job `pypi` (environment `pypi`) uploads
+nbx-code's six wheels, then job `pypi-nibux` (environment `pypi-nibux`) nibux's one, never before nbx-code's.
+Both check all seven first (`packaging/pypi_release.sh`, then `pypi_files.sh`: each matching its `.sha256`, whose one
+line names it).
 `build-requirements.txt` now lists every artifact of maturin 1.16.0 (the Windows wheels were missing).
 
 **`nibux engine setup`** (`engine.rs`) runs NeuroBrix's own `neurobrix setup` and never does it in its place: the
