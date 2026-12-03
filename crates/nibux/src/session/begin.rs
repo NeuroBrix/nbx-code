@@ -34,7 +34,7 @@ pub(super) struct Base {
 
 impl Base {
     pub(super) fn start(options: &Options, consent: &mut dyn FnMut(&str) -> bool) -> Result<Base, String> {
-        let home = home::from_user_database()?;
+        let home = home::person()?;
         let project = crate::paths::project()?;
         let trust = trusted(&project, &home, options, consent)?;
         let tls = tls_for(options)?;

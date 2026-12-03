@@ -23,7 +23,7 @@ pub(crate) const STOPPED: u8 = 5;
 
 /// One of the hub's commands, as `options` say.
 pub(crate) fn run(options: &Options) -> Result<u8, String> {
-    let home = crate::home::from_user_database()?;
+    let home = crate::home::person()?;
     let tls = crate::tls::tls_for(options)?;
     match options.command {
         Command::Login => login::login(options, &home, tls),

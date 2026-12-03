@@ -222,9 +222,11 @@ The trial's verdict is a list of what happened per case; activation is a decisio
    beforehand by an interactive `nibux grant` (written under `~/.nibux`, consumed at start, bounded in time). The
    nested case is closed by the mechanism — a profile is inherited and only narrows — and by a rule: nibux refuses to
    start a session above the level it finds itself in.
-2. **"Never an environment variable" includes `HOME`** (and `XDG_CONFIG_HOME`): the settings directory is found from
-   the user database (`getpwuid`), and nibux refuses by name when `$HOME` disagrees with it. This one is for every
-   level and enters slice 1 with brick 8: the home given to brick 3's policy comes from the user database.
+2. **The host mode's grant is not found through `HOME`**: a program can set a variable, so when the host mode ships,
+   the grant of point 1 is read under the user database's home (`getpwuid`), whatever `$HOME` says. Every other level
+   takes the home as every command line tool does, from `$HOME` (`USERPROFILE` on Windows), the user database's only
+   when the variable names no absolute path: a container, a CI job, `sudo -H` or a service sets it on purpose, and
+   everything the person's files hold can also be given by a flag or a variable, so a `$HOME` grants nothing more.
 3. **Guard 1's line: what is executed IMPLICITLY in an unconfined context**, by the human's tools or by nibux's own
    parent, without anyone deciding to run project code. `make`, a package script, a test: a decision, the project's
    own, not guarded. Refused, resolved and not by name: the EFFECTIVE hooks directory (`core.hooksPath`, read at

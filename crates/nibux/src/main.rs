@@ -27,7 +27,7 @@
 //!   a file not of the shape is refused by name; the header records where each value came from.
 //! - A session with subagents gives the model the `agent` tool (brick 12): each call a child run on its own journal.
 //! - Without a human, a call that asks is answered no, and the model is told which option would allow it.
-//! - The home is read from the user database, never from `$HOME`; a `$HOME` that disagrees is refused by name.
+//! - The home is the one `$HOME` names (`USERPROFILE` on Windows), the user database's when it names none (`home`).
 //! - `nibux login`, `nibux logout`, `nibux whoami`, `nibux models` (`hub/`): the person's login on the NeuroBrix hub
 //!   (`--hub-url`, setting `hub_url`, the person's only; default `https://neurobrix.org`), kept in `~/.nibux/hub.json`;
 //!   the models the hub lets the coding agent propose; `nibux models get <org/name>`: one model's file fetched (its
@@ -126,7 +126,7 @@ fn main() -> ExitCode {
 /// variables; for a command that runs no session (the hub's, `update`, `engine`), the person's file and the variables
 /// only (each key they take is the person's alone).
 fn layers(argv: &[String]) -> Result<(std::path::PathBuf, Vec<settings::Given>), String> {
-    let home = home::from_user_database()?;
+    let home = home::person()?;
     let env: Vec<(String, String)> = std::env::vars().collect();
     if args::command_of(argv).is_ok_and(args::Command::is_persons) {
         let below = settings::persons_layers(&home, &env)?;

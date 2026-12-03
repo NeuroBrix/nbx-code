@@ -1,6 +1,5 @@
-//! What the binary's tests share: a test's own `~/.nibux`. nibux reads the home from the user
-//! database, never from a variable a test could set, so the person's real files (`trusted.json`, `mcp.json`,
-//! `hooks.json`) are kept out of reach another way:
+//! What the binary's tests share: a test's own `~/.nibux`, the person's real files (`trusted.json`, `mcp.json`,
+//! `hooks.json`) kept out of reach whatever the test sets:
 //! - Linux: a test folder is bound over the person's `~/.nibux` with bubblewrap;
 //! - macOS and Windows: only on a machine a CI job declares disposable (`NIBUX_TEST_HOME=disposable`, never set on a
 //!   person's machine): the profile's own `~/.nibux` is emptied and made a link to the test folder, one test at a time
@@ -36,8 +35,7 @@ pub fn home() -> PathBuf {
     home::person()
 }
 
-/// The variable a person's environment names the home with (nibux refuses one that disagrees with the system's
-/// record of the account).
+/// The variable a person's environment names the home with (the home nibux takes when it names an absolute path).
 pub const HOME_VARIABLE: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
 
 /// `path` as the file system names it: canonical, and on Windows without the `\\?\` prefix `canonicalize` gives (a

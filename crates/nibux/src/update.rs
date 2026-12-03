@@ -186,7 +186,7 @@ fn spawned_alone(command: &mut std::process::Command) -> std::io::Result<std::pr
 /// is kept where the check was started from even if `~/.nibux` is made to point elsewhere meanwhile. Says nothing.
 pub(crate) fn in_background(flags: &[String]) -> u8 {
     let checked = || -> Result<(), String> {
-        let home = crate::home::from_user_database()?;
+        let home = crate::home::person()?;
         let env: Vec<(String, String)> = std::env::vars().collect();
         let argv: Vec<String> = std::iter::once(Command::Update.name().to_string()).chain(flags.iter().cloned()).collect();
         let options = crate::args::parse_over(&argv, crate::settings::persons_layers(&home, &env)?)?;
@@ -203,7 +203,7 @@ pub(crate) fn in_background(flags: &[String]) -> u8 {
 
 /// `nibux update`: the index asked now; the installed and the latest versions said, and how to upgrade.
 pub(crate) fn run(options: &Options) -> Result<u8, String> {
-    let home = crate::home::from_user_database()?;
+    let home = crate::home::person()?;
     let tls = crate::tls::tls_for(options)?;
     let installed = index::version();
     let latest = match index::latest(&options.update_index, &tls) {

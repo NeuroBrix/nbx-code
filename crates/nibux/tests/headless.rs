@@ -118,15 +118,20 @@ fn the_host_mode_is_refused_by_name_and_nothing_runs() {
     }
 }
 
+/// The home is the one the person's environment names (`HOME`, `USERPROFILE` on Windows), as for every command line
+/// tool: a container, a CI job, `sudo -H` or a service set it on purpose. Its `.nibux/settings.json` is the one read.
 #[test]
-fn a_home_that_disagrees_with_the_user_database_is_refused_by_name() {
-    if !common::test_home("a_home_that_disagrees_with_the_user_database_is_refused_by_name") { return; }
+fn the_home_the_environment_names_is_the_home_nibux_reads() {
     let p = project("home");
-    let out = common::nibux_in(&p).args(["exec", "anything", "--base-url", "http://127.0.0.1:9/v1", "--model", "m"])
-        .env(common::HOME_VARIABLE, p.join("forged-home")).output().unwrap();
-    assert_eq!(out.status.code(), Some(64));
+    let home = p.join("own-home");
+    fs::create_dir_all(home.join(".nibux")).unwrap();
+    fs::write(home.join(".nibux/settings.json"), r#"{"max_turns": "many"}"#).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nibux")).current_dir(&p)
+        .args(["exec", "anything", "--base-url", "http://127.0.0.1:9/v1", "--model", "m"])
+        .env(common::HOME_VARIABLE, &home).env("NIBUX_UPDATE_CHECK", "false").output().unwrap();
     let said = String::from_utf8_lossy(&out.stderr).to_string();
-    assert!(said.contains(common::HOME_VARIABLE) && said.contains("user database"), "{said}");
+    let file = home.join(".nibux").join("settings.json");
+    assert!(said.contains(&file.display().to_string()) && said.contains("max_turns"), "{said}");
 }
 
 #[test]
