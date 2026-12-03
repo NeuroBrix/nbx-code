@@ -62,12 +62,6 @@ impl HttpTransport {
 }
 
 impl HttpTransport {
-    /// Who the server says serves `model`: the `owned_by` of its entry in `/v1/models` (`vllm`, `llamacpp`,
-    /// `neurobrix`…); `None` when the list names nobody.
-    pub fn owned_by(&self, model: &str) -> Result<Option<String>, ApiError> {
-        Ok(self.model_entry(model)?.and_then(|e| e["owned_by"].as_str().map(str::to_string)))
-    }
-
     /// The entry of `model` in the server's `/v1/models`; a name the list does not hold takes the list's only entry (a
     /// server of one model, named otherwise), never another model's: `None` then. The wait is the connect's.
     pub fn model_entry(&self, model: &str) -> Result<Option<serde_json::Value>, ApiError> {
