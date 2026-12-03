@@ -106,8 +106,9 @@ fn engine_setup_runs_the_neurobrix_installed_next_to_nibux_first_and_exits_with_
     let stdout = String::from_utf8_lossy(&out.stdout);
     let first = stdout.lines().next().unwrap_or_default();
     assert!(first.contains(&format!("running {} -m pip install --upgrade neurobrix nbxtensor ", python.display()))
-            && first.contains(r#"nbxgrammar; (sys_platform == "darwin""#) && first.contains(", outside the sandbox"),
-            "the first line is the latest engine's install, said exactly: {shown}");
+            && first.contains("nbxgrammar; (sys_platform == ") && first.contains(", outside the sandbox"),
+            "the first line is the latest engine's install, said exactly (its quotes as the system's shell writes them; \
+             what pip receives is checked whole below): {shown}");
     let bin = fs::canonicalize(dir.join("bin")).unwrap();
     let pip_ran = shown.lines().find(|l| l.starts_with("python: ")).unwrap_or_default();
     assert!(pip_ran.starts_with(r#"python: -m pip install --upgrade neurobrix nbxtensor nbxgrammar; (sys_platform == "darwin""#),
