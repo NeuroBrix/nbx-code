@@ -193,11 +193,11 @@ impl Screen {
         out
     }
 
-    /// The server will run only a very slow plan: the model, the plan in plain words, the estimate (`unknown` when the
-    /// server has none); no is the default.
+    /// The server will run only a very slow plan: the model, the plan in plain words, the estimate in words
+    /// (`SlowPlan::estimate_words`: "estimated …", or that the server has none); no is the default.
     pub fn slow_plan_question(&mut self, model: &str, plan: &str, estimate: &str) -> String {
         self.asked = true;
-        format!("{}{}  {}\n  {plan}, estimated {estimate}\n  This may take a very long time.\n  Continue? [y/N]: ",
+        format!("{}{}  {}\n  {plan}, {estimate}\n  This may take a very long time.\n  Continue? [y/N]: ",
                 self.mark(Role::Question, QUESTION_MARK), self.theme.paint(Role::Question, BOLD, "very slow plan"),
                 self.theme.paint(Role::Tool, BOLD, model))
     }
