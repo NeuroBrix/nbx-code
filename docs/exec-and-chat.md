@@ -129,8 +129,10 @@ silently when:
 
 A machine with no accelerator that runs a plan estimated under an hour is not asked. When the server asks, it answers
 `409` with `"error": "slow_plan_consent_required"`, the plan in plain words and its estimate (`at least …` or
-`unknown` when it cannot measure one; nibux shows it as given, never a figure of its own), and waits for a consent.
-nibux does not decide when to ask: it answers what the server asks.
+`unknown` when it cannot measure one; nibux shows it as given, never a figure of its own, and says `no estimate from
+the server` for `unknown`), and waits for a consent. When two of the engine's strategies share one label (its
+`zero3` and `cpu_offload` both read `CPU offload (weights streamed from system RAM)`), nibux adds the strategy the
+label does not name: `…, engine strategy zero3`. nibux does not decide when to ask: it answers what the server asks.
 
 - `nibux chat` asks, once per model:
 

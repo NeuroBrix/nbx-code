@@ -125,7 +125,7 @@ fn the_shell_is_confined_like_any_command() {
 fn the_editor_views_creates_replaces_and_inserts() {
     let (w, mut tools) = world("edit");
     let view = tools.run("edit", &json!({"action": "view", "path": "src/lib.txt"}));
-    assert_eq!(view.output, "1\talpha\n2\tbeta\n3\tgamma\n4\tbeta again\n");
+    assert_eq!(view.output, "1\talpha\n2\tbeta\n3\tgamma\n4\tbeta again\n(end of file: 4 lines)");
     let created = tools.run("edit", &json!({"action": "create", "path": "src/new.txt", "text": "one\ntwo\n"}));
     assert!(!created.is_error, "{}", created.output);
     assert_eq!(fs::read_to_string(w.project.join("src/new.txt")).unwrap(), "one\ntwo\n");
@@ -135,6 +135,9 @@ fn the_editor_views_creates_replaces_and_inserts() {
     let inserted = tools.run("edit", &json!({"action": "insert", "path": "src/new.txt", "after_line": 1, "text": "one and a half\n"}));
     assert!(!inserted.is_error, "{}", inserted.output);
     assert_eq!(fs::read_to_string(w.project.join("src/new.txt")).unwrap(), "one\none and a half\ntwo\n");
+    let at_end = tools.run("edit", &json!({"action": "insert", "path": "src/new.txt", "text": "three\n"}));
+    assert!(!at_end.is_error, "`after_line` left out: the end of the file: {}", at_end.output);
+    assert_eq!(fs::read_to_string(w.project.join("src/new.txt")).unwrap(), "one\none and a half\ntwo\nthree\n");
 }
 
 /// Windows files often end their lines with CR LF, and the model writes LF: in a file whose every line ends with CR LF,
@@ -146,7 +149,7 @@ fn a_file_of_crlf_lines_is_edited_with_lf_text_and_keeps_its_line_endings() {
     let file = w.project.join("src/win.txt");
     fs::write(&file, "alpha\r\nbeta\r\ngamma\r\n").unwrap();
     let view = tools.run("edit", &json!({"action": "view", "path": "src/win.txt"}));
-    assert_eq!(view.output, "1\talpha\n2\tbeta\n3\tgamma\n");
+    assert_eq!(view.output, "1\talpha\n2\tbeta\n3\tgamma\n(end of file: 3 lines)");
     let replaced = tools.run("edit", &json!({"action": "replace", "path": "src/win.txt", "old": "beta\ngamma", "new": "BETA\ndelta\ngamma"}));
     assert!(!replaced.is_error, "{}", replaced.output);
     assert_eq!(fs::read_to_string(&file).unwrap(), "alpha\r\nBETA\r\ndelta\r\ngamma\r\n");

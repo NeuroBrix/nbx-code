@@ -6,8 +6,10 @@ use crate::{edit, text, Context, Effect, SubjectKind, ToolResult, ToolSpec};
 use nibux_permissions::glob;
 use serde_json::{json, Value};
 
-fn spec(name: &'static str, description: &'static str, properties: Value, effect: Effect, on_path: bool) -> ToolSpec {
-    let required: Vec<&String> = properties.as_object().map(|p| p.keys().collect()).unwrap_or_default();
+/// `optional`: the one kind of argument a forced call may leave out, because leaving it out has a meaning of its own
+/// (`insert` without `after_line`: the end of the file); every other argument is required.
+fn spec(name: &'static str, description: &'static str, properties: Value, optional: &[&str], effect: Effect, on_path: bool) -> ToolSpec {
+    let required: Vec<&String> = properties.as_object().map(|p| p.keys().filter(|k| !optional.contains(&k.as_str())).collect()).unwrap_or_default();
     ToolSpec {
         name,
         description,
@@ -20,20 +22,22 @@ fn spec(name: &'static str, description: &'static str, properties: Value, effect
 pub(crate) fn specs() -> Vec<ToolSpec> {
     let s = json!({"type": "string"});
     vec![
-        spec("read", "Read a text file of the project, its lines numbered (path relative to the project).",
-             json!({"path": s}), Effect::ReadsOnly, true),
+        spec("read", "Read a text file of the project, its lines numbered (path relative to the project). The numbers \
+                      and the tab after them are the view's, not the file's: never write them back.",
+             json!({"path": s}), &[], Effect::ReadsOnly, true),
         spec("create", "Create a new text file of the project from `text`; never writes over an existing file.",
-             json!({"path": s, "text": s}), Effect::Writes, true),
+             json!({"path": s, "text": s}), &[], Effect::Writes, true),
         spec("replace", "Replace `old` by `new` in a file of the project; `old` must be at exactly one place.",
-             json!({"path": s, "old": s, "new": s}), Effect::Writes, true),
-        spec("insert", "Insert `text` after line `after_line` of a file of the project (0 for the top).",
-             json!({"path": s, "after_line": {"type": "integer"}, "text": s}), Effect::Writes, true),
+             json!({"path": s, "old": s, "new": s}), &[], Effect::Writes, true),
+        spec("insert", "Insert `text` into a file of the project after line `after_line` as `read` numbers it (0 for the \
+                        top); omit `after_line` to add at the end of the file.",
+             json!({"path": s, "after_line": {"type": "integer"}, "text": s}), &["after_line"], Effect::Writes, true),
         spec("find", "List the project's files whose path matches `pattern` (`*` matches any characters, `/` \
                       included; paths relative to the project; .git and .nibux left out).",
-             json!({"pattern": s}), Effect::ReadsOnly, false),
+             json!({"pattern": s}), &[], Effect::ReadsOnly, false),
         spec("search", "Find a fixed string (not a pattern) in every file of the project: path, line number, line \
                         (.git and .nibux left out).",
-             json!({"text": s}), Effect::ReadsOnly, false),
+             json!({"text": s}), &[], Effect::ReadsOnly, false),
     ]
 }
 

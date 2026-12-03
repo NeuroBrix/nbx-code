@@ -41,6 +41,6 @@ pub(crate) fn asked(parts: &mut Parts, plan: &SlowPlan) -> Result<Option<Outcome
 
 /// What a task without the consent ends with: the plan, the estimate, and how to consent.
 pub fn refused(plan: &SlowPlan) -> String {
-    format!("not started: {} would run with {} (estimated: {}). This may take a very long time. Re-run with --accept-slow to proceed.",
-            plan.model, plan.strategy_label, plan.estimate_display)
+    format!("not started: {} would run with {} ({}). This may take a very long time. Re-run with --accept-slow to proceed.",
+            plan.model, plan.plan_words(), plan.estimate_words())
 }

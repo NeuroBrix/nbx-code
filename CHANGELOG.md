@@ -6,11 +6,19 @@ release it comes before, which names it with its date.
 
 ## 0.1.2 (2026-12-03)
 
+- **Adding at the end of a file needs no line count.** `insert`'s `after_line` is optional: left out, the text goes
+  at the end of the file (0 is the top, N after line N); `read` closes with `(end of file: N lines)`. Two coding
+  models counted the last line one short and split the function before it; in a Python file, an insert that would cut an
+  indented block in two is refused by name with the line to give instead, and nothing is written.
 - **The calls mode follows what the server holds.** Without `--calls`, NBX Code reads the server's `/v1/models`
   once at the start: a server that lists `tool_choice` "required" for the model (`neurobrix serve` does, shaping each
   call with its grammar) runs every turn as a call; any other server runs `--calls auto`. A setting always wins. With
   `--calls auto`, Qwen2.5-Coder-7B-Instruct wrote its first call as a JSON block in its text, and nothing ran. The
-  session's header records the mode and where it came from; `--continue` and `verify` take it from there.
+  session's header records the mode and where it came from; `--continue` and `verify` take it from there. A model
+  the list does not name is read from the list's only entry, never from another model's (the effort choice too).
+- **A very slow plan says which engine strategy runs and when there is no estimate:** `…, engine strategy zero3` when
+  the server's label does not name it (two of the engine's strategies share one label), and `no estimate from the
+  server` in place of `estimated unknown`, in the chat's question and in the refusal of `exec`.
 - **A very slow plan is asked about, never started in silence.** A NeuroBrix server that would run a model with its
   weights streamed from system RAM or on the CPU alone although the machine has an accelerator, or with an estimate of
   an hour or more (or an unknown one that is at least an hour), answers `409
@@ -25,6 +33,10 @@ release it comes before, which names it with its date.
   of the environment `neurobrix` belongs to, then the engine's own `neurobrix setup`; pip's own settings (`PIP_FIND_LINKS`, `PIP_PRE`) apply. An engine installed before
   is brought up to date; when pip cannot install it, nothing else runs and the command ends with pip's code. The wheel
   `nbx-code` now depends on `neurobrix>=0.7.10`.
+- **The line numbers of `read` never end up in a file.** `read` shows each line after its number and a tab; a text
+  given to `replace` or `insert` (or `edit`) whose adjacent lines carry those numbers is refused by name when the
+  file's own lines do not (a table with an id column takes them), nothing changes, and the model writes the lines
+  again without them. The tool descriptions say it too.
 
 ## 0.1.1 (2026-12-02)
 
