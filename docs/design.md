@@ -1889,8 +1889,20 @@ line N as the read view numbers it. The descriptions say it in one line ("omit `
 file"). It is the full set's one optional argument: leaving it out has a meaning of its own, so a forced call that
 leaves it out does what it says (`spec`'s `optional`). The read view (`read`, and `edit`'s `view`, one function)
 closes with `(end of file: N lines)`, so a model that counts sees the last number. A file whose last line has no
-newline gets one before a text added at its end. No magic number (`-1` means "before the last" to a Python reader)
+newline gets one before a text added at its end.
+
+The live run that followed (the same file, both wordings) showed it was not enough for Qwen2.5-Coder-7B: it read
+`(end of file: 2 lines)` with the new description and still asked after line 1. So in a Python file (`.py`, `.pyi`, or a
+`#!` line naming python) the insert also refuses to cut a block in two: when the text's first line is less indented
+than the line right after the place asked, that line's block (its more indented lines, and the blank lines between
+them) would be split, and the text goes after that block; the result says it ("inserted after line 2 of stats.py
+(after line 1 would have split the block of lines 2-2)"). Only Python, where such a split can never be valid code:
+in C, Go or a shell script a line at column 0 inside a block is often meant (`#ifdef`, a label, a heredoc's end) and
+is written where asked. A text as indented as the block goes where it was asked, and the block ends at the next line
+as little indented as the text. No magic number (`-1` means "before the last" to a Python reader)
 and no second tool. Tests (seen red first): left out, 0 and N; the marker, also after a last line without its
-newline; the full set's schemas require every argument but this one. The proof that the two models now add at the end
+newline; the full set's schemas require every argument but this one; the two recorded calls (Qwen2.5, Qwen3)
+replayed land after `mean`, a text as indented as the block stays where asked, the next function is not entered, a
+`#!` python script counts; a C file's `#ifdef` at column 0 inside a function is written as asked. The proof that the two models now add at the end
 is a live run of each.
 
