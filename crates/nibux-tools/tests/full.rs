@@ -102,6 +102,29 @@ fn read_create_replace_insert_work_and_refuse_by_name() {
     assert!(refused(&mut tools, "create", json!({"path": ".git/hooks/x", "text": "y\n"})).starts_with("create:"), "the sandbox keeps .git read-only");
 }
 
+/// Recorded from a model: after a `read`, its `insert` carried the view's own `N<TAB>` numbers, and they were written
+/// into the file. Lines that carry the view's numbering (two adjacent lines numbered N, N+1) are refused by name, for
+/// every text the editor writes or looks for, and nothing is changed; the numbers are never stripped behind the model's back.
+#[test]
+fn a_text_carrying_the_read_views_numbers_is_refused_by_name_and_nothing_changes() {
+    let (project, mut tools) = world("view-numbers");
+    let before = fs::read_to_string(project.join("src/cart.py")).unwrap();
+    let recorded = "\n3\ndef median(xs):\n4\t    sorted_xs = sorted(xs)\n5\t    n = len(sorted_xs)\n6\t    if n % 2 == 1:\n\
+                    7\t        return sorted_xs[n // 2]\n8\t    else:\n9\t        return (sorted_xs[n // 2 - 1] + sorted_xs[n // 2]) / 2\n";
+    let said = refused(&mut tools, "insert", json!({"path": "src/cart.py", "after_line": 2, "text": recorded}));
+    assert!(said.starts_with("insert: ") && said.contains("numbers the read view adds"), "{said}");
+    let numbered = "1\tdef total(x):\n2\t    return x - 10\n";
+    assert!(refused(&mut tools, "replace", json!({"path": "src/cart.py", "old": numbered, "new": "x\n"})).contains("numbers the read view adds"));
+    assert!(refused(&mut tools, "replace", json!({"path": "src/cart.py", "old": "x - 10", "new": "7\ta\n8\tb\n"})).contains("`new`"));
+    assert!(refused(&mut tools, "create", json!({"path": "src/new.py", "text": numbered})).contains("`text`"));
+    assert_eq!(fs::read_to_string(project.join("src/cart.py")).unwrap(), before);
+    assert!(!project.join("src/new.py").exists());
+    // what is not the view's numbering is written as given: one numbered line, numbers that do not follow, no tab
+    ok(&mut tools, "create", json!({"path": "src/a.tsv", "text": "1\tone\n3\tthree\n"}));
+    ok(&mut tools, "create", json!({"path": "src/b.txt", "text": "1 one\n2 two\n"}));
+    ok(&mut tools, "insert", json!({"path": "src/cart.py", "after_line": 0, "text": "7\tone line\n"}));
+}
+
 #[test]
 fn find_lists_matching_paths_across_directories_and_never_inside_git_or_the_journals() {
     let (_, mut tools) = world("find");

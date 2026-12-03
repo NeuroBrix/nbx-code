@@ -20,7 +20,8 @@ fn spec(name: &'static str, description: &'static str, properties: Value, effect
 pub(crate) fn specs() -> Vec<ToolSpec> {
     let s = json!({"type": "string"});
     vec![
-        spec("read", "Read a text file of the project, its lines numbered (path relative to the project).",
+        spec("read", "Read a text file of the project, its lines numbered (path relative to the project). The numbers \
+                      and the tab after them are the view's, not the file's: never write them back.",
              json!({"path": s}), Effect::ReadsOnly, true),
         spec("create", "Create a new text file of the project from `text`; never writes over an existing file.",
              json!({"path": s, "text": s}), Effect::Writes, true),

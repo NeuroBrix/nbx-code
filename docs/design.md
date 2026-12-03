@@ -494,6 +494,16 @@ filters in our code with the rules' `glob`; `search` is a confined `grep -rnF` w
 out. Outputs are bounded like every tool's, and a bounded output says how much was left out.
 `read`, `create`, `replace`, `insert` reuse the minimal editor's functions: one writer, one reader.
 
+**The view's numbers are never written.** `read` (and `edit`'s `view`) shows each line after its number and a tab. A
+live run had a model copy them: its `insert` text was the function with `4<TAB>`, `5<TAB>`, … before each line, and
+they landed in the file. Every text the editor takes (`text`, `old`, `new`; one check, `edit::given`, for the minimal
+and the full set alike) is refused by name when two adjacent lines carry that numbering (N, then N+1): nothing
+changes and the model writes the lines again without them. Never stripped in silence: what is written is what the
+model wrote. One numbered line, numbers that do not follow, or a space instead of the tab are written as given; a
+text whose own data is numbered that way is written with the shell, which the refusal says. Test (seen red first,
+with the recorded call): the refusal for insert, replace's `old` and `new`, and create, the file unchanged; the three
+look-alikes written.
+
 **Choosing.** `--tools minimal|full`; the session's first event records the set and `verify` takes it from there.
 `minimal` was the default until the live run of §17 made `full` the default.
 
