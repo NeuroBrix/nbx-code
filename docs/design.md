@@ -1511,8 +1511,8 @@ each replay now has its own.
 | `none` | nothing; said on screen: `effort high is not sent: effort_param none (…); the server decides how long the model thinks` |
 
 **Which way.** The setting always wins. Without it, the front door (`crates/nibux/src/effort.rs`, once at the
-session's start, and only when an effort is asked) reads the server's `/v1/models` (`HttpTransport::owned_by`: the
-entry with the model's id, else the first) and chooses from its `owned_by`: `vllm`, `sglang`, `llamacpp` →
+session's start, and only when an effort is asked) reads the server's `/v1/models` (`HttpTransport::model_entry`
+through `listed`: the entry with the model's id, else the first) and chooses from its `owned_by`: `vllm`, `sglang`, `llamacpp` →
 `chat_template_kwargs`; `neurobrix` → `none`, said on screen (serve takes `chat_template_kwargs` since 0.7.4, but
 only for a model whose template declares the key, and refuses it by name otherwise, the first turn failing: measured
 on macOS with a granite model; `/v1/models` does not say the template's keys, so nibux cannot choose per model:
@@ -1857,7 +1857,7 @@ Measured, side by side on the same request (nibux's own first request, captured)
 So the calls mode a person does not set follows what the server says it holds: `neurobrix serve` lists, in each
 `/v1/models` entry, the `tool_choice` values it enforces for the model (`required` when the template declares a
 tool-call format and its grammar engine is installed). nibux reads the model's entry once at the session's start
-(`HttpTransport::model_entry`, the brick `owned_by` reads too): `required` there, `auto` otherwise; a setting always
+(`HttpTransport::model_entry`, the one read the effort's `owned_by` takes too): `required` there, `auto` otherwise; a setting always
 wins. The header records the mode (`calls`) and where it came from (`calls_from`: `setting`, `server`, or why `auto`
 was taken); a continued session and `verify` take the header's. It keys on what the server declares, never on its
 name. Reading a fenced JSON block as a call was not done: a format the template does not declare, and it would run
@@ -1875,3 +1875,16 @@ label and the estimate are still the server's, never a figure of nibux's own. `S
 **Tests** (seen red first). Zero3 is named after its label. A label that already names the strategy is said once. An
 unknown estimate is said as none, and a known one as `estimated …`. The refusal of `exec` carries both, and the
 chat's question takes the estimate in words.
+
+## 42. The server's list is read before the session's first program (2026-12-03)
+
+A session's start reads the model's `/v1/models` entry once (`listed::at_start`), right after its transport is made
+and BEFORE its first program starts (its MCP servers, then its SessionStart hooks); the effort's way and the calls
+mode both read that one entry (two reads were one each). Found on Windows CI: the read ran after the MCP servers had
+started and before the chat counts Ctrl-C (`watch_interrupts`); a refused connection takes about 2 s there, and a
+Ctrl-C in that time was lost, the chat then ending at the end of its input. On Unix the same Ctrl-C would end the
+process with its servers running. During the read there is now nothing to stop, and a Ctrl-C at the trust question
+still ends the process as before. Counting Ctrl-C from the chat's very start was not done: it would hold a Ctrl-C at
+the trust question, and `exec` has no watcher. A change of effort during the chat reads the list then.
+`HttpTransport::owned_by` had no caller left and is removed. Test (seen red first): a server that holds the list
+unanswered; no MCP server runs meanwhile.

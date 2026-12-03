@@ -296,11 +296,12 @@ fn the_models_list_says_who_serves_the_model() {
         let (url, rx) = serve(move |s| {
             let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len()).as_bytes());
         });
-        assert_eq!(HttpTransport::new(&url, None, quick()).unwrap().owned_by(model).unwrap().as_deref(), owner, "{model}");
+        let entry = HttpTransport::new(&url, None, quick()).unwrap().model_entry(model).unwrap();
+        assert_eq!(entry.as_ref().and_then(|e| e["owned_by"].as_str()), owner, "{model}");
         assert!(rx.recv().unwrap().0.starts_with("GET /v1/models HTTP/1.1"));
     }
     let (url, _) = serve(|s| { let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found"); });
-    assert!(HttpTransport::new(&url, None, quick()).unwrap().owned_by("m").is_err(), "a server without the list says so");
+    assert!(HttpTransport::new(&url, None, quick()).unwrap().model_entry("m").is_err(), "a server without the list says so");
 }
 
 /// The answer ends at its end marker (`data: [DONE]`): what the connection does after it is not waited for. A server

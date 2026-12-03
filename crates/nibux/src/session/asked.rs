@@ -102,7 +102,8 @@ impl Session {
             return None;
         }
         let asked = Options { effort: Some(effort), model: Some(self.current.model.clone()), ..options.clone() };
-        let resolved = crate::effort::resolve(&asked, &self.transport);
+        let entry = asked.effort_param.is_none().then(|| crate::listed::entry(&self.transport, &self.current.model));
+        let resolved = crate::effort::resolve(&asked, entry.as_ref());
         self.current.thinking = resolved.thinking;
         resolved.note
     }
