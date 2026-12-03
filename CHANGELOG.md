@@ -32,6 +32,10 @@ release it comes before, which names it with its date.
   of the environment `neurobrix` belongs to, then the engine's own `neurobrix setup`; pip's own settings (`PIP_FIND_LINKS`, `PIP_PRE`) apply. An engine installed before
   is brought up to date; when pip cannot install it, nothing else runs and the command ends with pip's code. The wheel
   `nbx-code` now depends on `neurobrix>=0.7.10`.
+- **The line numbers of `read` never end up in a file.** `read` shows each line after its number and a tab; a text
+  given to `replace` or `insert` (or `edit`) whose adjacent lines carry those numbers is refused by name when the
+  file's own lines do not (a table with an id column takes them), nothing changes, and the model writes the lines
+  again without them. The tool descriptions say it too.
 
 ## 0.1.1 (2026-12-02)
 

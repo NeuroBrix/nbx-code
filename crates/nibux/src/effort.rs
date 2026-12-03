@@ -2,7 +2,8 @@
 //! at the session's start, into the way this server takes it. The setting always wins; without it, the server's
 //! `/v1/models` `owned_by` chooses; a server that names nobody gets `reasoning_effort`, the OpenAI way.
 use crate::args::Options;
-use nibux_api::{Effort, EffortParam, HttpTransport, Thinking};
+use crate::listed::Entry;
+use nibux_api::{Effort, EffortParam, Thinking};
 
 /// The thinking a session sends, where its way came from (for the header), and what to say on screen.
 #[derive(Debug, Clone, PartialEq)]
@@ -13,17 +14,19 @@ pub(crate) struct Resolved {
     pub(crate) note: Option<String>,
 }
 
-/// The effort asked, in this server's way. `--effort server` (the default) asks nothing and reads nothing.
-pub(crate) fn resolve(options: &Options, transport: &HttpTransport) -> Resolved {
+/// The effort asked, in this server's way. `--effort server` (the default) asks nothing. `entry`: the model's
+/// `/v1/models` entry (`listed`), read when the way is not set.
+pub(crate) fn resolve(options: &Options, entry: Option<&Entry>) -> Resolved {
     let Some(effort) = options.effort else {
         return Resolved { thinking: None, from: None, note: None };
     };
     let (param, from) = match options.effort_param {
         Some(param) => (param, "setting".to_string()),
-        None => match transport.owned_by(options.model.as_deref().unwrap_or("")) {
-            Ok(Some(owner)) => (for_owner(&owner), format!("owned_by {owner}")),
-            Ok(None) => (EffortParam::ReasoningEffort, "default (the server's /v1/models names no owner)".to_string()),
-            Err(why) => (EffortParam::ReasoningEffort, format!("default (the server's /v1/models could not be read: {why})")),
+        None => match entry.map(|e| e.as_ref().map(|e| e.as_ref().and_then(|e| e["owned_by"].as_str()))) {
+            Some(Ok(Some(owner))) => (for_owner(owner), format!("owned_by {owner}")),
+            Some(Ok(None)) => (EffortParam::ReasoningEffort, "default (the server's /v1/models names no owner)".to_string()),
+            Some(Err(why)) => (EffortParam::ReasoningEffort, format!("default (the server's /v1/models could not be read: {why})")),
+            None => (EffortParam::ReasoningEffort, "default (the server's /v1/models was not read)".to_string()),
         },
     };
     let note = match param {
