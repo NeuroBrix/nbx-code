@@ -5,7 +5,7 @@ The command is `nibux`. It is one Rust binary: no Node, no Python, no cloud acco
 It talks to any OpenAI-compatible chat server, first of all [NeuroBrix](https://github.com/NeuroBrix/neurobrix)'s
 `neurobrix serve`, and it runs every command inside a sandbox the operating system enforces.
 
-> **Status: 0.1.1,** on PyPI ([nbx-code](https://pypi.org/project/nbx-code/) and
+> **Status: 0.1.2,** on PyPI ([nbx-code](https://pypi.org/project/nbx-code/) and
 > [nibux](https://pypi.org/project/nibux/)) and on the project's
 > [GitHub release](https://github.com/NeuroBrix/nbx-code/releases/latest) (wheels and binaries, each with its
 > SHA-256). Linux, macOS and native Windows (x86_64 and arm64) are supported; on Windows the release also has a zip
@@ -521,10 +521,10 @@ NBX Code never runs a command without a sandbox.
 
 ## Status and known limits
 
-NBX Code is at 0.1.1 ([CHANGELOG.md](CHANGELOG.md) says what each release brings), on PyPI and on the project's
+NBX Code is at 0.1.2 ([CHANGELOG.md](CHANGELOG.md) says what each release brings), on PyPI and on the project's
 GitHub release.
 
-Known limits of 0.1.1:
+Known limits of 0.1.2:
 - No web tool and no git tool: git runs through `shell`, and `.git` stays read-only.
 - Permission rules come from files only.
 - Subagents run one at a time, and their steps are not shown live (they are in their journal).

@@ -4,9 +4,7 @@ Each release has a section here; its text is the release's notes on GitHub (`.gi
 section of the tag's version and refuses one still marked unreleased). A release candidate takes the section of the
 release it comes before, which names it with its date.
 
-## 0.1.2 (unreleased)
-
-Release candidate 0.1.2rc1 (2026-12-03): to try before the release; not on PyPI.
+## 0.1.2 (2026-12-03)
 
 - **A very slow plan is asked about, never started in silence.** A NeuroBrix server that would run a model with its
   weights streamed from system RAM or on the CPU alone although the machine has an accelerator, or with an estimate of
