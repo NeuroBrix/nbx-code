@@ -1895,14 +1895,18 @@ The live run that followed (the same file, both wordings) showed it was not enou
 `(end of file: 2 lines)` with the new description and still asked after line 1. So in a Python file (`.py`, `.pyi`, or a
 `#!` line naming python) the insert also refuses to cut a block in two: when the text's first line is less indented
 than the line right after the place asked, that line's block (its more indented lines, and the blank lines between
-them) would be split, and the text goes after that block; the result says it ("inserted after line 2 of stats.py
-(after line 1 would have split the block of lines 2-2)"). Only Python, where such a split can never be valid code:
+them) would be split, and the insert is refused by name with the exact fix, nothing written ("after line 1 would
+split the block of `def mean(xs):` (lines 1-2) in stats.py: insert after line 2, or omit `after_line` to add at the
+end of the file"). Refused, never moved: as with the view's numbers (§16), what is written is what the model asked
+(placing it after the block, with the result saying so, was built first and replaced by this). Only Python, where
+such a split can never be valid code:
 in C, Go or a shell script a line at column 0 inside a block is often meant (`#ifdef`, a label, a heredoc's end) and
 is written where asked. A text as indented as the block goes where it was asked, and the block ends at the next line
 as little indented as the text. No magic number (`-1` means "before the last" to a Python reader)
 and no second tool. Tests (seen red first): left out, 0 and N; the marker, also after a last line without its
 newline; the full set's schemas require every argument but this one; the two recorded calls (Qwen2.5, Qwen3)
-replayed land after `mean`, a text as indented as the block stays where asked, the next function is not entered, a
-`#!` python script counts; a C file's `#ifdef` at column 0 inside a function is written as asked. The proof that the two models now add at the end
+replayed are refused with that text and nothing written, the fix it names lands after `mean`, a text as indented as
+the block stays where asked, the block named stops before the next function, a `#!` python script counts; a C
+file's `#ifdef` at column 0 inside a function is written as asked. The proof that the two models now add at the end
 is a live run of each.
 

@@ -80,7 +80,13 @@ pub(crate) fn insert(context: &Context, path: &str, arguments: &Value, who: &str
     if asked > lines.len() {
         return Err(ToolResult::error(format!("{who}: {path} has {} lines; `after_line` {asked} is past its end; nothing changed", lines.len())));
     }
-    let after = if python(path, &content) { past_the_block(&lines, asked, new) } else { asked };
+    if let Some(end) = python(path, &content).then(|| splits_a_block(&lines, asked, new)).flatten() {
+        let start = asked.max(1);
+        return Err(ToolResult::error(format!(
+            "{who}: after line {asked} would split the block of `{}` (lines {start}-{end}) in {path}: insert after line {end}, \
+             or omit `after_line` to add at the end of the file; nothing changed", lines[start - 1].trim())));
+    }
+    let after = asked;
     // a last line without its newline gets one before a text that follows it: the text starts on a line of its own
     let ended = lines.last().map(|last| format!("{last}{}", endings.of_file("\n")));
     if after == lines.len() && after > 0 && !content.ends_with('\n') {
@@ -88,34 +94,30 @@ pub(crate) fn insert(context: &Context, path: &str, arguments: &Value, who: &str
     }
     lines.insert(after, new);
     let changed = lines.concat();
-    let said = if after == asked {
-        format!("inserted after line {after} of {path}:")
-    } else {
-        format!("inserted after line {after} of {path} (after line {asked} would have split the block of lines {}-{after}):", asked + 1)
-    };
+    let said = format!("inserted after line {after} of {path}:");
     write(context, path, &changed, false, who)
         .map(|()| crate::hunk::hunk(&said, &as_lf(&content), &as_lf(&changed), after, 0, new.lines().count().max(1)))
 }
 
 /// Whether a file is Python (`.py`, `.pyi`, or a `#!` line naming python): there, and only there, a text that starts
-/// less indented than the block it lands in can never be valid code, so `past_the_block` applies. Elsewhere a line at
+/// less indented than the block it lands in can never be valid code, so `splits_a_block` is checked. Elsewhere a line at
 /// column 0 inside a block is often meant (C's `#ifdef`, a label, a heredoc's end) and is written where asked.
 fn python(path: &str, content: &str) -> bool {
     let extension = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("");
     matches!(extension, "py" | "pyi") || content.lines().next().is_some_and(|first| first.starts_with("#!") && first.contains("python"))
 }
 
-/// Where a text asked after line `after` of a Python file goes: there, unless its first line is less indented than
-/// the line that follows, which it would cut from its block (a function's body from its `def`); then after that block,
-/// its more indented lines and the blank lines between them. Seen with two model families adding a function to a file
-/// that ends in code: both asked after the `def` line, Qwen2.5 even with the end of the file shown and `after_line`
-/// optional.
-fn past_the_block(lines: &[&str], after: usize, text: &str) -> usize {
+/// Whether a text asked after line `after` of a Python file would cut a block in two: its first line is less indented
+/// than the line that follows, which it would cut from its block (a function's body from its `def`). Then the line
+/// the block ends at (its more indented lines and the blank lines between them), for the refusal to name; the text is
+/// never moved behind the model's back. Seen with two model families adding a function to a file that ends in code:
+/// both asked after the `def` line, Qwen2.5 even with the end of the file shown and `after_line` optional.
+fn splits_a_block(lines: &[&str], after: usize, text: &str) -> Option<usize> {
     let indent = |line: &str| line.len() - line.trim_start_matches([' ', '\t']).len();
-    let Some(first) = text.lines().find(|line| !line.trim().is_empty()) else { return after };
+    let first = text.lines().find(|line| !line.trim().is_empty())?;
     let deeper = |line: &str| !line.trim().is_empty() && indent(line) > indent(first);
     if !lines.get(after).is_some_and(|line| deeper(line)) {
-        return after;
+        return None;
     }
     let mut end = after;
     for (at, line) in lines.iter().enumerate().skip(after) {
@@ -125,7 +127,7 @@ fn past_the_block(lines: &[&str], after: usize, text: &str) -> usize {
             break;
         }
     }
-    end
+    Some(end)
 }
 
 /// A file's line endings: every line ending with CR LF (common on Windows), or anything else (taken as it is).

@@ -184,34 +184,39 @@ fn insert_without_after_line_adds_at_the_end_and_the_read_view_marks_the_end() {
 
 /// Recorded live from two model families (Qwen2.5-Coder-7B, Qwen3-Coder-30B), asked to add a function to a file that
 /// ends in code: both read lines 1-2, then asked to insert after line 1, the `def` line, which split `mean` — Qwen2.5
-/// even with `after_line` optional and the view's `(end of file: 2 lines)`. A text that starts less indented than the
-/// line after the place asked would split that line's block: it is placed after the block, and the result says so.
+/// even with `after_line` optional and the view's `(end of file: 2 lines)`. In a Python file, a text that starts less
+/// indented than the line after the place asked would split that line's block: refused by name with the exact fix,
+/// nothing written (never moved behind the model's back).
 #[test]
-fn an_insert_that_would_split_an_indented_block_lands_after_it_and_says_so() {
+fn an_insert_that_would_split_a_python_block_is_refused_with_the_fix() {
     let (project, mut tools) = world("split");
     let mean = "def mean(xs):\n    return sum(xs) / len(xs)\n";
     let recorded = [
         "\ndef median(xs):\n    sorted_xs = sorted(xs)\n    n = len(sorted_xs)\n    if n % 2 == 1:\n        return sorted_xs[n // 2]\n    else:\n        return (sorted_xs[n // 2 - 1] + sorted_xs[n // 2]) / 2\n",
         "def median(xs):\n    sorted_xs = sorted(xs)\n    n = len(sorted_xs)\n    if n % 2 == 0:\n        return (sorted_xs[n//2 - 1] + sorted_xs[n//2]) / 2\n    else:\n        return sorted_xs[n//2]\n",
     ];
+    fs::write(project.join("stats.py"), mean).unwrap();
     for text in recorded {
-        fs::write(project.join("stats.py"), mean).unwrap();
-        let said = ok(&mut tools, "insert", json!({"after_line": 1, "path": "stats.py", "text": text}));
-        assert_eq!(fs::read_to_string(project.join("stats.py")).unwrap(), format!("{mean}{text}"), "after mean, whole");
-        assert!(said.starts_with("inserted after line 2 of stats.py (after line 1 would have split the block of lines 2-2):"), "{said}");
+        let said = refused(&mut tools, "insert", json!({"after_line": 1, "path": "stats.py", "text": text}));
+        assert_eq!(said, "insert: after line 1 would split the block of `def mean(xs):` (lines 1-2) in stats.py: insert after line 2, \
+                          or omit `after_line` to add at the end of the file; nothing changed");
+        assert_eq!(fs::read_to_string(project.join("stats.py")).unwrap(), mean, "nothing written");
     }
+    // the fix the refusal names lands after mean
+    ok(&mut tools, "insert", json!({"after_line": 2, "path": "stats.py", "text": recorded[1]}));
+    assert_eq!(fs::read_to_string(project.join("stats.py")).unwrap(), format!("{mean}{}", recorded[1]));
     // a text as indented as the block goes where it was asked: inside it
     fs::write(project.join("stats.py"), mean).unwrap();
     ok(&mut tools, "insert", json!({"after_line": 1, "path": "stats.py", "text": "    xs = list(xs)\n"}));
     assert_eq!(fs::read_to_string(project.join("stats.py")).unwrap(), "def mean(xs):\n    xs = list(xs)\n    return sum(xs) / len(xs)\n");
-    // the block ends at the first line as little indented as the text: the next function is not entered
+    // the block named ends at the first line as little indented as the text: the next function is not counted in
     fs::write(project.join("m.py"), "def a():\n    return 1\n\ndef b():\n    return 2\n").unwrap();
-    ok(&mut tools, "insert", json!({"after_line": 1, "path": "m.py", "text": "def c():\n    return 3\n"}));
-    assert_eq!(fs::read_to_string(project.join("m.py")).unwrap(), "def a():\n    return 1\ndef c():\n    return 3\n\ndef b():\n    return 2\n");
+    assert!(refused(&mut tools, "insert", json!({"after_line": 1, "path": "m.py", "text": "def c():\n    return 3\n"}))
+        .contains("the block of `def a():` (lines 1-2) in m.py: insert after line 2,"));
     // a Python script known by its `#!` line, without the extension, is Python too
     fs::write(project.join("tool"), "#!/usr/bin/env python3\ndef main():\n    pass\n").unwrap();
-    ok(&mut tools, "insert", json!({"after_line": 2, "path": "tool", "text": "def other():\n    pass\n"}));
-    assert_eq!(fs::read_to_string(project.join("tool")).unwrap(), "#!/usr/bin/env python3\ndef main():\n    pass\ndef other():\n    pass\n");
+    assert!(refused(&mut tools, "insert", json!({"after_line": 2, "path": "tool", "text": "def other():\n    pass\n"}))
+        .contains("insert after line 3,"));
 }
 
 /// Only Python: in C (or Go, or a shell script) a line at column 0 inside a block is often meant — an `#ifdef`, a
