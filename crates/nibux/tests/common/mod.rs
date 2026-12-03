@@ -72,11 +72,82 @@ pub fn interruptible(command: &mut Command) -> &mut Command {
 ///   (`examples/console_ctrl_c.rs`): the same event a person's Ctrl-C raises there.
 pub fn interrupt(started: &std::process::Child) {
     let pid = nibux_pid(started.id()).to_string();
-    #[cfg(unix)]
-    let sent = Command::new("/bin/kill").args(["-INT", &pid]).output().unwrap();
-    #[cfg(windows)]
-    let sent = Command::new(example("console_ctrl_c")).arg(&pid).output().unwrap();
-    assert!(sent.status.success(), "Ctrl-C to {pid}: {}", String::from_utf8_lossy(&sent.stderr));
+    let asked = std::time::Instant::now();
+    loop {
+        #[cfg(unix)]
+        let sent = Command::new("/bin/kill").args(["-INT", &pid]).output().unwrap();
+        #[cfg(windows)]
+        let sent = Command::new(example("console_ctrl_c")).arg(&pid).output().unwrap();
+        if sent.status.success() {
+            return;
+        }
+        let why = String::from_utf8_lossy(&sent.stderr).to_string();
+        // Windows: a console just made, or still raising the previous event, can refuse the attach for a moment
+        // ("the handle is invalid", os error 6): asked again, within a bound
+        if cfg!(windows) && why.contains("os error 6") && asked.elapsed() < std::time::Duration::from_secs(10) {
+            thread::sleep(std::time::Duration::from_millis(100));
+            continue;
+        }
+        panic!("Ctrl-C to {pid}: {why}");
+    }
+}
+
+/// What a child writes on its standard output, read as it comes on a thread of its own: a test waits for the sign of
+/// the state it needs, within a bound, never a fixed time a slow runner can outlast.
+pub struct Said {
+    text: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    reader: thread::JoinHandle<()>,
+}
+
+impl Said {
+    /// The child's standard output (piped), read from now on.
+    pub fn of(child: &mut std::process::Child) -> Said {
+        let mut out = child.stdout.take().expect("the child's standard output is piped");
+        let text = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = text.clone();
+        let reader = thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            while let Ok(n @ 1..) = out.read(&mut chunk) {
+                kept.lock().unwrap().extend_from_slice(&chunk[..n]);
+            }
+        });
+        Said { text, reader }
+    }
+
+    /// What it has said so far.
+    pub fn so_far(&self) -> String {
+        String::from_utf8_lossy(&self.text.lock().unwrap()).to_string()
+    }
+
+    /// Waits until what it has said `holds`, at most `within`; the test fails by `sign`'s name otherwise.
+    pub fn wait_until(&self, sign: &str, holds: impl Fn(&str) -> bool, within: std::time::Duration) {
+        let started = std::time::Instant::now();
+        while !holds(&self.so_far()) {
+            assert!(started.elapsed() < within, "{sign}: not seen within {within:?}; said: {}", self.so_far());
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    /// All it said, once its standard output closed.
+    pub fn all(self) -> String {
+        self.reader.join().unwrap();
+        String::from_utf8_lossy(&self.text.lock().unwrap()).to_string()
+    }
+}
+
+/// The child's exit, waited for at most `within`: killed and failed by name past it, never a test that hangs.
+pub fn ended(child: &mut std::process::Child, within: std::time::Duration) -> std::process::ExitStatus {
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if started.elapsed() > within {
+            let _ = child.kill();
+            panic!("the child did not end within {within:?}");
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 /// An example of this package, built by cargo with the tests (`cargo build --examples` before the tests alone).
