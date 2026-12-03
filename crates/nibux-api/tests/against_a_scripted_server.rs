@@ -287,11 +287,13 @@ fn the_thinking_asked_is_sent_in_the_words_of_its_way_and_recorded_as_sent() {
     }
 }
 
-/// Who the server says serves the model (`/v1/models`): the entry with its id, else the first.
+/// Who the server says serves the model (`/v1/models`): the entry with its id; a name the list does not hold is
+/// read from the list's only entry (a server of one model, named otherwise), never from another model's entry.
 #[test]
 fn the_models_list_says_who_serves_the_model() {
-    let list = json!({"object": "list", "data": [{"id": "a", "owned_by": "vllm"}, {"id": "m", "owned_by": "llamacpp"}]}).to_string();
-    for (model, owner) in [("m", Some("llamacpp")), ("unlisted", Some("vllm"))] {
+    let two = json!({"object": "list", "data": [{"id": "a", "owned_by": "vllm"}, {"id": "m", "owned_by": "llamacpp"}]}).to_string();
+    let one = json!({"object": "list", "data": [{"id": "a", "owned_by": "vllm"}]}).to_string();
+    for (list, model, owner) in [(&two, "m", Some("llamacpp")), (&two, "unlisted", None), (&one, "unlisted", Some("vllm"))] {
         let text = list.clone();
         let (url, rx) = serve(move |s| {
             let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len()).as_bytes());
