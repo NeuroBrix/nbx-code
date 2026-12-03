@@ -57,7 +57,8 @@ fn the_full_set_is_the_shell_and_one_tool_per_action_each_requiring_every_argume
         let properties: Vec<&String> = spec.parameters["properties"].as_object().unwrap().keys().collect();
         let required: Vec<&str> = spec.parameters["required"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         for p in &properties {
-            assert!(required.contains(&p.as_str()), "{}: `{p}` is not required — a forced call could leave it out", spec.name);
+            let optional = spec.name == "insert" && p.as_str() == "after_line";        // left out: the end of the file
+            assert!(optional || required.contains(&p.as_str()), "{}: `{p}` is not required — a forced call could leave it out", spec.name);
         }
         assert_eq!(spec.parameters["additionalProperties"], false, "{}", spec.name);
     }
@@ -78,6 +79,9 @@ fn every_argument_a_tool_reads_is_one_its_schema_requires() {
     for (name, arguments) in whole {
         let required = &specs.iter().find(|s| s.name == name).unwrap().parameters["required"];
         for key in arguments.as_object().unwrap().keys() {
+            if name == "insert" && key == "after_line" {
+                continue;                                                            // optional: the end of the file
+            }
             assert!(required.as_array().unwrap().contains(&json!(key)), "{name} reads `{key}`, which its schema does not require");
             let mut fewer = arguments.clone();
             fewer.as_object_mut().unwrap().remove(key);
@@ -90,7 +94,7 @@ fn every_argument_a_tool_reads_is_one_its_schema_requires() {
 #[test]
 fn read_create_replace_insert_work_and_refuse_by_name() {
     let (project, mut tools) = world("edits");
-    assert_eq!(ok(&mut tools, "read", json!({"path": "src/cart.py"})), "1\tdef total(x):\n2\t    return x - 10\n");
+    assert_eq!(ok(&mut tools, "read", json!({"path": "src/cart.py"})), "1\tdef total(x):\n2\t    return x - 10\n(end of file: 2 lines)");
     ok(&mut tools, "create", json!({"path": "src/new.py", "text": "x = 1\n"}));
     assert!(refused(&mut tools, "create", json!({"path": "src/new.py", "text": "y\n"})).contains("exists"));
     ok(&mut tools, "replace", json!({"path": "src/cart.py", "old": "x - 10", "new": "x * 0.9"}));
@@ -188,4 +192,75 @@ fn a_create_in_a_missing_folder_says_the_folder_is_missing_never_that_the_file_e
     ok(&mut tools, "create", json!({"path": "made.py", "text": "x\n"}));
     assert!(refused(&mut tools, "create", json!({"path": "made.py", "text": "y\n"})).contains("exists"), "a real one still is");
     assert_eq!(fs::read_to_string(p.join("made.py")).unwrap(), "x\n");
+}
+
+/// Two model families, adding a function to a file that ends in code, counted the last line one short and split the
+/// function before it. The end needs no count: `after_line` left out puts the text at the end of the file (0 the top,
+/// N after line N), and the read view closes with the file's end and its number of lines.
+#[test]
+fn insert_without_after_line_adds_at_the_end_and_the_read_view_marks_the_end() {
+    let (project, mut tools) = world("end");
+    let said = ok(&mut tools, "insert", json!({"path": "src/cart.py", "text": "\ndef tax(x):\n    return x * 0.2\n"}));
+    assert!(said.starts_with("inserted after line 2 of src/cart.py:"), "{said}");
+    assert_eq!(fs::read_to_string(project.join("src/cart.py")).unwrap(), "def total(x):\n    return x - 10\n\ndef tax(x):\n    return x * 0.2\n");
+    ok(&mut tools, "insert", json!({"path": "src/cart.py", "after_line": 0, "text": "# cart\n"}));
+    ok(&mut tools, "insert", json!({"path": "src/cart.py", "after_line": 3, "text": "# end of total\n"}));
+    assert_eq!(fs::read_to_string(project.join("src/cart.py")).unwrap(),
+               "# cart\ndef total(x):\n    return x - 10\n# end of total\n\ndef tax(x):\n    return x * 0.2\n");
+    // a last line without its newline: the view still ends with the marker on its own line, and an insert at the end
+    // starts on a line of its own
+    fs::write(project.join("bare.txt"), "one\ntwo").unwrap();
+    assert_eq!(ok(&mut tools, "read", json!({"path": "bare.txt"})), "1\tone\n2\ttwo\n(end of file: 2 lines)");
+    ok(&mut tools, "insert", json!({"path": "bare.txt", "text": "three\n"}));
+    assert_eq!(fs::read_to_string(project.join("bare.txt")).unwrap(), "one\ntwo\nthree\n");
+    assert!(refused(&mut tools, "insert", json!({"path": "bare.txt", "after_line": "end", "text": "x\n"})).contains("`after_line`"));
+}
+
+/// Recorded live from two model families (Qwen2.5-Coder-7B, Qwen3-Coder-30B), asked to add a function to a file that
+/// ends in code: both read lines 1-2, then asked to insert after line 1, the `def` line, which split `mean` — Qwen2.5
+/// even with `after_line` optional and the view's `(end of file: 2 lines)`. In a Python file, a text that starts less
+/// indented than the line after the place asked would split that line's block: refused by name with the exact fix,
+/// nothing written (never moved behind the model's back).
+#[test]
+fn an_insert_that_would_split_a_python_block_is_refused_with_the_fix() {
+    let (project, mut tools) = world("split");
+    let mean = "def mean(xs):\n    return sum(xs) / len(xs)\n";
+    let recorded = [
+        "\ndef median(xs):\n    sorted_xs = sorted(xs)\n    n = len(sorted_xs)\n    if n % 2 == 1:\n        return sorted_xs[n // 2]\n    else:\n        return (sorted_xs[n // 2 - 1] + sorted_xs[n // 2]) / 2\n",
+        "def median(xs):\n    sorted_xs = sorted(xs)\n    n = len(sorted_xs)\n    if n % 2 == 0:\n        return (sorted_xs[n//2 - 1] + sorted_xs[n//2]) / 2\n    else:\n        return sorted_xs[n//2]\n",
+    ];
+    fs::write(project.join("stats.py"), mean).unwrap();
+    for text in recorded {
+        let said = refused(&mut tools, "insert", json!({"after_line": 1, "path": "stats.py", "text": text}));
+        assert_eq!(said, "insert: after line 1 would split the block of `def mean(xs):` (lines 1-2) in stats.py: insert after line 2, \
+                          or omit `after_line` to add at the end of the file; nothing changed");
+        assert_eq!(fs::read_to_string(project.join("stats.py")).unwrap(), mean, "nothing written");
+    }
+    // the fix the refusal names lands after mean
+    ok(&mut tools, "insert", json!({"after_line": 2, "path": "stats.py", "text": recorded[1]}));
+    assert_eq!(fs::read_to_string(project.join("stats.py")).unwrap(), format!("{mean}{}", recorded[1]));
+    // a text as indented as the block goes where it was asked: inside it
+    fs::write(project.join("stats.py"), mean).unwrap();
+    ok(&mut tools, "insert", json!({"after_line": 1, "path": "stats.py", "text": "    xs = list(xs)\n"}));
+    assert_eq!(fs::read_to_string(project.join("stats.py")).unwrap(), "def mean(xs):\n    xs = list(xs)\n    return sum(xs) / len(xs)\n");
+    // the block named ends at the first line as little indented as the text: the next function is not counted in
+    fs::write(project.join("m.py"), "def a():\n    return 1\n\ndef b():\n    return 2\n").unwrap();
+    assert!(refused(&mut tools, "insert", json!({"after_line": 1, "path": "m.py", "text": "def c():\n    return 3\n"}))
+        .contains("the block of `def a():` (lines 1-2) in m.py: insert after line 2,"));
+    // a Python script known by its `#!` line, without the extension, is Python too
+    fs::write(project.join("tool"), "#!/usr/bin/env python3\ndef main():\n    pass\n").unwrap();
+    assert!(refused(&mut tools, "insert", json!({"after_line": 2, "path": "tool", "text": "def other():\n    pass\n"}))
+        .contains("insert after line 3,"));
+}
+
+/// Only Python: in C (or Go, or a shell script) a line at column 0 inside a block is often meant — an `#ifdef`, a
+/// label, the end of a heredoc — and is written exactly where it was asked.
+#[test]
+fn outside_python_a_line_at_column_zero_inside_a_block_is_written_where_asked() {
+    let (project, mut tools) = world("c-ifdef");
+    fs::write(project.join("f.c"), "int f(void) {\n    int x = 1;\n    return x;\n}\n").unwrap();
+    let said = ok(&mut tools, "insert", json!({"after_line": 2, "path": "f.c", "text": "#ifdef DEBUG\n    x = 2;\n#endif\n"}));
+    assert!(said.starts_with("inserted after line 2 of f.c:"), "{said}");
+    assert_eq!(fs::read_to_string(project.join("f.c")).unwrap(),
+               "int f(void) {\n    int x = 1;\n#ifdef DEBUG\n    x = 2;\n#endif\n    return x;\n}\n");
 }

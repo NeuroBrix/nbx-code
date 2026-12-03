@@ -11,7 +11,7 @@ pub(crate) fn spec() -> ToolSpec {
         description: "View or change a text file of the project (paths relative to the project). Actions: view \
                       (numbered lines: the numbers and the tab after them are the view's, never written back); create (a new file from `text`; never over an existing one); replace (`old` \
                       by `new`: `old` must be exactly one place in the file); insert (`text` after line \
-                      `after_line`, 0 for the top).",
+                      `after_line` as view numbers it, 0 for the top; omit `after_line` to add at the end of the file).",
         parameters: json!({"type": "object", "required": ["action", "path"], "additionalProperties": false,
             "properties": {"action": {"type": "string", "enum": ["view", "create", "replace", "insert"]},
                            "path": {"type": "string"}, "text": {"type": "string"}, "old": {"type": "string"},
@@ -67,21 +67,69 @@ pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &st
 
 pub(crate) fn insert(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
     text(arguments, "text", who)?;
-    let after = arguments.get("after_line").and_then(Value::as_u64)
-        .ok_or_else(|| ToolResult::error(format!("{who}: the argument `after_line` (an integer, 0 for the top) is required")))? as usize;
+    let asked = match arguments.get("after_line") {
+        None => None,
+        Some(number) => Some(number.as_u64().ok_or_else(|| ToolResult::error(format!(
+            "{who}: `after_line` is a line number as the view shows it (0 for the top); leave it out to add at the end of the file")))? as usize),
+    };
     let content = read(context, path, who)?;
-    let text = given(arguments, "text", who, &content)?;
-    let new = Endings::of(&content).of_file(text);
+    let written = given(arguments, "text", who, &content)?;
+    let endings = Endings::of(&content);
+    let new = endings.of_file(written);
     let new = new.as_str();
     let mut lines: Vec<&str> = content.split_inclusive('\n').collect();
-    if after > lines.len() {
-        return Err(ToolResult::error(format!("{who}: {path} has {} lines; `after_line` {after} is past its end; nothing changed", lines.len())));
+    let asked = asked.unwrap_or(lines.len());
+    if asked > lines.len() {
+        return Err(ToolResult::error(format!("{who}: {path} has {} lines; `after_line` {asked} is past its end; nothing changed", lines.len())));
+    }
+    if let Some(end) = python(path, &content).then(|| splits_a_block(&lines, asked, new)).flatten() {
+        let start = asked.max(1);
+        return Err(ToolResult::error(format!(
+            "{who}: after line {asked} would split the block of `{}` (lines {start}-{end}) in {path}: insert after line {end}, \
+             or omit `after_line` to add at the end of the file; nothing changed", lines[start - 1].trim())));
+    }
+    let after = asked;
+    // a last line without its newline gets one before a text that follows it: the text starts on a line of its own
+    let ended = lines.last().map(|last| format!("{last}{}", endings.of_file("\n")));
+    if after == lines.len() && after > 0 && !content.ends_with('\n') {
+        lines[after - 1] = ended.as_deref().unwrap_or_default();
     }
     lines.insert(after, new);
     let changed = lines.concat();
     let said = format!("inserted after line {after} of {path}:");
     write(context, path, &changed, false, who)
         .map(|()| crate::hunk::hunk(&said, &as_lf(&content), &as_lf(&changed), after, 0, new.lines().count().max(1)))
+}
+
+/// Whether a file is Python (`.py`, `.pyi`, or a `#!` line naming python): there, and only there, a text that starts
+/// less indented than the block it lands in can never be valid code, so `splits_a_block` is checked. Elsewhere a line at
+/// column 0 inside a block is often meant (C's `#ifdef`, a label, a heredoc's end) and is written where asked.
+fn python(path: &str, content: &str) -> bool {
+    let extension = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("");
+    matches!(extension, "py" | "pyi") || content.lines().next().is_some_and(|first| first.starts_with("#!") && first.contains("python"))
+}
+
+/// Whether a text asked after line `after` of a Python file would cut a block in two: its first line is less indented
+/// than the line that follows, which it would cut from its block (a function's body from its `def`). Then the line
+/// the block ends at (its more indented lines and the blank lines between them), for the refusal to name; the text is
+/// never moved behind the model's back. Seen with two model families adding a function to a file that ends in code:
+/// both asked after the `def` line, Qwen2.5 even with the end of the file shown and `after_line` optional.
+fn splits_a_block(lines: &[&str], after: usize, text: &str) -> Option<usize> {
+    let indent = |line: &str| line.len() - line.trim_start_matches([' ', '\t']).len();
+    let first = text.lines().find(|line| !line.trim().is_empty())?;
+    let deeper = |line: &str| !line.trim().is_empty() && indent(line) > indent(first);
+    if !lines.get(after).is_some_and(|line| deeper(line)) {
+        return None;
+    }
+    let mut end = after;
+    for (at, line) in lines.iter().enumerate().skip(after) {
+        if deeper(line) {
+            end = at + 1;
+        } else if !line.trim().is_empty() {
+            break;
+        }
+    }
+    Some(end)
 }
 
 /// A file's line endings: every line ending with CR LF (common on Windows), or anything else (taken as it is).
@@ -114,9 +162,16 @@ fn as_lf(content: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// The read view: each line after its number and a tab (`view_number` reads that shape back).
+/// The read view: each line after its number and a tab (`view_number` reads that shape back), then one line with the
+/// file's end and its number of lines, so a model that counts sees the last number (`insert` without `after_line` adds
+/// there).
 pub(crate) fn numbered(content: &str) -> String {
-    content.split_inclusive('\n').enumerate().map(|(i, line)| format!("{}\t{line}", i + 1)).collect()
+    let mut view: String = content.split_inclusive('\n').enumerate().map(|(i, line)| format!("{}\t{line}", i + 1)).collect();
+    if !view.is_empty() && !view.ends_with('\n') {
+        view.push('\n');
+    }
+    let count = content.split_inclusive('\n').count();
+    view + &format!("(end of file: {count} line{})", if count == 1 { "" } else { "s" })
 }
 
 /// The number the read view puts before a line, when the line starts with one (digits, then a tab).

@@ -6,6 +6,10 @@ release it comes before, which names it with its date.
 
 ## 0.1.2 (2026-12-03)
 
+- **Adding at the end of a file needs no line count.** `insert`'s `after_line` is optional: left out, the text goes
+  at the end of the file (0 is the top, N after line N); `read` closes with `(end of file: N lines)`. Two coding
+  models counted the last line one short and split the function before it; in a Python file, an insert that would cut an
+  indented block in two is refused by name with the line to give instead, and nothing is written.
 - **The calls mode follows what the server holds.** Without `--calls`, NBX Code reads the server's `/v1/models`
   once at the start: a server that lists `tool_choice` "required" for the model (`neurobrix serve` does, shaping each
   call with its grammar) runs every turn as a call; any other server runs `--calls auto`. A setting always wins. With
