@@ -10,9 +10,8 @@
 //! - A refusal of the server comes back as the server said it (`ApiError::Refused`: its status, message, param,
 //!   code); nothing is retried in silence. A NeuroBrix server's 409 `slow_plan_consent_required` comes back by name
 //!   (`ApiError::SlowPlan`); a request that carries the consent (`accept_slow`) sends `X-NeuroBrix-Accept-Slow: 1`.
-//! - `HttpTransport::owned_by(model)`: who the server's `/v1/models` says serves the model (its `owned_by`).
-//! - `HttpTransport::model_entry(model)`: the model's whole entry in `/v1/models` (its `tool_choice`, the values the
-//!   server holds for it, when it says).
+//! - `HttpTransport::model_entry(model)`: the model's entry in the server's `/v1/models` (who serves it, `owned_by`;
+//!   the `tool_choice` it holds).
 //! - `Cancel`: another thread ends the read NOW (the connection is closed, so the server sees it); timeouts are data.
 //! - A stream that ends without its end marker and without a stop reason is not a completion: refused by name.
 //! - `Transport` is the seam: this crate's transport speaks HTTP/1.1 to `http://` or `https://` over one connection

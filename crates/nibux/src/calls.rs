@@ -3,7 +3,7 @@
 //! lists `tool_choice` "required" shapes a forced call with a grammar, so every turn is a well-formed call and a model
 //! that writes its call outside its template's format under `auto` still acts; any other server gets `auto`.
 use crate::args::Options;
-use nibux_api::HttpTransport;
+use crate::listed::Entry;
 use nibux_loop::Calls;
 use serde_json::Value;
 
@@ -15,14 +15,16 @@ pub(crate) struct Resolved {
     pub(crate) from: String,
 }
 
-/// The calls mode of a new session: the setting, else what the server says it holds for the model.
-pub(crate) fn resolve(options: &Options, transport: &HttpTransport) -> Resolved {
+/// The calls mode of a new session: the setting, else what the server says it holds for the model (`entry`: its
+/// `/v1/models` entry, `listed`, read when the mode is not set).
+pub(crate) fn resolve(options: &Options, entry: Option<&Entry>) -> Resolved {
     if options.origins.contains_key("calls") {
         return Resolved { calls: options.calls, from: "setting".to_string() };
     }
-    match transport.model_entry(options.model.as_deref().unwrap_or("")) {
-        Ok(entry) => from_entry(entry.as_ref()),
-        Err(why) => Resolved { calls: Calls::Auto, from: format!("default (the server's /v1/models could not be read: {why})") },
+    match entry {
+        Some(Ok(entry)) => from_entry(entry.as_ref()),
+        Some(Err(why)) => Resolved { calls: Calls::Auto, from: format!("default (the server's /v1/models could not be read: {why})") },
+        None => Resolved { calls: Calls::Auto, from: "default (the server's /v1/models was not read)".to_string() },
     }
 }
 
