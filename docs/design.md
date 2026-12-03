@@ -1848,3 +1848,27 @@ makes a fresh `pip install nbx-code` take the latest engine too.
 the Python's folder, then setup; pip's failure ends with its code and setup not run; no Python is refused with the pip
 line; the `#!` line taken only when it names a Python. On Windows the fake `python.exe` is compiled once by `rustc` in
 the test (a `.cmd` cannot stand where pip's environment has an `.exe`).
+
+## 40. The calls mode follows what the server holds (2026-12-03)
+
+Recording the README demo, `nibux chat` against `neurobrix serve` with Qwen2.5-Coder-7B-Instruct and the task "Add a
+median function to stats.py" (`--calls auto`, the default then) never acted: the model's first answer held its call
+as a fenced JSON block, `{"name": "find", "arguments": {"pattern": "stats.py"}}`, in its text; the server returned it
+as text, and nibux showed it.
+
+Measured, side by side on the same request (nibux's own first request, captured):
+- nibux sends the tools as OpenAI `tools`; the server renders them into the model's own chat template byte for byte
+  as the reference implementation does, the template asking for each call inside `<tool_call></tool_call>`.
+- The server's answer and the reference implementation's greedy answer are the same 106 tokens: the call in a fenced
+  JSON block. The model, not the server, writes outside its template's format.
+- The same task with `tool_choice` "required" (`--calls required`): every turn a call shaped by the server's grammar,
+  read, insert, plan, answer; the task ends done.
+
+So the calls mode a person does not set follows what the server says it holds: `neurobrix serve` lists, in each
+`/v1/models` entry, the `tool_choice` values it enforces for the model (`required` when the template declares a
+tool-call format and its grammar engine is installed). nibux reads the model's entry once at the session's start
+(`HttpTransport::model_entry`, the brick `owned_by` reads too): `required` there, `auto` otherwise; a setting always
+wins. The header records the mode (`calls`) and where it came from (`calls_from`: `setting`, `server`, or why `auto`
+was taken); a continued session and `verify` take the header's. It keys on what the server declares, never on its
+name. Reading a fenced JSON block as a call was not done: a format the template does not declare, and it would run
+JSON a model only shows in prose.

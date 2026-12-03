@@ -6,6 +6,11 @@ release it comes before, which names it with its date.
 
 ## 0.1.2 (2026-12-03)
 
+- **The calls mode follows what the server holds.** Without `--calls`, NBX Code reads the server's `/v1/models`
+  once at the start: a server that lists `tool_choice` "required" for the model (`neurobrix serve` does, shaping each
+  call with its grammar) runs every turn as a call; any other server runs `--calls auto`. A setting always wins. With
+  `--calls auto`, Qwen2.5-Coder-7B-Instruct wrote its first call as a JSON block in its text, and nothing ran. The
+  session's header records the mode and where it came from; `--continue` and `verify` take it from there.
 - **A very slow plan is asked about, never started in silence.** A NeuroBrix server that would run a model with its
   weights streamed from system RAM or on the CPU alone although the machine has an accelerator, or with an estimate of
   an hour or more (or an unknown one that is at least an hour), answers `409

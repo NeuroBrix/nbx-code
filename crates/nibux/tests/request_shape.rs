@@ -182,3 +182,38 @@ fn compact_at_compacts_at_its_share_of_the_window_is_recorded_and_replayed() {
         assert!(said(&out).contains("--compact-at"), "{bad}: {}", said(&out));
     }
 }
+
+/// Design page §32: without `--calls`, the server's `/v1/models` decides. A model the server holds to a forced call
+/// (`tool_choice` lists "required": its grammar shapes the call) runs required: Qwen2.5-Coder-7B-Instruct writes its call
+/// as a fenced JSON block under `auto`, the same as the reference implementation, and so never acted. Any other server
+/// runs auto; the setting always wins; the header records the mode and where it came from, and `verify` replays it.
+#[test]
+fn the_calls_mode_follows_what_the_server_holds_for_the_model_unless_set() {
+    if !common::test_home("the_calls_mode_follows_what_the_server_holds_for_the_model_unless_set") {
+        return;
+    }
+    let p = project("callsfrom");
+    let held = |choices: serde_json::Value| serde_json::json!({"object": "list", "data": [
+        {"id": "other", "owned_by": "x", "tool_choice": ["auto", "none", "required"]},
+        {"id": "m", "object": "model", "owned_by": "x", "tool_choice": choices}]});
+    let answer = serde_json::json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+                                                    "function": {"name": "answer", "arguments": "{\"text\": \"Done.\"}"}}]});
+    let cases: [(serde_json::Value, &[&str], Option<&str>, &str); 4] = [
+        (serde_json::json!(["auto", "none", "required"]), &[], Some("required"), "server"),
+        (serde_json::json!(["auto", "none"]), &[], None, "default (the server's /v1/models does not hold tool_choice required)"),
+        (serde_json::Value::Null, &[], None, "default (the server's /v1/models does not hold tool_choice required)"),
+        (serde_json::json!(["auto", "none", "required"]), &["--calls", "auto"], None, "setting"),
+    ];
+    for (choices, more, sent, from) in cases {
+        let first = if sent.is_some() { answer.clone() } else { says("Done.") };
+        let (url, bodies) = common::model_with(vec![first], held(choices.clone()));
+        let out = exec(&p, &url, more);
+        assert_eq!(out.status.code(), Some(0), "{choices} {more:?}: {}", said(&out));
+        let body = bodies.recv().unwrap();
+        assert_eq!(body["tool_choice"].as_str(), sent, "{choices} {more:?}: {body}");
+        let journal = session_of(&out);
+        let h = header_of(&journal);
+        assert_eq!((h["calls"].as_str(), h["calls_from"].as_str()), (Some(sent.unwrap_or("auto")), Some(from)), "{choices}: {h}");
+        assert_eq!(verified(nibux(&p), &journal), Ok(()), "{choices} {more:?}: verify takes the mode from the header");
+    }
+}

@@ -367,9 +367,10 @@ TLS is `rustls` with the `ring` provider; no OpenSSL is linked. See [docs/third-
 
 Any server that speaks the OpenAI chat API: `neurobrix serve`, llama.cpp's `llama-server` (with `--jinja`), Ollama,
 vLLM and others. Some notes from real runs:
-- `--calls required` makes every turn a tool call (`tool_choice` "required"). `neurobrix serve` enforces it with a
-  grammar. llama.cpp and Ollama did not hold it on every turn in our runs: keep the default `--calls auto` with them.
-  When a required call does not come, NBX Code stops and says so.
+- `--calls required` makes every turn a tool call (`tool_choice` "required"). Without `--calls`, NBX Code reads the
+  server's `/v1/models`: a server that lists `tool_choice` "required" for the model gets it (`neurobrix serve` does,
+  and enforces it with a grammar), any other `--calls auto`. llama.cpp and Ollama did not hold it on every turn in
+  our runs: keep `--calls auto` with them. When a required call does not come, NBX Code stops and says so.
 - A call whose arguments are not valid JSON is refused by name, and nothing runs.
 - Small models do best with a precise task: name the file and the change.
 

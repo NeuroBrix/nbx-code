@@ -262,18 +262,38 @@ fn descendant_named(pid: u32, name: &str) -> Option<u32> {
 /// A model answering each completion with the next scripted answer; each request's body goes to the receiver. A GET
 /// (`/v1/models`) is answered with `models` and is not an answer of the script.
 pub fn model_with(answers: Vec<Value>, models: Value) -> (String, mpsc::Receiver<Value>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    model_on("127.0.0.1".parse().unwrap(), answers, models)
+}
+
+/// The models list a server with nothing to say about its models answers: no entry.
+pub fn no_models() -> Value {
+    json!({"object": "list", "data": []})
+}
+
+/// A session reads the server's `/v1/models` once at its start (the calls mode, `calls::resolve`): when the request
+/// whose first line is `first` is that GET, it is answered with `models` and true is returned; a scripted server then
+/// waits for the next request without spending an answer.
+pub fn answered_models_list(stream: &mut impl Write, first: &str, models: &Value) -> bool {
+    if !first.starts_with("GET") {
+        return false;
+    }
+    let text = models.to_string();
+    let out = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
+    stream.write_all(out.as_bytes()).unwrap();
+    true
+}
+
+/// `model_with`, listening on `ip`.
+pub fn model_on(ip: std::net::IpAddr, answers: Vec<Value>, models: Value) -> (String, mpsc::Receiver<Value>) {
+    let listener = TcpListener::bind((ip, 0)).unwrap();
+    let url = format!("http://{}/v1", std::net::SocketAddr::new(ip, listener.local_addr().unwrap().port()));
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut answers = answers.into_iter();
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let (first, body) = read_request(&mut stream);
-            if first.starts_with("GET") {
-                let text = models.to_string();
-                let out = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len());
-                stream.write_all(out.as_bytes()).unwrap();
+            if answered_models_list(&mut stream, &first, &models) {
                 continue;
             }
             let _ = tx.send(body);
@@ -289,7 +309,12 @@ pub fn model_with(answers: Vec<Value>, models: Value) -> (String, mpsc::Receiver
 }
 
 pub fn model(answers: Vec<Value>) -> (String, mpsc::Receiver<Value>) {
-    model_with(answers, json!({"object": "list", "data": []}))
+    model_with(answers, no_models())
+}
+
+/// `model`'s URL alone (a test that does not read the bodies).
+pub fn model_url(answers: Vec<Value>) -> String {
+    model(answers).0
 }
 
 /// The request line and the JSON body (null when there is none).

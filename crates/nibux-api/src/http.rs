@@ -63,14 +63,18 @@ impl HttpTransport {
 
 impl HttpTransport {
     /// Who the server says serves `model`: the `owned_by` of its entry in `/v1/models` (`vllm`, `llamacpp`,
-    /// `neurobrix`…), else of the list's first entry; `None` when the list names nobody. The wait is the connect's: a
-    /// list is not generated.
+    /// `neurobrix`…); `None` when the list names nobody.
     pub fn owned_by(&self, model: &str) -> Result<Option<String>, ApiError> {
+        Ok(self.model_entry(model)?.and_then(|e| e["owned_by"].as_str().map(str::to_string)))
+    }
+
+    /// The entry of `model` in the server's `/v1/models`, else the list's first entry; `None` when the list is empty.
+    /// The wait is the connect's: a list is not generated.
+    pub fn model_entry(&self, model: &str) -> Result<Option<serde_json::Value>, ApiError> {
         let body = self.get("models")?;
         let list: serde_json::Value = serde_json::from_slice(&body).map_err(|e| ApiError::Protocol(format!("/models is not JSON: {e}")))?;
         let entries = list["data"].as_array().cloned().unwrap_or_default();
-        let entry = entries.iter().find(|e| e["id"] == model).or(entries.first());
-        Ok(entry.and_then(|e| e["owned_by"].as_str()).map(str::to_string))
+        Ok(entries.iter().find(|e| e["id"] == model).or(entries.first()).cloned())
     }
 
     /// One GET under the API's prefix: the body of a 200, the server's refusal otherwise.

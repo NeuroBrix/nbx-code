@@ -94,7 +94,8 @@ fn no_proxy_is_reached_directly_and_the_setting_proxy_wins_over_the_variables() 
     let off = exec(&p, &url, &pki, &env(), &[]);
     assert_eq!(last(&off)["outcome"], "failed", "{}", said(&off));
     assert_eq!(header(&off)["proxy"], Value::Null);
-    assert!(refused.lock().unwrap().is_empty() && asked.lock().unwrap().len() == 1, "none: no proxy at all");
+    // the one run through the proxy (`--proxy`) made two tunnels: the models list read at the start, the completion
+    assert!(refused.lock().unwrap().is_empty() && asked.lock().unwrap().len() == 2, "none: no proxy at all");
 }
 
 #[test]

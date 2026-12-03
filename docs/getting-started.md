@@ -166,9 +166,10 @@ What the options mean:
 - `--view text` (or `--output-format text`): the readable view. Without it, `exec` writes one JSON object per line,
   for scripts; `--output-format json` writes one object at the end.
 
-Without `--calls required`, this particular model sometimes writes its tool call as plain text instead of making it.
-NBX Code then shows the text, and nothing runs. If you see a JSON block where you expected a call, add
-`--calls required` (with a server that supports it).
+Without `--calls`, NBX Code reads the server's `/v1/models` and runs `required` when the server lists
+`tool_choice` "required" for the model, as `neurobrix serve` does; the header of the session records it
+(`calls_from`). With `--calls auto` this model often writes its tool call as a JSON block in its text instead of
+making it: NBX Code then shows the text, and nothing runs.
 
 The last line names the session's journal: everything the model saw and did. See [verify.md](verify.md).
 
@@ -214,7 +215,8 @@ opened `nano`, made a wrong edit and tried to `git push`. The sandbox refused th
 and the run ended by name at the token bound. Name the file and the change when you can.
 
 llama.cpp accepts `--calls required` too, but it did not hold it on every turn in our runs: when a turn comes back
-as text, NBX Code stops and says so, and tells you to run with `--calls auto` (the default).
+as text, NBX Code stops and says so, and tells you to run with `--calls auto` (what it runs with llama.cpp when no
+`--calls` is given).
 
 ## 5. With Ollama
 

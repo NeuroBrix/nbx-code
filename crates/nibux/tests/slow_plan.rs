@@ -22,7 +22,10 @@ fn server() -> (String, mpsc::Receiver<bool>) {
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
-            let consent = read_whole(&mut stream);
+            let (consent, first) = read_whole(&mut stream);
+            if common::answered_models_list(&mut stream, &first, &common::no_models()) {
+                continue;
+            }
             let _ = tx.send(consent);
             let out = if consent {
                 let chunk = json!({"choices": [{"index": 0, "delta": {"content": "Done."}, "finish_reason": "stop"}]});
@@ -40,15 +43,19 @@ fn server() -> (String, mpsc::Receiver<bool>) {
     (url, rx)
 }
 
-/// The whole request read (unread bytes reset the answer on Windows); whether it carried the consent header.
-fn read_whole(stream: &mut std::net::TcpStream) -> bool {
+/// The whole request read (unread bytes reset the answer on Windows): whether it carried the consent header, and its
+/// request line.
+fn read_whole(stream: &mut std::net::TcpStream) -> (bool, String) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
-    let (mut consent, mut length) = (false, 0usize);
+    let (mut consent, mut length, mut first) = (false, 0usize, String::new());
     loop {
         let mut line = String::new();
         reader.read_line(&mut line).unwrap();
         if line == "\r\n" || line.is_empty() {
             break;
+        }
+        if first.is_empty() {
+            first = line.clone();
         }
         let lower = line.to_ascii_lowercase();
         consent |= lower.trim_end() == "x-neurobrix-accept-slow: 1";
@@ -58,7 +65,7 @@ fn read_whole(stream: &mut std::net::TcpStream) -> bool {
     }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body).unwrap();
-    consent
+    (consent, first)
 }
 
 fn project(name: &str) -> PathBuf {
