@@ -320,7 +320,7 @@ See [docs/exec-and-chat.md](docs/exec-and-chat.md).
 
 - `shell`: runs a command; its working directory persists between calls.
 - `read`, `create`, `replace`, `insert`: read and edit files (a text that carries the line numbers `read` shows is
-  refused, so they never end up in a file).
+  refused for a file whose own lines do not carry them, so they never end up in a file).
 - `find` (paths by pattern) and `search` (a fixed string in every file of the project).
 - `plan`: the model's plan, kept as session data (`--plan off` removes it).
 - `skill` and `agent`: when the session has skills or subagents.

@@ -39,16 +39,17 @@ pub(crate) fn run(context: &Context, arguments: &Value) -> ToolResult {
     }
 }
 
-/// A new file from `text`; never over an existing one. (`who`: the tool named in what is said back.)
+/// A new file from `text`, written as given (a new file has no view to copy numbers from); never over an existing one.
+/// (`who`: the tool named in what is said back.)
 pub(crate) fn create(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
-    let new = given(arguments, "text", who)?;
+    let new = text(arguments, "text", who)?;
     write(context, path, new, true, who).map(|()| format!("created {path}"))
 }
 
 pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
     let content = read(context, path, who)?;
     let endings = Endings::of(&content);
-    let (old, new) = (endings.of_file(given(arguments, "old", who)?), endings.of_file(given(arguments, "new", who)?));
+    let (old, new) = (endings.of_file(given(arguments, "old", who, &content)?), endings.of_file(given(arguments, "new", who, &content)?));
     let (old, new) = (old.as_str(), new.as_str());
     match content.matches(old).count() {
         1 => {
@@ -65,10 +66,11 @@ pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &st
 }
 
 pub(crate) fn insert(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
-    let text = given(arguments, "text", who)?;
+    text(arguments, "text", who)?;
     let after = arguments.get("after_line").and_then(Value::as_u64)
         .ok_or_else(|| ToolResult::error(format!("{who}: the argument `after_line` (an integer, 0 for the top) is required")))? as usize;
     let content = read(context, path, who)?;
+    let text = given(arguments, "text", who, &content)?;
     let new = Endings::of(&content).of_file(text);
     let new = new.as_str();
     let mut lines: Vec<&str> = content.split_inclusive('\n').collect();
@@ -126,15 +128,22 @@ fn view_number(line: &str) -> Option<usize> {
     number.parse().ok()
 }
 
-/// A text argument of the editor, refused by name when two adjacent lines carry the read view's numbering (N, then
-/// N+1): copied from the view, those numbers would be written into the file. Never stripped behind the model's back.
-fn given<'a>(arguments: &'a Value, key: &str, who: &str) -> Result<&'a str, ToolResult> {
+/// Whether two adjacent lines carry the read view's numbering (N, then N+1).
+fn view_numbered(text: &str) -> bool {
+    let numbers: Vec<Option<usize>> = text.lines().map(view_number).collect();
+    numbers.windows(2).any(|pair| matches!(pair, [Some(a), Some(b)] if *b == a + 1))
+}
+
+/// A text argument of the editor for the file `content`, refused by name when it carries the read view's numbering
+/// and the file's own lines do not: copied from the view, those numbers would be written into the file. A file
+/// numbered so by its own data (a table with an id column; an `old` found in it as it is) takes them. Never stripped
+/// behind the model's back.
+fn given<'a>(arguments: &'a Value, key: &str, who: &str, content: &str) -> Result<&'a str, ToolResult> {
     let said = text(arguments, key, who)?;
-    let numbers: Vec<Option<usize>> = said.lines().map(view_number).collect();
-    if numbers.windows(2).any(|pair| matches!(pair, [Some(a), Some(b)] if *b == a + 1)) {
+    if view_numbered(said) && !view_numbered(&as_lf(content)) {
         return Err(ToolResult::error(format!(
             "{who}: `{key}` carries the numbers the read view adds before each line (a number and a tab): write the \
-             lines without them; nothing changed (a text whose own data is numbered that way is written with the shell)")));
+             lines without them; nothing changed")));
     }
     Ok(said)
 }
