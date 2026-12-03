@@ -64,7 +64,7 @@ impl Base {
         let children = crate::resume::children_of(&project, &parts.name);
         Session { transport, tools, journal: parts.journal, setup: parts.setup, rules: parts.rules, level: level_name(options.level),
                   mcp_refused, mcp_remote, mcp_overridden, in_clear, project, name: parts.name, header: parts.header, redactor, children,
-                  recorded: parts.recorded, current: parts.current }
+                  recorded: parts.recorded, current: parts.current, calls: parts.calls }
     }
 }
 
@@ -88,6 +88,7 @@ struct Begun {
     rules: Rules,
     recorded: Current,
     current: Current,
+    calls: nibux_loop::Calls,
 }
 
 /// A new session: the rules files read, the SessionStart hooks run, the effort resolved, the header written.
@@ -96,10 +97,12 @@ pub(super) fn new(base: Base, options: &Options) -> Result<Session, String> {
     let started = session_started(&base.tools.hooks)?;
     let effort = crate::effort::resolve(options, &base.transport);
     effort.note.iter().for_each(|note| eprintln!("nibux: {note}"));
+    let calls = crate::calls::resolve(options, &base.transport);
     let mut fixed = Fixed::new(options);
     fixed.sampling.thinking = effort.thinking;
     let setup = with_started(setup(options, &base.catalogue, fixed), &started);
-    let mut header = header(&base, options, &rules, &started);
+    let mut header = header(&base, options, &rules, &started, calls.calls);
+    header["calls_from"] = json!(calls.from);
     if options.accept_slow {
         header["accept_slow"] = json!(true);                // the consent given before: the replay reads it here
     }
@@ -113,12 +116,13 @@ pub(super) fn new(base: Base, options: &Options) -> Result<Session, String> {
     let journal = Journal::create(&base.project, &name, header.clone(), base.redactor.clone()).map_err(|e| e.to_string())?;
     let recorded = Current { model: options.model.clone().unwrap_or_default(), thinking: fixed.sampling.thinking,
                              accept_slow: options.accept_slow };
-    Ok(base.session(Begun { journal, name, header, setup, rules, current: recorded.clone(), recorded }, options))
+    Ok(base.session(Begun { journal, name, header, setup, rules, current: recorded.clone(), recorded, calls: calls.calls }, options))
 }
 
-/// What a new session's header records (the fixed part, `Fixed::header`, is added after).
-fn header(base: &Base, options: &Options, rules: &Rules, started: &[String]) -> Value {
-    let calls = if options.calls == nibux_loop::Calls::Required { "required" } else { "auto" };
+/// What a new session's header records (the fixed part, `Fixed::header`, is added after); `calls` as resolved
+/// (`calls::resolve`).
+fn header(base: &Base, options: &Options, rules: &Rules, started: &[String], calls: nibux_loop::Calls) -> Value {
+    let calls = crate::calls::name(calls);
     json!({"nibux": env!("CARGO_PKG_VERSION"), "level": level_name(options.level), "approve": options.mode.name(), "calls": calls,
            "plan": options.plan, "context_tokens": options.context_tokens,
            "model": options.model, "base_url": options.base_url, "rules": rules.to_json(),
@@ -146,7 +150,8 @@ pub(super) fn resumed(base: Base, options: &Options, path: &Path) -> Result<Sess
     let current = Current { model: options.model.clone().unwrap_or_default(), thinking: switched_thinking(options, &base, &recorded),
                             accept_slow: accept_slow || options.accept_slow };
     let journal = Journal::open(path, base.redactor.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(base.session(Begun { journal, name, header, setup, rules, recorded, current }, options))
+    let calls = crate::calls::recorded(&header);
+    Ok(base.session(Begun { journal, name, header, setup, rules, recorded, current, calls }, options))
 }
 
 /// The thinking of a continued session: the header's, unless an effort was given on the command line.

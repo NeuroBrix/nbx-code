@@ -95,7 +95,7 @@ impl Chat {
         let columns = width();
         let screen = Rc::new(RefCell::new(Screen::new(theme, columns)));
         let board = Board::new(theme.colour(), theme, columns, &session.current.model, session.level,
-                               options.calls == nibux_loop::Calls::Required);
+                               session.calls == nibux_loop::Calls::Required);
         let ticker = board.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(1));

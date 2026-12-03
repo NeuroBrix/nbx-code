@@ -11,7 +11,8 @@
   `chat`. (`--view json|text`, from before, is the same as `stream-json|text`; the examples below use it.)
 
 Both take the same options: `--base-url`, `--model` (both required), `--level read-only|project` (default `project`,
-see [sandbox.md](sandbox.md)), `--approve all|default|edits|free` (default `default`), `--calls auto|required`, `--plan
+see [sandbox.md](sandbox.md)), `--approve all|default|edits|free` (default `default`), `--calls auto|required` (default: `required` when the
+server's `/v1/models` lists `tool_choice` "required" for the model, else `auto`), `--plan
 on|off`, `--tools full|minimal`, `--network none|proxy`, `--read FOLDER`, `--theme dark|light`, `--api-key-file F`,
 `--max-tokens N` (one answer, default 1024), `--max-turns N` (default 30), `--context-tokens N` (default 8192: set it
 to what your server serves), `--compact-at P` (summarise the conversation when it reaches P% of the context; by

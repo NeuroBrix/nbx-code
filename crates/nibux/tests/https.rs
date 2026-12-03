@@ -29,7 +29,10 @@ fn model(leaf: &Leaf, answer: &'static str) -> String {
 fn script(leaf: &Leaf, answers: Vec<Value>) -> String {
     let next = AtomicUsize::new(0);
     let port = serve(leaf, move |served: &mut Served| {
-        let _ = support::read_request(served);
+        let (head, _) = support::read_request(served);
+        if common::answered_models_list(served, &head, &common::no_models()) {
+            return;
+        }
         let answer = &answers[next.fetch_add(1, Ordering::SeqCst).min(answers.len() - 1)];
         let finish = if answer["tool_calls"].is_array() { "tool_calls" } else { "stop" };
         let chunk = json!({"choices": [{"index": 0, "delta": answer, "finish_reason": finish}]});

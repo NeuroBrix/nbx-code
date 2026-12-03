@@ -133,6 +133,9 @@ pub(crate) struct Session {
     /// on resume): when they differ, each task's event records the switch (`switch::invoked`).
     recorded: Current,
     pub(crate) current: Current,
+    /// The calls mode the session runs with: the setting, else what the server holds (`calls::resolve`), recorded in
+    /// the header; a continued session's is its header's.
+    pub(crate) calls: nibux_loop::Calls,
 }
 
 impl Session {
@@ -216,12 +219,12 @@ impl Session {
         let header = switch::in_force(&self.header, &self.recorded, &self.current);
         let parent = Parent { project: &self.project, session: &self.name, journal: self.journal.path().to_path_buf(), header: &header,
                               redactor: &self.redactor, transport: &self.transport, asker: &asker, setup: setup.clone(), mode: options.mode,
-                              rules: task.rules.clone(), model: task.model.clone(), limits: limits(options), calls: options.calls, cancel: cancel.clone(),
+                              rules: task.rules.clone(), model: task.model.clone(), limits: limits(options), calls: self.calls, cancel: cancel.clone(),
                               children: &mut self.children };
         let mut tools = WithAgents { tools: &mut self.tools, parent };
         let mut shared = SharedAsker(&asker);
         let mut parts = Parts { journal: &mut self.journal, transport: &self.transport, tools: &mut tools, asker: &mut shared, setup,
-                                mode: options.mode, rules: task.rules.clone(), model: task.model.clone(), limits: limits(options), calls: options.calls,
+                                mode: options.mode, rules: task.rules.clone(), model: task.model.clone(), limits: limits(options), calls: self.calls,
                                 cancel, accept_slow: self.current.accept_slow };
         inner(&mut parts)
     }

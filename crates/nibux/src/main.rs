@@ -45,6 +45,7 @@
 
 mod args;
 mod builtins;
+mod calls;
 mod chat;
 mod command_line;
 mod effort;

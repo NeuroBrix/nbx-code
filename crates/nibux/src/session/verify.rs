@@ -26,7 +26,9 @@ pub(crate) fn verify(options: &Options) -> Result<u8, String> {
     let specs: Vec<ToolSpecView> = tools.specs().into_iter().chain(recorded_mcp(header)).collect();
     let started: Vec<String> = header["session_start"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let (specs, setup) = replayed_as(header, specs, with_started(setup(options, &catalogue, Fixed::recorded(header)?), &started), &catalogue);
-    let report = verify_journal(&journal, &specs, &setup, options.mode, options.calls, &model, limits(options))?;
+    // the calls mode the session ran with, as its header records it (a server may have chosen it), unless given
+    let calls = if options.origins.contains_key("calls") { options.calls } else { crate::calls::recorded(header) };
+    let report = verify_journal(&journal, &specs, &setup, options.mode, calls, &model, limits(options))?;
     println!("{}", json!({"event": "verify", "events": report.events, "verified": report.first_difference.is_none(),
                           "first_difference": report.first_difference}));
     Ok(if report.first_difference.is_none() { 0 } else { 1 })
