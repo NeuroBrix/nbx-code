@@ -4,7 +4,9 @@
 mod common;
 use serde_json::{json, Value};
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
+use std::io::{BufRead, BufReader};
+use std::io::Write;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Output;
@@ -36,32 +38,9 @@ fn server(answers: Vec<Value>) -> String {
     server_on("127.0.0.1".parse().unwrap(), answers)
 }
 
-/// The same server, listening on `ip`.
+/// The same server, listening on `ip` (`common::model_on`; its `/v1/models` lists no model).
 fn server_on(ip: std::net::IpAddr, answers: Vec<Value>) -> String {
-    let listener = TcpListener::bind((ip, 0)).unwrap();
-    let place = std::net::SocketAddr::new(ip, listener.local_addr().unwrap().port());
-    let url = format!("http://{place}/v1");
-    thread::spawn(move || {
-        for answer in answers {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if line == "\r\n" || line.is_empty() { break; }
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") { length = v.trim().parse().unwrap(); }
-            }
-            let mut body = vec![0u8; length];
-            reader.read_exact(&mut body).unwrap();
-            let finish = if answer["tool_calls"].is_array() { "tool_calls" } else { "stop" };
-            let chunk = json!({"choices": [{"index": 0, "delta": answer, "finish_reason": finish}]});
-            let usage = json!({"choices": [], "usage": {"prompt_tokens": 50, "completion_tokens": 10}});
-            let out = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {chunk}\n\ndata: {usage}\n\ndata: [DONE]\n\n");
-            stream.write_all(out.as_bytes()).unwrap();
-        }
-    });
-    url
+    common::model_on(ip, answers, common::no_models()).0
 }
 
 fn call(id: &str, name: &str, arguments: Value) -> Value {
@@ -168,10 +147,16 @@ fn a_server_refusal_ends_the_task_with_the_servers_words_and_its_own_exit_code()
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
     thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        common::read_request(&mut stream);                              // all of it: unread bytes reset the answer (Windows)
-        let body = json!({"error": {"message": "`tools` is refused for this model", "type": "invalid_request_error"}}).to_string();
-        stream.write_all(format!("HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let (first, _) = common::read_request(&mut stream);         // all of it: unread bytes reset the answer (Windows)
+            if common::answered_models_list(&mut stream, &first, &common::no_models()) {
+                continue;
+            }
+            let body = json!({"error": {"message": "`tools` is refused for this model", "type": "invalid_request_error"}}).to_string();
+            stream.write_all(format!("HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
+            return;
+        }
     });
     let out = nibux(&p, &["exec", "anything", "--base-url", &url, "--model", "m", "--approve", "free"]);
     assert_eq!(out.status.code(), Some(4));
@@ -254,9 +239,16 @@ fn a_server_that_says_nothing_is_left_after_the_wait_the_session_was_given() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
     thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        thread::sleep(std::time::Duration::from_secs(6));           // accepts, then says nothing
-        drop(stream);
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let (first, _) = common::read_request(&mut stream);
+            if common::answered_models_list(&mut stream, &first, &common::no_models()) {
+                continue;
+            }
+            thread::sleep(std::time::Duration::from_secs(6));       // the completion is read, then nothing is said
+            drop(stream);
+            return;
+        }
     });
     let started = std::time::Instant::now();
     let out = nibux(&p, &["exec", "Do it.", "--base-url", &url, "--model", "m", "--wait-first", "1", "--wait-between", "1"]);
@@ -311,9 +303,17 @@ fn silent_model() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
     thread::spawn(move || {
-        let held: Vec<_> = listener.incoming().take(1).collect();     // the request is read and never answered
-        thread::sleep(std::time::Duration::from_secs(30));
-        drop(held);
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let (first, _) = common::read_request(&mut stream);
+            if common::answered_models_list(&mut stream, &first, &common::no_models()) {
+                continue;
+            }
+            thread::spawn(move || {                                 // the completion is read and never answered
+                thread::sleep(std::time::Duration::from_secs(30));
+                drop(stream);
+            });
+        }
     });
     url
 }

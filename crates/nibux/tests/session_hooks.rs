@@ -3,11 +3,8 @@
 mod common;
 use serde_json::{json, Value};
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Output;
-use std::thread;
 
 /// A Stop hook that sends the model back the first time only (a file it leaves says it did), in the language of the
 /// sandbox's shell (hooks run there). The other hooks here are portable as written.
@@ -16,30 +13,10 @@ const STOPS_ONCE: &str = "test -f stopped_once && exit 0; touch stopped_once; ec
 #[cfg(windows)]
 const STOPS_ONCE: &str = "if (Test-Path stopped_once) { exit 0 }; Set-Content stopped_once x; 'run the tests first'; exit 2";
 
-/// A model that answers each connection with the next scripted completion (as an event stream).
+/// A model that answers each completion with the next scripted one (as an event stream); its `/v1/models` lists no
+/// model (`common::model`).
 fn model(answers: Vec<Value>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
-    thread::spawn(move || {
-        for answer in answers {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut length = 0usize;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if line == "\r\n" || line.is_empty() { break; }
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") { length = v.trim().parse().unwrap(); }
-            }
-            let mut body = vec![0u8; length];
-            reader.read_exact(&mut body).unwrap();
-            let finish = if answer["tool_calls"].is_array() { "tool_calls" } else { "stop" };
-            let chunk = json!({"choices": [{"index": 0, "delta": answer, "finish_reason": finish}]});
-            let out = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {chunk}\n\ndata: [DONE]\n\n");
-            stream.write_all(out.as_bytes()).unwrap();
-        }
-    });
-    url
+    common::model_url(answers)
 }
 
 fn project(name: &str, hooks: &str) -> PathBuf {
