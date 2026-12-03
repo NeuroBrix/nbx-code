@@ -102,6 +102,40 @@ fn read_create_replace_insert_work_and_refuse_by_name() {
     assert!(refused(&mut tools, "create", json!({"path": ".git/hooks/x", "text": "y\n"})).starts_with("create:"), "the sandbox keeps .git read-only");
 }
 
+/// Recorded from a model: after a `read`, its `insert` carried the view's own `N<TAB>` numbers, and they were written
+/// into the file. A text whose adjacent lines carry the view's numbering (N, then N+1) is refused by name when the
+/// file's own lines do not carry it, and nothing changes; the numbers are never stripped behind the model's back.
+#[test]
+fn a_text_carrying_the_read_views_numbers_is_refused_by_name_and_nothing_changes() {
+    let (project, mut tools) = world("view-numbers");
+    let before = fs::read_to_string(project.join("src/cart.py")).unwrap();
+    let recorded = "\n3\ndef median(xs):\n4\t    sorted_xs = sorted(xs)\n5\t    n = len(sorted_xs)\n6\t    if n % 2 == 1:\n\
+                    7\t        return sorted_xs[n // 2]\n8\t    else:\n9\t        return (sorted_xs[n // 2 - 1] + sorted_xs[n // 2]) / 2\n";
+    let said = refused(&mut tools, "insert", json!({"path": "src/cart.py", "after_line": 2, "text": recorded}));
+    assert!(said.starts_with("insert: ") && said.contains("numbers the read view adds"), "{said}");
+    let numbered = "1\tdef total(x):\n2\t    return x - 10\n";
+    assert!(refused(&mut tools, "replace", json!({"path": "src/cart.py", "old": numbered, "new": "x\n"})).contains("`old`"));
+    assert!(refused(&mut tools, "replace", json!({"path": "src/cart.py", "old": "x - 10", "new": "7\ta\n8\tb\n"})).contains("`new`"));
+    assert_eq!(fs::read_to_string(project.join("src/cart.py")).unwrap(), before);
+    // what is not the view's numbering is written as given: one numbered line, numbers that do not follow, no tab
+    ok(&mut tools, "insert", json!({"path": "src/cart.py", "after_line": 0, "text": "1\tone\n3\tthree\n"}));
+    ok(&mut tools, "insert", json!({"path": "src/cart.py", "after_line": 0, "text": "1 one\n2 two\n"}));
+    ok(&mut tools, "insert", json!({"path": "src/cart.py", "after_line": 0, "text": "7\tone line\n"}));
+}
+
+/// A file whose own lines are numbered that way (a tab-separated table with an id column) takes such a text: its
+/// numbers are the file's data, not the view's. A new file has no view yet: `create` writes its text as given.
+#[test]
+fn a_file_numbered_by_its_own_data_takes_numbered_lines_and_a_new_file_is_written_as_given() {
+    let (project, mut tools) = world("tsv-ids");
+    fs::write(project.join("people.tsv"), "1\tAlice\n2\tBob\n").unwrap();
+    ok(&mut tools, "insert", json!({"path": "people.tsv", "after_line": 2, "text": "3\tCarol\n4\tDan\n"}));
+    ok(&mut tools, "replace", json!({"path": "people.tsv", "old": "1\tAlice\n2\tBob\n", "new": "1\tAlicia\n2\tBob\n"}));
+    assert_eq!(fs::read_to_string(project.join("people.tsv")).unwrap(), "1\tAlicia\n2\tBob\n3\tCarol\n4\tDan\n");
+    ok(&mut tools, "create", json!({"path": "ids.tsv", "text": "1\tAlice\n2\tBob\n"}));
+    assert_eq!(fs::read_to_string(project.join("ids.tsv")).unwrap(), "1\tAlice\n2\tBob\n");
+}
+
 #[test]
 fn find_lists_matching_paths_across_directories_and_never_inside_git_or_the_journals() {
     let (_, mut tools) = world("find");

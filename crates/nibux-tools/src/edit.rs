@@ -9,7 +9,7 @@ pub(crate) fn spec() -> ToolSpec {
     ToolSpec {
         name: "edit",
         description: "View or change a text file of the project (paths relative to the project). Actions: view \
-                      (numbered lines); create (a new file from `text`; never over an existing one); replace (`old` \
+                      (numbered lines: the numbers and the tab after them are the view's, never written back); create (a new file from `text`; never over an existing one); replace (`old` \
                       by `new`: `old` must be exactly one place in the file); insert (`text` after line \
                       `after_line`, 0 for the top).",
         parameters: json!({"type": "object", "required": ["action", "path"], "additionalProperties": false,
@@ -39,7 +39,8 @@ pub(crate) fn run(context: &Context, arguments: &Value) -> ToolResult {
     }
 }
 
-/// A new file from `text`; never over an existing one. (`who`: the tool named in what is said back.)
+/// A new file from `text`, written as given (a new file has no view to copy numbers from); never over an existing one.
+/// (`who`: the tool named in what is said back.)
 pub(crate) fn create(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
     let new = text(arguments, "text", who)?;
     write(context, path, new, true, who).map(|()| format!("created {path}"))
@@ -48,7 +49,7 @@ pub(crate) fn create(context: &Context, path: &str, arguments: &Value, who: &str
 pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
     let content = read(context, path, who)?;
     let endings = Endings::of(&content);
-    let (old, new) = (endings.of_file(text(arguments, "old", who)?), endings.of_file(text(arguments, "new", who)?));
+    let (old, new) = (endings.of_file(given(arguments, "old", who, &content)?), endings.of_file(given(arguments, "new", who, &content)?));
     let (old, new) = (old.as_str(), new.as_str());
     match content.matches(old).count() {
         1 => {
@@ -65,11 +66,12 @@ pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &st
 }
 
 pub(crate) fn insert(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
-    let given = text(arguments, "text", who)?;
+    text(arguments, "text", who)?;
     let after = arguments.get("after_line").and_then(Value::as_u64)
         .ok_or_else(|| ToolResult::error(format!("{who}: the argument `after_line` (an integer, 0 for the top) is required")))? as usize;
     let content = read(context, path, who)?;
-    let new = Endings::of(&content).of_file(given);
+    let text = given(arguments, "text", who, &content)?;
+    let new = Endings::of(&content).of_file(text);
     let new = new.as_str();
     let mut lines: Vec<&str> = content.split_inclusive('\n').collect();
     if after > lines.len() {
@@ -112,8 +114,38 @@ fn as_lf(content: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// The read view: each line after its number and a tab (`view_number` reads that shape back).
 pub(crate) fn numbered(content: &str) -> String {
     content.split_inclusive('\n').enumerate().map(|(i, line)| format!("{}\t{line}", i + 1)).collect()
+}
+
+/// The number the read view puts before a line, when the line starts with one (digits, then a tab).
+fn view_number(line: &str) -> Option<usize> {
+    let (number, _) = line.split_once('\t')?;
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    number.parse().ok()
+}
+
+/// Whether two adjacent lines carry the read view's numbering (N, then N+1).
+fn view_numbered(text: &str) -> bool {
+    let numbers: Vec<Option<usize>> = text.lines().map(view_number).collect();
+    numbers.windows(2).any(|pair| matches!(pair, [Some(a), Some(b)] if *b == a + 1))
+}
+
+/// A text argument of the editor for the file `content`, refused by name when it carries the read view's numbering
+/// and the file's own lines do not: copied from the view, those numbers would be written into the file. A file
+/// numbered so by its own data (a table with an id column; an `old` found in it as it is) takes them. Never stripped
+/// behind the model's back.
+fn given<'a>(arguments: &'a Value, key: &str, who: &str, content: &str) -> Result<&'a str, ToolResult> {
+    let said = text(arguments, key, who)?;
+    if view_numbered(said) && !view_numbered(&as_lf(content)) {
+        return Err(ToolResult::error(format!(
+            "{who}: `{key}` carries the numbers the read view adds before each line (a number and a tab): write the \
+             lines without them; nothing changed")));
+    }
+    Ok(said)
 }
 
 /// The file's text, read by a confined `cat`: what the profile refuses to read, the editor does not read. A file
