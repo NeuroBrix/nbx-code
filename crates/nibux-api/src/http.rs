@@ -68,13 +68,14 @@ impl HttpTransport {
         Ok(self.model_entry(model)?.and_then(|e| e["owned_by"].as_str().map(str::to_string)))
     }
 
-    /// The entry of `model` in the server's `/v1/models`, else the list's first entry; `None` when the list is empty.
-    /// The wait is the connect's: a list is not generated.
+    /// The entry of `model` in the server's `/v1/models`; a name the list does not hold takes the list's only entry (a
+    /// server of one model, named otherwise), never another model's: `None` then. The wait is the connect's.
     pub fn model_entry(&self, model: &str) -> Result<Option<serde_json::Value>, ApiError> {
         let body = self.get("models")?;
         let list: serde_json::Value = serde_json::from_slice(&body).map_err(|e| ApiError::Protocol(format!("/models is not JSON: {e}")))?;
         let entries = list["data"].as_array().cloned().unwrap_or_default();
-        Ok(entries.iter().find(|e| e["id"] == model).or(entries.first()).cloned())
+        let only = if entries.len() == 1 { entries.first() } else { None };
+        Ok(entries.iter().find(|e| e["id"] == model).or(only).cloned())
     }
 
     /// One GET under the API's prefix: the body of a 200, the server's refusal otherwise.

@@ -1512,7 +1512,7 @@ each replay now has its own.
 
 **Which way.** The setting always wins. Without it, the front door (`crates/nibux/src/effort.rs`, once at the
 session's start, and only when an effort is asked) reads the server's `/v1/models` (`HttpTransport::owned_by`: the
-entry with the model's id, else the first) and chooses from its `owned_by`: `vllm`, `sglang`, `llamacpp` →
+entry with the model's id, else the list's only entry, never another model's) and chooses from its `owned_by`: `vllm`, `sglang`, `llamacpp` →
 `chat_template_kwargs`; `neurobrix` → `none`, said on screen (serve takes `chat_template_kwargs` since 0.7.4, but
 only for a model whose template declares the key, and refuses it by name otherwise, the first turn failing: measured
 on macOS with a granite model; `/v1/models` does not say the template's keys, so nibux cannot choose per model:
@@ -1530,7 +1530,7 @@ without them said nothing of the thinking. `/effort` in chat: §14.
 none` and off in `chat_template_kwargs`' way send nothing (said on screen); the header's three keys; each verifies, and stripped of the effort no longer does (when something was sent). The setting wins over the
 list (`effort: off`, `effort_param: reasoning_effort` against `vllm` sends `"none"`); `server` sends nothing; an old
 header verifies; `--effort max` refused. In `nibux-api`: each way's words, recorded as sent; the models list read
-(the model's entry, else the first; a 404 is an error). Unit: the `owned_by` table.
+(the model's entry, else the only one; a 404 is an error). Unit: the `owned_by` table.
 
 ### When to compact
 
@@ -1857,8 +1857,9 @@ Measured, side by side on the same request (nibux's own first request, captured)
 So the calls mode a person does not set follows what the server says it holds: `neurobrix serve` lists, in each
 `/v1/models` entry, the `tool_choice` values it enforces for the model (`required` when the template declares a
 tool-call format and its grammar engine is installed). nibux reads the model's entry once at the session's start
-(`HttpTransport::model_entry`, the brick `owned_by` reads too): `required` there, `auto` otherwise; a setting always
-wins. The header records the mode (`calls`) and where it came from (`calls_from`: `setting`, `server`, or why `auto`
+(`HttpTransport::model_entry`, the brick `owned_by` reads too; a name the list does not hold is read from the list's
+only entry, a server of one model named otherwise, and never from another model's): `required` there, `auto`
+otherwise; a setting always wins. The header records the mode (`calls`) and where it came from (`calls_from`: `setting`, `server`, or why `auto`
 was taken); a continued session and `verify` take the header's. It keys on what the server declares, never on its
 name. Reading a fenced JSON block as a call was not done: a format the template does not declare, and it would run
 JSON a model only shows in prose.
