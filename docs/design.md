@@ -486,7 +486,7 @@ grammar cannot let it out — one tool per action.
 | `read` | `path` | reads | path |
 | `create` | `path`, `text` (never over an existing file) | writes | path |
 | `replace` | `path`, `old`, `new` (`old` exactly one place) | writes | path |
-| `insert` | `path`, `after_line` (0 = the top), `text` | writes | path |
+| `insert` | `path`, `text`; `after_line` optional (left out = the end of the file, 0 = the top; §43) | writes | path |
 | `find` | `pattern` (`*` = any run of characters, `/` included; matched on paths relative to the project) | reads | — |
 | `search` | `text` (a fixed string, not a pattern), every file of the project | reads | — |
 Every read goes through the sandbox as before: `find` lists with a confined `find` (`.git` and `.nibux` pruned) and
@@ -1875,3 +1875,22 @@ label and the estimate are still the server's, never a figure of nibux's own. `S
 **Tests** (seen red first). Zero3 is named after its label. A label that already names the strategy is said once. An
 unknown estimate is said as none, and a known one as `estimated …`. The refusal of `exec` carries both, and the
 chat's question takes the estimate in words.
+
+## 43. The end of a file needs no count (2026-12-03)
+
+Two model families (Qwen2.5-Coder-7B, Qwen3-Coder-30B), asked to add a function to a file whose last line is code,
+read lines 1-2 and asked `insert` after line 1, the `def` line: the function split the one before it and the file no
+longer parsed. With a blank last line the same count (the last number less one) happened to land right; another model
+(Devstral) asked after line 2. The tool did what it was asked, by the usual "insert after line N" convention; the
+miscount is the model's, but a tool two common coders misuse on the first basic task is ours to make unambiguous.
+
+`insert`'s `after_line` is now optional: left out, the text goes at the end of the file; 0 is the top; N is after
+line N as the read view numbers it. The descriptions say it in one line ("omit `after_line` to add at the end of the
+file"). It is the full set's one optional argument: leaving it out has a meaning of its own, so a forced call that
+leaves it out does what it says (`spec`'s `optional`). The read view (`read`, and `edit`'s `view`, one function)
+closes with `(end of file: N lines)`, so a model that counts sees the last number. A file whose last line has no
+newline gets one before a text added at its end. No magic number (`-1` means "before the last" to a Python reader)
+and no second tool. Tests (seen red first): left out, 0 and N; the marker, also after a last line without its
+newline; the full set's schemas require every argument but this one. The proof that the two models now add at the end
+is a live run of each.
+

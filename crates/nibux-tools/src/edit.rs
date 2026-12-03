@@ -11,7 +11,7 @@ pub(crate) fn spec() -> ToolSpec {
         description: "View or change a text file of the project (paths relative to the project). Actions: view \
                       (numbered lines); create (a new file from `text`; never over an existing one); replace (`old` \
                       by `new`: `old` must be exactly one place in the file); insert (`text` after line \
-                      `after_line`, 0 for the top).",
+                      `after_line` as view numbers it, 0 for the top; omit `after_line` to add at the end of the file).",
         parameters: json!({"type": "object", "required": ["action", "path"], "additionalProperties": false,
             "properties": {"action": {"type": "string", "enum": ["view", "create", "replace", "insert"]},
                            "path": {"type": "string"}, "text": {"type": "string"}, "old": {"type": "string"},
@@ -66,14 +66,24 @@ pub(crate) fn replace(context: &Context, path: &str, arguments: &Value, who: &st
 
 pub(crate) fn insert(context: &Context, path: &str, arguments: &Value, who: &str) -> Result<String, ToolResult> {
     let given = text(arguments, "text", who)?;
-    let after = arguments.get("after_line").and_then(Value::as_u64)
-        .ok_or_else(|| ToolResult::error(format!("{who}: the argument `after_line` (an integer, 0 for the top) is required")))? as usize;
+    let asked = match arguments.get("after_line") {
+        None => None,
+        Some(number) => Some(number.as_u64().ok_or_else(|| ToolResult::error(format!(
+            "{who}: `after_line` is a line number as the view shows it (0 for the top); leave it out to add at the end of the file")))? as usize),
+    };
     let content = read(context, path, who)?;
-    let new = Endings::of(&content).of_file(given);
+    let endings = Endings::of(&content);
+    let new = endings.of_file(given);
     let new = new.as_str();
     let mut lines: Vec<&str> = content.split_inclusive('\n').collect();
+    let after = asked.unwrap_or(lines.len());
     if after > lines.len() {
         return Err(ToolResult::error(format!("{who}: {path} has {} lines; `after_line` {after} is past its end; nothing changed", lines.len())));
+    }
+    // a last line without its newline gets one before a text that follows it: the text starts on a line of its own
+    let ended = lines.last().map(|last| format!("{last}{}", endings.of_file("\n")));
+    if after == lines.len() && after > 0 && !content.ends_with('\n') {
+        lines[after - 1] = ended.as_deref().unwrap_or_default();
     }
     lines.insert(after, new);
     let changed = lines.concat();
@@ -112,8 +122,15 @@ fn as_lf(content: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// The read view: each line after its number and a tab, then one line with the file's end and its number of lines,
+/// so a model that counts sees the last number (`insert` without `after_line` adds there).
 pub(crate) fn numbered(content: &str) -> String {
-    content.split_inclusive('\n').enumerate().map(|(i, line)| format!("{}\t{line}", i + 1)).collect()
+    let mut view: String = content.split_inclusive('\n').enumerate().map(|(i, line)| format!("{}\t{line}", i + 1)).collect();
+    if !view.is_empty() && !view.ends_with('\n') {
+        view.push('\n');
+    }
+    let count = content.split_inclusive('\n').count();
+    view + &format!("(end of file: {count} line{})", if count == 1 { "" } else { "s" })
 }
 
 /// The file's text, read by a confined `cat`: what the profile refuses to read, the editor does not read. A file
