@@ -47,7 +47,7 @@ fn fake_neurobrix(folder: &Path, said: &str, code: u8) -> PathBuf {
 fn fake_python(folder: &Path, code: u8) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script = folder.join("python3");
-    fs::write(&script, format!("#!/bin/sh\necho \"python: $* (from $(pwd -P))\"\nexit {code}\n")).unwrap();
+    fs::write(&script, format!("#!/bin/sh\necho \"python: $* (from $(pwd -P))\"\necho \"find-links: $PIP_FIND_LINKS\"\nexit {code}\n")).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     script
 }
@@ -59,6 +59,7 @@ fn fake_python(folder: &Path, code: u8) -> PathBuf {
         let source = built.with_extension("rs");
         fs::write(&source, format!("fn main() {{ let args: Vec<String> = std::env::args().skip(1).collect(); \
             println!(\"python: {{}} (from {{}})\", args.join(\" \"), std::env::current_dir().unwrap().display()); \
+            println!(\"find-links: {{}}\", std::env::var(\"PIP_FIND_LINKS\").unwrap_or_default()); \
             std::process::exit({code}) }}")).unwrap();
         let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
         let out = Command::new(rustc).arg(&source).arg("-o").arg(&built).output().unwrap();
@@ -98,11 +99,13 @@ fn engine_setup_runs_the_neurobrix_installed_next_to_nibux_first_and_exits_with_
     assert_eq!(out.status.code(), Some(3), "neurobrix's own exit code: {shown}");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let first = stdout.lines().next().unwrap_or_default();
-    assert!(first.contains(&format!("running {} -m pip install --upgrade neurobrix, outside the sandbox", python.display())),
+    assert!(first.contains(&format!("running {} -m pip install --upgrade neurobrix nbxtensor ", python.display()))
+            && first.contains(r#"nbxgrammar; (sys_platform == "darwin""#) && first.contains(", outside the sandbox"),
             "the first line is the latest engine's install, said exactly: {shown}");
     let bin = fs::canonicalize(dir.join("bin")).unwrap();
     let pip_ran = shown.lines().find(|l| l.starts_with("python: ")).unwrap_or_default();
-    assert!(pip_ran.starts_with("python: -m pip install --upgrade neurobrix (from "), "{shown}");
+    assert!(pip_ran.starts_with(r#"python: -m pip install --upgrade neurobrix nbxtensor nbxgrammar; (sys_platform == "darwin""#),
+            "the engine and its two libraries, nbxgrammar where the engine installs it, one argument: {shown}");
     assert!(pip_ran.contains(&bin.display().to_string().trim_start_matches(r"\\?\").to_string()),
             "pip runs from the Python's own folder, never the project's: {shown}");
     assert!(shown.find("python: -m pip") < shown.find("neurobrix next to nibux: setup"), "pip first, then setup: {shown}");
@@ -126,6 +129,20 @@ fn engine_setup_runs_the_neurobrix_on_path_when_none_is_next_to_nibux() {
     assert!(shown.contains(&on_path.display().to_string()), "the command run is named: {shown}");
     assert!(shown.contains("neurobrix on PATH: setup") && shown.contains("exited with code 0"), "{shown}");
     assert!(!running(&out, &python).is_empty(), "the Python beside the neurobrix on PATH installs the latest: {shown}");
+}
+
+/// pip's own settings reach it unchanged: a release candidate is installed from a folder with `PIP_FIND_LINKS` (and
+/// `PIP_PRE`), the default being the latest on PyPI.
+#[test]
+fn engine_setup_leaves_pips_own_settings_to_pip_so_a_release_candidate_installs_from_a_folder() {
+    if !common::test_home("engine_setup_leaves_pips_own_settings_to_pip_so_a_release_candidate_installs_from_a_folder") { return; }
+    let dir = project("find-links");
+    let exe = copied(&dir);
+    fake_neurobrix(&dir.join("bin"), "neurobrix", 0);
+    fake_python(&dir.join("bin"), 0);
+    let mut command: Command = common::nibux_exe_at_home(&exe, &dir.join("project"), &dir.join("user-nibux"));
+    let out = command.env("PATH", dir.join("path")).env("PIP_FIND_LINKS", "/srv/rc").args(["engine", "setup"]).output().unwrap();
+    assert!(said(&out).contains("find-links: /srv/rc"), "{}", said(&out));
 }
 
 #[test]

@@ -1,5 +1,5 @@
-//! `nibux engine setup`: the latest NeuroBrix installed (`python -m pip install --upgrade neurobrix`, with the Python of
-//! the environment `neurobrix` belongs to), then NeuroBrix's own `neurobrix setup`, run and reported — never done again
+//! `nibux engine setup`: the latest NeuroBrix installed (`python -m pip install --upgrade neurobrix nbxtensor
+//! nbxgrammar`, with the Python of the environment `neurobrix` belongs to), then NeuroBrix's own `neurobrix setup`, run and reported — never done again
 //! here: the engine knows which torch build each driver needs, nibux does not. What follows `--` on nibux's line is passed to it as typed
 //! (`nibux engine setup -- --help`). `nibux models get` hands the file it fetched to `neurobrix import` the same way
 //! (`run`).
@@ -23,8 +23,17 @@ use std::path::{Path, PathBuf};
 /// What a person runs to install the engine.
 const PIP_LINE: &str = "python -m pip install --upgrade neurobrix";
 
-/// What nibux runs with the engine's Python before `neurobrix setup`: the latest NeuroBrix.
-const UPGRADE: [&str; 5] = ["-m", "pip", "install", "--upgrade", "neurobrix"];
+/// What nibux runs with the engine's Python before `neurobrix setup`: the latest NeuroBrix and the two libraries it is
+/// built on, named so a floor the installed ones already meet does not keep them old. nbxgrammar is asked for where the
+/// engine itself installs it (its own environment marker, evaluated by pip: false elsewhere, so no build from source
+/// where it has no wheel). pip's own settings in the environment apply as usual: `PIP_FIND_LINKS` and `PIP_PRE`
+/// install a release candidate from a folder.
+const UPGRADE: [&str; 7] = ["-m", "pip", "install", "--upgrade", "neurobrix", "nbxtensor", NBXGRAMMAR];
+
+/// nbxgrammar, with the environment marker of NeuroBrix's own requirement of it.
+const NBXGRAMMAR: &str = "nbxgrammar; (sys_platform == \"darwin\" and (platform_machine == \"arm64\" or platform_machine == \"x86_64\")) \
+    or (sys_platform == \"linux\" and (platform_machine == \"x86_64\" or platform_machine == \"aarch64\")) \
+    or (sys_platform == \"win32\" and platform_machine == \"AMD64\")";
 
 /// When `neurobrix` could not be started, or ended without a code.
 const FAILED: u8 = 4;

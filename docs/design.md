@@ -1810,7 +1810,7 @@ server that answers 409 without the header: `exec` exits 75 with the warning on 
 
 `nibux engine setup` ran the `neurobrix setup` of whatever NeuroBrix was installed, and an engine installed months ago
 stayed as it was: `neurobrix setup` installs the torch build for the driver, never NeuroBrix itself. It now runs
-`python -m pip install --upgrade neurobrix` first, then `neurobrix setup`; NeuroBrix has no command that upgrades
+`python -m pip install --upgrade neurobrix nbxtensor nbxgrammar` first, then `neurobrix setup`; NeuroBrix has no command that upgrades
 itself, and its own messages say `pip install -U neurobrix`. The setup itself is still the engine's (nibux calls it,
 never re-implements it).
 
@@ -1819,6 +1819,13 @@ on Windows), as in a virtual environment, else on Unix the absolute Python of it
 `#!/bin/sh` wrapper is not taken). Not nibux's own folder: nibux from the release's `.tar.gz` has no Python beside it,
 while the `neurobrix` it finds always has one. pip runs from that Python's folder: `python -m` puts the current folder
 first on the import path, and a project's `pip/` must not run instead of pip.
+
+**The two libraries, named.** NeuroBrix 0.7.10 pins nbxtensor and nbxgrammar exactly, so the engine's upgrade brings
+them; a floor (`>=`) would not: pip upgrades a dependency only when the installed one fails the requirement. Naming
+them keeps them the latest either way. nbxgrammar has no wheel for every system (none for Windows arm64): it is
+named with the environment marker of the engine's own requirement of it, which pip evaluates, so nothing is built
+from source where the engine would not install it. No knob of nibux's for a release candidate: pip's own
+`PIP_FIND_LINKS` and `PIP_PRE` reach it unchanged (a test holds it).
 
 **A failed pip stops.** Offline, or a refused index: the command ends with pip's code and says that `neurobrix setup`
 was not run, so an older engine is never set up as if it were the latest. The floor in the wheel (`neurobrix>=0.7.10`)

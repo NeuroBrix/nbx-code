@@ -21,7 +21,8 @@ With Python 3.8 or later, in a virtual environment:
 
 The wheel carries the `nibux` binary and depends on the engine, `neurobrix>=0.7.10` (add `--no-deps` to install nibux
 alone, for a model served elsewhere). `nibux engine setup` brings the engine up to the latest
-NeuroBrix (`pip install --upgrade neurobrix` in its environment), then runs its own setup, `neurobrix setup`.
+NeuroBrix and its libraries (`pip install --upgrade neurobrix nbxtensor nbxgrammar` in its environment), then runs its
+own setup, `neurobrix setup`.
 On macOS the local NeuroBrix engine needs Apple Silicon: on an Intel Mac, `nibux engine setup` says so by name
 and installs nothing, and nibux runs against a model served elsewhere (`--base-url`; install it with `--no-deps`). [docs/getting-started.md](docs/getting-started.md) has Windows and macOS.
 
