@@ -161,7 +161,7 @@ fn an_answer_already_streamed_is_not_said_twice_and_a_stop_is_said() {
 #[test]
 fn a_very_slow_plan_is_asked_with_the_model_the_plan_and_the_estimate_and_no_is_the_default() {
     let mut s = plain();
-    let q = s.slow_plan_question("acme/big-32b", "CPU offload (weights streamed from system RAM)", "~2h 00m (~0.4 tok/s)");
+    let q = s.slow_plan_question("acme/big-32b", "CPU offload (weights streamed from system RAM)", "estimated ~2h 00m (~0.4 tok/s)");
     assert_eq!(q, "? very slow plan  acme/big-32b\n  CPU offload (weights streamed from system RAM), estimated ~2h 00m (~0.4 tok/s)\n  \
                    This may take a very long time.\n  Continue? [y/N]: ");
     let stopped = s.ended(&Outcome::NeedsConsent("not started: acme/big-32b would run with CPU offload".to_string()));

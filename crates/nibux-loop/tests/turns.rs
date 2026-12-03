@@ -463,6 +463,41 @@ fn a_second_answer_without_a_word_ends_the_task_with_its_empty_answer() {
     assert_eq!(report.first_difference, None, "the note is derived from the journal: a replay rebuilds it");
 }
 
+/// An answer whose calls are written as text the server did not read (seen with a 1B model: the key `function` where
+/// its format has `name`).
+const WRONG_FIELD: &str = r#"<tool_call>[{"function": "shell", "arguments": {"command": "ls"}}]"#;
+
+#[test]
+fn a_call_written_as_text_the_server_did_not_read_is_asked_again_once_and_never_run() {
+    let mut s = session("unparsed", vec![says(WRONG_FIELD), calls(&[("c1", "shell", r#"{"command": "ls"}"#)], Finish::ToolCalls), says("Listed.")], vec![]);
+    assert_eq!(go(&mut s, Mode::Free, 8), Outcome::Done("Listed.".to_string()));
+    assert_eq!(s.tools.ran.len(), 1, "only the call the server read ran; the text one was never taken as a call");
+    let requests = s.script.requests.borrow();
+    assert_eq!(requests.len(), 3);
+    let notes = |r: &Request| r.messages.iter().filter(|m| m["content"] == nibux_context::events::UNPARSED_NOTE).count();
+    assert_eq!((notes(&requests[0]), notes(&requests[1]), notes(&requests[2])), (0, 1, 1), "told once, right after that answer");
+    assert_eq!(requests[1].messages.last().unwrap()["role"], "user");
+    assert_eq!(requests[1].tool_choice, None, "the same calls mode: the model may still answer in plain text");
+    let report = verify(s.journal.path(), &Tools::default().specs(), &roomy(), Mode::Free, Calls::Auto, "m", LIMITS).unwrap();
+    assert_eq!(report.first_difference, None, "the note is derived from the journal: a replay rebuilds it");
+}
+
+#[test]
+fn a_second_call_written_as_text_ends_the_task_by_name_and_shows_no_block_as_the_answer() {
+    let pipe = "<|tool_call|>[{\"function\": \"shell\", \"arguments\": {}}]";
+    let mut s = session("unparsed2", vec![says(WRONG_FIELD), says(pipe)], vec![]);
+    let Outcome::Failed(why) = go(&mut s, Mode::Free, 8) else { panic!("the raw block is not an answer") };
+    assert!(why.contains("wrote its tool calls as text twice") && why.contains("--calls required"), "{why}");
+    assert!(s.tools.ran.is_empty());
+    assert_eq!(s.script.requests.borrow().len(), 2, "asked again once, not more");
+}
+
+#[test]
+fn a_tool_call_tag_named_in_a_plain_answer_with_real_calls_or_in_prose_is_not_a_written_call() {
+    let mut s = session("tagprose", vec![says("Models emit a <tool_call> tag; nibux reads it from the server.")], vec![]);
+    assert_eq!(go(&mut s, Mode::Free, 8), Outcome::Done("Models emit a <tool_call> tag; nibux reads it from the server.".to_string()));
+}
+
 #[test]
 fn each_turn_ends_with_its_number_its_tokens_and_whether_the_grammar_shaped_it() {
     let mut s = session("turns", vec![calls(&[("c1", "shell", "{}")], Finish::ToolCalls), says("Done.")], vec![]);

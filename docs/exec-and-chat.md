@@ -128,8 +128,10 @@ silently when:
 
 A machine with no accelerator that runs a plan estimated under an hour is not asked. When the server asks, it answers
 `409` with `"error": "slow_plan_consent_required"`, the plan in plain words and its estimate (`at least …` or
-`unknown` when it cannot measure one; nibux shows it as given, never a figure of its own), and waits for a consent.
-nibux does not decide when to ask: it answers what the server asks.
+`unknown` when it cannot measure one; nibux shows it as given, never a figure of its own, and says `no estimate from
+the server` for `unknown`), and waits for a consent. When two of the engine's strategies share one label (its
+`zero3` and `cpu_offload` both read `CPU offload (weights streamed from system RAM)`), nibux adds the strategy the
+label does not name: `…, engine strategy zero3`. nibux does not decide when to ask: it answers what the server asks.
 
 - `nibux chat` asks, once per model:
 
@@ -153,6 +155,17 @@ The question, the answer and the consent of each request are in the journal (a `
 the header when it was given before, or in a task's event when it was given on a continued session), so `verify` replays
 them. A subagent on the same model takes its parent's consent; on another, it is asked. Another server never answers
 this way, and nothing changes there.
+
+## Calls written as text
+
+With `--calls auto` the server reads the model's calls through the model's chat template. A small model sometimes
+writes a call the template does not read: a `<tool_call>` (or `<|tool_call|>`) block followed by JSON, with a key
+the format does not have (`function` where it needs `name`). The server then returns it as plain text. nibux never
+takes it as a call, so nothing of it runs, and never shows the block as the task's answer. It asks the model once
+more: the next request ends with a note saying that nothing was run and that each call needs the declared `name`
+and `arguments`. A second answer of that kind ends the task by name and points to `--calls required`, where the
+server's grammar shapes every call. A `<tool_call>` tag mentioned in prose, not followed by JSON, is an answer like
+any other. The note is rebuilt from the journal, so `verify` replays it.
 
 ## A chat
 

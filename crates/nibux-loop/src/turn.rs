@@ -10,6 +10,11 @@ use serde_json::{json, Value};
 /// with llama.cpp and Ollama, 2026-11-30), and the way to run with it.
 const NOT_FORCED: &str = ": the server did not force the call (tool_choice \"required\"); with this server, run with --calls auto";
 
+/// What a task ends with when the model wrote its calls as text a second time (design page §40): never taken as calls
+/// with another key, never shown as the answer.
+const UNPARSED_TWICE: &str = "the model wrote its tool calls as text twice and the server did not read them as calls: \
+nothing of them was run; with this model, run with --calls required (the server's grammar shapes each call)";
+
 pub(crate) fn run(task: &str, invoked: &Value, parts: &mut Parts, on_event: &mut dyn FnMut(&LoopEvent)) -> Outcome {
     let specs = parts.tools.specs();
     parts.setup.tools = declarations(&specs, parts.calls, parts.setup.keeps_plan);
@@ -111,7 +116,11 @@ fn turn(parts: &mut Parts, specs: &[ToolSpecView], writing: &mut Option<(std::ti
         }
         _ if answer.tool_calls.is_empty() && parts.calls == Calls::Required => Ok(Some(failed(parts, format!(
             "a call was required and the turn is not one (the server returned text: {:?}){NOT_FORCED}", answer.content)))),
-        _ if answer.tool_calls.is_empty() && answer.content.trim().is_empty() && empty_answers_of_this_task(parts)? == 1 => Ok(None),
+        _ if answer.tool_calls.is_empty() && answer.content.trim().is_empty() && answers_of_this_task(parts, events::is_empty_answer)? == 1 => Ok(None),
+        _ if events::is_unparsed_call(&response_event(&answer)) => Ok(match answers_of_this_task(parts, events::is_unparsed_call)? {
+            1 => None,
+            _ => Some(failed(parts, UNPARSED_TWICE.to_string())),
+        }),
         _ if answer.tool_calls.is_empty() => Ok(Some(Outcome::Done(answer.content))),
         _ => calls_of_a_turn(parts, specs, &answer.tool_calls, on_event),
     }
@@ -142,12 +151,13 @@ fn sent(parts: &mut Parts, mut request: Request, show: &mut dyn FnMut(&Delta)) -
     }
 }
 
-/// How many answers of the current task (since the human's last message) had neither a word nor a call: the first
-/// is told and the task goes on, a second ends it (design page §17).
-fn empty_answers_of_this_task(parts: &Parts) -> Result<usize, JournalError> {
+/// How many answers of the current task (since the human's last message) are of a kind: an answer with neither a
+/// word nor a call (design page §17), or calls written as text the server did not read (§40). The first is told and
+/// the task goes on; a second ends it.
+fn answers_of_this_task(parts: &Parts, kind: fn(&Value) -> bool) -> Result<usize, JournalError> {
     let all = Journal::read(parts.journal.path())?;
     let since = all.iter().rposition(|e| e.kind == Kind::User).unwrap_or(0);
-    Ok(all[since..].iter().filter(|e| e.kind == Kind::Response && events::is_empty_answer(&e.data)).count())
+    Ok(all[since..].iter().filter(|e| e.kind == Kind::Response && kind(&e.data)).count())
 }
 
 /// The compaction the person asks for now (`/compact`), outside any task: its request event says `asked` and records

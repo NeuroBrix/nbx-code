@@ -56,6 +56,26 @@ pub fn is_empty_answer(response: &Value) -> bool {
     response["content"].as_str().is_none_or(|t| t.trim().is_empty()) && call_ids(response).is_empty()
 }
 
+/// The plain message that follows an answer whose calls were written as text the server did not read as calls
+/// (design page §40): nothing of it ran, and the model is asked once more for real calls.
+pub const UNPARSED_NOTE: &str = "Your answer holds a tool call written as text that the server did not read as a call \
+(for example a key `function` where the call needs `name`): nothing of it was run. Make each call again through the \
+tools, with the tool's `name` and its `arguments` exactly as declared, or answer in plain text without a call block.";
+
+/// The tags a chat template writes its calls under when the server reads them; one followed by a JSON array or object
+/// in an answer with no call is a call the server did not read (a tag named in prose is not followed by JSON).
+const CALL_TAGS: [&str; 2] = ["<tool_call>", "<|tool_call|>"];
+
+/// An answer with no call whose text holds a call block: the task does not take it as the answer (design page §40).
+pub fn is_unparsed_call(response: &Value) -> bool {
+    call_ids(response).is_empty() && response["content"].as_str().is_some_and(holds_call_block)
+}
+
+fn holds_call_block(text: &str) -> bool {
+    CALL_TAGS.iter().any(|tag| text.match_indices(tag)
+        .any(|(at, _)| text[at + tag.len()..].trim_start().starts_with(['[', '{'])))
+}
+
 pub(crate) fn call_ids(response: &Value) -> Vec<String> {
     response["calls"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(str::to_string)).collect()
 }

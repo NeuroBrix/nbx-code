@@ -4,6 +4,15 @@ Each release has a section here; its text is the release's notes on GitHub (`.gi
 section of the tag's version and refuses one still marked unreleased). A release candidate takes the section of the
 release it comes before, which names it with its date.
 
+## 0.1.3 (unreleased)
+
+- **A tool call written as text is asked again, never run and never shown as the answer.** With `--calls auto`, a
+  model that writes a `<tool_call>` block the server does not read as a call (a key `function` where the format needs
+  `name`) is told that nothing was run and asked once more for real calls; a second such answer ends the task by name
+  and points to `--calls required`.
+- **A very slow plan says which engine strategy runs and when there is no estimate:** `…, engine strategy zero3` when
+  the server's label does not name it, and `no estimate from the server` in place of `estimated unknown`.
+
 ## 0.1.2 (2026-12-03)
 
 - **A very slow plan is asked about, never started in silence.** A NeuroBrix server that would run a model with its

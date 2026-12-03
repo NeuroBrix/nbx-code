@@ -1838,3 +1838,27 @@ makes a fresh `pip install nbx-code` take the latest engine too.
 the Python's folder, then setup; pip's failure ends with its code and setup not run; no Python is refused with the pip
 line; the `#!` line taken only when it names a Python. On Windows the fake `python.exe` is compiled once by `rustc` in
 the test (a `.cmd` cannot stand where pip's environment has an `.exe`).
+
+## 40. Calls written as text, and the words of a slow plan (2026-12-03)
+
+**A call the server did not read.** With `--calls auto`, granite-3.1-1b wrote `<tool_call>[{"function": "read",
+"arguments": …}]` (key `function` where its format has `name`). The server returned it as text, nibux showed it as
+the answer, and the task ended after one turn without being done. Taking the `function` key as a call would accept a
+wrong call shape, and the next model would invent another one, so the model is asked again instead. An answer with
+no call whose text holds one of the tags a chat template writes calls under (`<tool_call>`, `<|tool_call|>`)
+followed by a JSON array or object is a call the server did not read. Nothing of it runs. The next request carries
+`UNPARSED_NOTE` after it: nothing was run, and the calls need the declared `name` and `arguments` or a plain answer.
+A second such answer in the same task ends it (`Failed`) and points to `--calls required`. As with the empty answer
+(§17), the note is derived from the journal, so a replay rebuilds it and nothing new is recorded. The retry keeps
+the calls mode. Forcing `tool_choice` "required" on the retry would take away the model's plain answer in auto mode,
+and some servers do not hold it (§32). A tag mentioned in prose, not followed by JSON, is a plain answer.
+
+**The words of a slow plan.** The engine labels its `zero3` and `cpu_offload` strategies with the same label, and it
+gives `estimate_display: "unknown"` when its planner has no figure. nibux now says `…, engine strategy zero3` when
+the label does not name the strategy, and `no estimate from the server` in place of `estimated unknown`. The label
+and the estimate are still the server's, never a figure of nibux's own. `SlowPlan::plan_words` and
+`SlowPlan::estimate_words` are the one place both the chat's question and the refusal of `exec` take them from.
+
+**Tests** (seen red first). A call written as text is asked again once and never run, and the replay is identical. A
+second one ends the task by name, with no raw block as the answer. A tag in prose is an answer. Zero3 is named after
+its label. An unknown estimate is said as none. The refusal carries both.

@@ -46,10 +46,14 @@ pub(crate) fn of(all: &[Event], rule: repeat::RepeatRule) -> Result<View, Contex
                 open_calls = events::call_ids(&event.data);
                 view.messages.push(events::assistant_message(&event.data));
                 answered(&mut view, &event.data["usage"]);
-                if !events::is_empty_answer(&event.data) {
+                let note = if events::is_empty_answer(&event.data) {
+                    events::EMPTY_NOTE
+                } else if events::is_unparsed_call(&event.data) {
+                    events::UNPARSED_NOTE
+                } else {
                     continue;
-                }
-                json!({"role": "user", "content": events::EMPTY_NOTE})
+                };
+                json!({"role": "user", "content": note})
             }
             Kind::ToolResult => {
                 let id = event.data["call"].as_str().unwrap_or("").to_string();
