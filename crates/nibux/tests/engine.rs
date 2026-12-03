@@ -1,5 +1,5 @@
 //! `nibux engine setup`: the latest NeuroBrix installed with the Python next to `neurobrix` (`-m pip install --upgrade
-//! neurobrix`), then NeuroBrix's own `neurobrix setup` run and reported (the command, its output, its exit code), the
+//! --upgrade-strategy eager neurobrix`), then NeuroBrix's own `neurobrix setup` run and reported (the command, its output, its exit code), the
 //! one installed next to nibux before the one on PATH. A fake `neurobrix` stands for it: a POSIX sh script on Unix, a
 //! `.cmd` on Windows; a fake Python beside it: a sh script on Unix, on Windows a `python.exe` compiled once by `rustc`
 //! (pip's environment has a real `.exe` there, and a `.cmd` cannot stand in for one). Each run has the test's own `~/.nibux` (`common`).
@@ -105,14 +105,12 @@ fn engine_setup_runs_the_neurobrix_installed_next_to_nibux_first_and_exits_with_
     assert_eq!(out.status.code(), Some(3), "neurobrix's own exit code: {shown}");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let first = stdout.lines().next().unwrap_or_default();
-    assert!(first.contains(&format!("running {} -m pip install --upgrade neurobrix nbxtensor ", python.display()))
-            && first.contains("nbxgrammar; (sys_platform == ") && first.contains(", outside the sandbox"),
-            "the first line is the latest engine's install, said exactly (its quotes as the system's shell writes them; \
-             what pip receives is checked whole below): {shown}");
+    assert!(first.contains(&format!("running {} -m pip install --upgrade --upgrade-strategy eager neurobrix, outside the sandbox",
+                                    python.display())), "the first line is the latest engine's install, said exactly: {shown}");
     let bin = fs::canonicalize(dir.join("bin")).unwrap();
     let pip_ran = shown.lines().find(|l| l.starts_with("python: ")).unwrap_or_default();
-    assert!(pip_ran.starts_with(r#"python: -m pip install --upgrade neurobrix nbxtensor nbxgrammar; (sys_platform == "darwin""#),
-            "the engine and its two libraries, nbxgrammar where the engine installs it, one argument: {shown}");
+    assert!(pip_ran.starts_with("python: -m pip install --upgrade --upgrade-strategy eager neurobrix (from "),
+            "the engine, its libraries brought by its own requirements: {shown}");
     assert!(pip_ran.contains(&bin.display().to_string().trim_start_matches(r"\\?\").to_string()),
             "pip runs from the Python's own folder, never the project's: {shown}");
     assert!(shown.find("python: -m pip") < shown.find("neurobrix next to nibux: setup"), "pip first, then setup: {shown}");
@@ -175,7 +173,7 @@ fn engine_setup_without_the_engines_python_is_refused_by_name_with_the_pip_line(
     let out = setup(&dir, &exe);
     let shown = said(&out);
     assert_eq!(out.status.code(), Some(64), "{shown}");
-    assert!(shown.contains("python -m pip install --upgrade neurobrix") && !shown.contains("never run"), "{shown}");
+    assert!(shown.contains("python -m pip install --upgrade --upgrade-strategy eager neurobrix") && !shown.contains("never run"), "{shown}");
 }
 
 #[test]
@@ -186,7 +184,7 @@ fn engine_setup_without_neurobrix_is_refused_by_name_with_the_pip_line() {
     let out = setup(&dir, &exe);
     let shown = said(&out);
     assert_eq!(out.status.code(), Some(64), "{shown}");
-    assert!(shown.contains("neurobrix") && shown.contains("python -m pip install --upgrade neurobrix"), "{shown}");
+    assert!(shown.contains("neurobrix") && shown.contains("python -m pip install --upgrade --upgrade-strategy eager neurobrix"), "{shown}");
     assert!(shown.contains(&dir.join("bin").display().to_string()), "where it looked is said: {shown}");
 }
 

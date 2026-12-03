@@ -21,10 +21,8 @@ With Python 3.8 or later, in a virtual environment:
 
 The wheel carries the `nibux` binary and depends on the engine, `neurobrix>=0.7.10` (add `--no-deps` to install nibux
 alone, for a model served elsewhere). `nibux engine setup` brings the engine up to the latest
-NeuroBrix and its libraries (`pip install --upgrade neurobrix nbxtensor nbxgrammar` in its environment), then runs its
-own setup, `neurobrix setup`.
-On macOS the local NeuroBrix engine needs Apple Silicon: on an Intel Mac, `nibux engine setup` says so by name
-and installs nothing, and nibux runs against a model served elsewhere (`--base-url`; install it with `--no-deps`). [docs/getting-started.md](docs/getting-started.md) has Windows and macOS.
+NeuroBrix and its libraries (`pip install --upgrade --upgrade-strategy eager neurobrix` in its environment), then runs
+its own setup, `neurobrix setup`. [docs/getting-started.md](docs/getting-started.md) has Windows and macOS.
 
 ## Install from source
 
@@ -516,7 +514,7 @@ Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 | system | sandbox |
 |---|---|
 | Linux | bubblewrap (no root needed): both levels and the proxied network. Without bubblewrap, Landlock and seccomp run the `read-only` level; the `project` level and `--network proxy` are refused by name, with the way (install bubblewrap, or use `--level read-only`). |
-| macOS | Seatbelt: both levels and the proxied network. The local NeuroBrix engine needs Apple Silicon; on an Intel Mac nibux talks to a model served elsewhere. |
+| macOS | Seatbelt: both levels and the proxied network. |
 | Windows | native, x86_64 and arm64: each command runs in an AppContainer inside a Job Object, both levels; the proxied network is refused by name in this version. Commands run in Windows PowerShell. Limits: [docs/sandbox.md](docs/sandbox.md). Inside WSL2 the Linux sandbox applies. |
 
 NBX Code never runs a command without a sandbox.
@@ -536,7 +534,6 @@ Known limits of 0.1.1:
 - `--effort` on NeuroBrix serve is not sent (said on screen): the engine takes it only for a model whose chat
   template has the switch, which nibux cannot see; `effort_param: chat_template_kwargs` asks it for such a model.
   `--effort off` is never sent as `chat_template_kwargs`.
-- macOS: the local NeuroBrix engine needs Apple Silicon; on an Intel Mac nibux works with a model served elsewhere.
 
 ## Documentation
 

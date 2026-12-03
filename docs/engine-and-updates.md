@@ -23,18 +23,17 @@ The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.0`, t
 
 `nibux engine setup` does two things, in this order:
 
-1. It installs the latest NeuroBrix and the two libraries it is built on, nbxtensor and nbxgrammar:
-   `python -m pip install --upgrade neurobrix nbxtensor nbxgrammar`, with the Python of the environment `neurobrix`
-   belongs to. nbxgrammar is asked for where the engine itself installs it (the same environment marker, which pip
-   reads: Linux x86_64 and aarch64, macOS, Windows x86_64). An engine installed before is brought up to date; one
-   already the latest stays as it is.
+1. It installs the latest NeuroBrix, with the newest of each library its own requirements allow (nbxtensor and
+   nbxgrammar among them): `python -m pip install --upgrade --upgrade-strategy eager neurobrix`, with the Python of
+   the environment `neurobrix` belongs to. An engine installed before is brought up to date; one already the latest
+   stays as it is.
 2. It runs NeuroBrix's own `neurobrix setup`, which chooses the build of torch that matches your GPU's driver and
    installs it. nibux runs that command and reports what it did; it never does the setup in its place.
 
     nibux engine setup
 
 ```
-nibux engine setup: running /tmp/nbx/bin/python3 -m pip install --upgrade neurobrix nbxtensor 'nbxgrammar; (sys_platform == "darwin" and (platform_machine == "arm64" or platform_machine == "x86_64")) or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")) or (sys_platform == "win32" and platform_machine == "AMD64")', outside the sandbox, with your rights: it installs the latest NeuroBrix into the Python environment neurobrix belongs to
+nibux engine setup: running /tmp/nbx/bin/python3 -m pip install --upgrade --upgrade-strategy eager neurobrix, outside the sandbox, with your rights: it installs the latest NeuroBrix into the Python environment neurobrix belongs to
 Successfully installed neurobrix-0.7.10 (a stand-in for pip)
 nibux engine setup: pip install exited with code 0
 nibux engine setup: running /tmp/nbx/bin/neurobrix setup, outside the sandbox, with your rights: it installs into the Python environment it belongs to
@@ -56,7 +55,7 @@ When pip cannot install the latest engine (no network, for one), nothing else ru
 exit code, and an older engine is never set up in silence.
 
 ```
-nibux engine setup: running /tmp/nbx/bin/python3 -m pip install --upgrade neurobrix nbxtensor 'nbxgrammar; (sys_platform == "darwin" and (platform_machine == "arm64" or platform_machine == "x86_64")) or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")) or (sys_platform == "win32" and platform_machine == "AMD64")', outside the sandbox, with your rights: it installs the latest NeuroBrix into the Python environment neurobrix belongs to
+nibux engine setup: running /tmp/nbx/bin/python3 -m pip install --upgrade --upgrade-strategy eager neurobrix, outside the sandbox, with your rights: it installs the latest NeuroBrix into the Python environment neurobrix belongs to
 ERROR: Could not find a version that satisfies the requirement neurobrix (a stand-in for pip)
 nibux engine setup: pip install exited with code 1
 nibux engine setup: the latest NeuroBrix could not be installed: neurobrix setup was not run
@@ -93,21 +92,19 @@ refused by name, with where it goes (`nibux engine setup -- --help`), and nothin
 - **None found** is refused by name, with where it looked and the line that installs it (exit 64):
 
   ```
-  nibux: neurobrix was found neither next to nibux (/tmp/nbx/bin) nor on PATH: install NeuroBrix in the Python environment nibux is installed in, with python -m pip install --upgrade neurobrix, then run nibux engine setup again
+  nibux: neurobrix was found neither next to nibux (/tmp/nbx/bin) nor on PATH: install NeuroBrix in the Python environment nibux is installed in, with python -m pip install --upgrade --upgrade-strategy eager neurobrix, then run nibux engine setup again
   ```
 
   And when `neurobrix` is there but not its Python (exit 64):
 
   ```
-  nibux: the Python that /tmp/nbx/bin/neurobrix belongs to was found neither next to it nor in its first line: run python -m pip install --upgrade neurobrix with that Python, then neurobrix setup
+  nibux: the Python that /tmp/nbx/bin/neurobrix belongs to was found neither next to it nor in its first line: run python -m pip install --upgrade --upgrade-strategy eager neurobrix with that Python, then neurobrix setup
   ```
 
-- **On an Intel Mac** it is refused by name before anything runs (exit 64): the local engine needs Apple Silicon on
-  macOS (nibux asks `sysctl hw.optional.arm64`, which also answers for a nibux run translated by Rosetta). nibux
-  itself runs there, against a model served elsewhere:
+- **On a machine the local engine does not run on** it is refused before anything runs (exit 64):
 
   ```
-  nibux: the local NeuroBrix engine needs Apple Silicon on macOS, and this Mac has an Intel processor: nothing is installed. nibux itself runs here against a model served elsewhere (neurobrix serve on another machine, llama.cpp, Ollama, any OpenAI-compatible server): give its address with --base-url URL
+  nibux: This application does not run on this machine
   ```
 
 - **Outside the sandbox.** Unlike every command the model runs, `neurobrix setup` is not confined: it installs

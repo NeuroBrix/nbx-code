@@ -1,5 +1,5 @@
-//! `nibux engine setup`: the latest NeuroBrix installed (`python -m pip install --upgrade neurobrix nbxtensor
-//! nbxgrammar`, with the Python of the environment `neurobrix` belongs to), then NeuroBrix's own `neurobrix setup`, run and reported — never done again
+//! `nibux engine setup`: the latest NeuroBrix installed with the newest libraries it allows (`python -m pip install
+//! --upgrade --upgrade-strategy eager neurobrix`, with the Python of the environment `neurobrix` belongs to), then NeuroBrix's own `neurobrix setup`, run and reported — never done again
 //! here: the engine knows which torch build each driver needs, nibux does not. What follows `--` on nibux's line is passed to it as typed
 //! (`nibux engine setup -- --help`). `nibux models get` hands the file it fetched to `neurobrix import` the same way
 //! (`run`).
@@ -13,27 +13,21 @@
 //!   the person's Python environment. The first line says so, with the exact command (`command_line`: each argument
 //!   quoted when it has to be); the output is passed through as it comes; the last line says the exit code, which is
 //!   nibux's own.
-//! - On an Intel Mac it is refused by name before anything runs: the local engine needs Apple Silicon on macOS
-//!   (`sysctl hw.optional.arm64`); nibux itself runs there against a model served elsewhere (`--base-url`).
+//! - On a machine the local engine does not run on it is refused before anything runs, in one neutral sentence
+//!   (macOS: `sysctl hw.optional.arm64` not 1).
 //! - Exit codes: neurobrix's own (4 when it could not be started, or was ended without one); 64 a refusal (none
-//!   found, an Intel Mac).
+//!   found, a machine the engine does not run on).
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// What a person runs to install the engine.
-const PIP_LINE: &str = "python -m pip install --upgrade neurobrix";
+const PIP_LINE: &str = "python -m pip install --upgrade --upgrade-strategy eager neurobrix";
 
-/// What nibux runs with the engine's Python before `neurobrix setup`: the latest NeuroBrix and the two libraries it is
-/// built on, named so a floor the installed ones already meet does not keep them old. nbxgrammar is asked for where the
-/// engine itself installs it (its own environment marker, evaluated by pip: false elsewhere, so no build from source
-/// where it has no wheel). pip's own settings in the environment apply as usual: `PIP_FIND_LINKS` and `PIP_PRE`
+/// What nibux runs with the engine's Python before `neurobrix setup`: the latest NeuroBrix, and with `eager` the newest
+/// of each library its own requirements allow (nbxtensor, nbxgrammar where the engine's markers ask for it): nibux
+/// holds no copy of them. pip's own settings in the environment apply as usual: `PIP_FIND_LINKS` and `PIP_PRE`
 /// install a release candidate from a folder.
-const UPGRADE: [&str; 7] = ["-m", "pip", "install", "--upgrade", "neurobrix", "nbxtensor", NBXGRAMMAR];
-
-/// nbxgrammar, with the environment marker of NeuroBrix's own requirement of it.
-const NBXGRAMMAR: &str = "nbxgrammar; (sys_platform == \"darwin\" and (platform_machine == \"arm64\" or platform_machine == \"x86_64\")) \
-    or (sys_platform == \"linux\" and (platform_machine == \"x86_64\" or platform_machine == \"aarch64\")) \
-    or (sys_platform == \"win32\" and platform_machine == \"AMD64\")";
+const UPGRADE: [&str; 7] = ["-m", "pip", "install", "--upgrade", "--upgrade-strategy", "eager", "neurobrix"];
 
 /// When `neurobrix` could not be started, or ended without a code.
 const FAILED: u8 = 4;
@@ -110,20 +104,18 @@ pub(crate) fn neurobrix(then: &str) -> Result<PathBuf, String> {
     })
 }
 
-/// Why the local engine cannot run on this machine, or `None`: `os` is the system nibux runs on, `apple_silicon` the
-/// answer of `sysctl hw.optional.arm64` on macOS (`None` when it could not be read: the engine's own setup decides).
-fn no_local_engine(os: &str, apple_silicon: Option<bool>) -> Option<String> {
-    (os == "macos" && apple_silicon == Some(false)).then(|| {
-        "the local NeuroBrix engine needs Apple Silicon on macOS, and this Mac has an Intel processor: nothing is \
-         installed. nibux itself runs here against a model served elsewhere (neurobrix serve on another machine, \
-         llama.cpp, Ollama, any OpenAI-compatible server): give its address with --base-url URL"
-            .to_string()
-    })
+/// The refusal, in the owner's neutral words, on a machine the local engine does not run on.
+const DOES_NOT_RUN: &str = "This application does not run on this machine";
+
+/// Why the local engine cannot run on this machine, or `None`: `os` is the system nibux runs on, `arm64` the answer
+/// of `sysctl hw.optional.arm64` on macOS (`None` when it could not be read: the engine's own setup decides).
+fn no_local_engine(os: &str, arm64: Option<bool>) -> Option<String> {
+    (os == "macos" && arm64 == Some(false)).then(|| DOES_NOT_RUN.to_string())
 }
 
-/// macOS: whether the processor is Apple Silicon (`hw.optional.arm64` is 1 there, a translated nibux included; an
-/// Intel Mac says 0 or does not know the name); `None` elsewhere, or when `sysctl` could not be run.
-fn apple_silicon() -> Option<bool> {
+/// macOS: whether `hw.optional.arm64` is 1 (a translated nibux included); `None` elsewhere, or when `sysctl` could not
+/// be run.
+fn arm64() -> Option<bool> {
     if !cfg!(target_os = "macos") {
         return None;
     }
@@ -134,7 +126,7 @@ fn apple_silicon() -> Option<bool> {
 /// `nibux engine setup [-- ARG...]`: the latest NeuroBrix installed, then `neurobrix setup ARG...`.
 pub(crate) fn setup(passed: &[String]) -> Result<u8, String> {
     const SAID_BY: &str = "nibux engine setup";
-    if let Some(why) = no_local_engine(std::env::consts::OS, apple_silicon()) {
+    if let Some(why) = no_local_engine(std::env::consts::OS, arm64()) {
         return Err(why);
     }
     let neurobrix = neurobrix("run nibux engine setup again")?;
@@ -212,12 +204,9 @@ mod tests {
     }
 
     #[test]
-    fn an_intel_mac_is_refused_by_name_and_apple_silicon_and_other_systems_go_on() {
-        let intel = no_local_engine("macos", Some(false)).expect("an Intel Mac has no local engine");
-        for words in ["Apple Silicon", "Intel", "--base-url", "OpenAI-compatible"] {
-            assert!(intel.contains(words), "{words}: {intel}");
-        }
-        assert_eq!(no_local_engine("macos", Some(true)), None, "Apple Silicon, even under Rosetta");
+    fn a_machine_the_engine_does_not_run_on_is_refused_in_one_neutral_sentence_and_the_others_go_on() {
+        assert_eq!(no_local_engine("macos", Some(false)).as_deref(), Some("This application does not run on this machine"));
+        assert_eq!(no_local_engine("macos", Some(true)), None, "arm64, even translated");
         assert_eq!(no_local_engine("macos", None), None, "not known: neurobrix setup decides");
         assert_eq!(no_local_engine("linux", None), None);
         assert_eq!(no_local_engine("windows", None), None);

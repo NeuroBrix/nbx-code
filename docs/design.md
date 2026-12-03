@@ -1810,8 +1810,8 @@ server that answers 409 without the header: `exec` exits 75 with the warning on 
 
 `nibux engine setup` ran the `neurobrix setup` of whatever NeuroBrix was installed, and an engine installed months ago
 stayed as it was: `neurobrix setup` installs the torch build for the driver, never NeuroBrix itself. It now runs
-`python -m pip install --upgrade neurobrix nbxtensor nbxgrammar` first, then `neurobrix setup`; NeuroBrix has no command that upgrades
-itself, and its own messages say `pip install -U neurobrix`. The setup itself is still the engine's (nibux calls it,
+`python -m pip install --upgrade --upgrade-strategy eager neurobrix` first, then `neurobrix setup`; NeuroBrix has no
+command that upgrades itself, and its own messages say `pip install -U neurobrix`. The setup itself is still the engine's (nibux calls it,
 never re-implements it).
 
 **Which Python.** The one of the environment `neurobrix` belongs to: next to it (`python3`, `python`; `python.exe`
@@ -1820,12 +1820,15 @@ on Windows), as in a virtual environment, else on Unix the absolute Python of it
 while the `neurobrix` it finds always has one. pip runs from that Python's folder: `python -m` puts the current folder
 first on the import path, and a project's `pip/` must not run instead of pip.
 
-**The two libraries, named.** NeuroBrix 0.7.10 pins nbxtensor and nbxgrammar exactly, so the engine's upgrade brings
-them; a floor (`>=`) would not: pip upgrades a dependency only when the installed one fails the requirement. Naming
-them keeps them the latest either way. nbxgrammar has no wheel for every system (none for Windows arm64): it is
-named with the environment marker of the engine's own requirement of it, which pip evaluates, so nothing is built
-from source where the engine would not install it. No knob of nibux's for a release candidate: pip's own
-`PIP_FIND_LINKS` and `PIP_PRE` reach it unchanged (a test holds it).
+**The libraries, from the engine's own requirements.** With a floor (`>=`) pip's default upgrade keeps a dependency
+the installed one already meets; `--upgrade-strategy eager` takes the newest each requirement of NeuroBrix allows, so
+nbxtensor and nbxgrammar follow the engine's own requirements and markers (nbxgrammar has no Windows arm64 wheel: the
+engine's marker leaves it out there), and nibux holds no copy of them. (A first version named the two libraries with a
+copy of the engine's marker; review asked for the engine to decide, at the source.) Eager upgrades every requirement
+of NeuroBrix, `triton` on Linux among them; a torch installed before pins its own triton, which pip does not weigh when
+torch is not in the request, so the pairing is the engine's to keep (its requirement, or `neurobrix setup`'s check).
+No knob of nibux's for a release candidate: pip's own `PIP_FIND_LINKS` and `PIP_PRE` reach it unchanged (a test holds
+it).
 
 **A failed pip stops.** Offline, or a refused index: the command ends with pip's code and says that `neurobrix setup`
 was not run, so an older engine is never set up as if it were the latest. The floor in the wheel (`neurobrix>=0.7.10`)

@@ -17,9 +17,9 @@ Release candidate 0.1.2rc1 (2026-12-03): to try before the release; not on PyPI.
   again). `nibux exec` starts nothing, says why on standard error and exits 75;
   `--accept-slow` (setting `accept_slow`, yours only) consents before the session runs. The question and the answer
   are in the journal and `verify` replays them; a subagent on the same model takes its parent's consent.
-- **`nibux engine setup` installs the latest NeuroBrix first:** `python -m pip install --upgrade neurobrix nbxtensor
-  nbxgrammar` (nbxgrammar where the engine installs it) with the Python of the environment `neurobrix` belongs to, then
-  the engine's own `neurobrix setup`; pip's own settings (`PIP_FIND_LINKS`, `PIP_PRE`) apply. An engine installed before
+- **`nibux engine setup` installs the latest NeuroBrix first:** `python -m pip install --upgrade --upgrade-strategy
+  eager neurobrix` (the engine's own requirements bring the newest nbxtensor and nbxgrammar they allow) with the Python
+  of the environment `neurobrix` belongs to, then the engine's own `neurobrix setup`; pip's own settings (`PIP_FIND_LINKS`, `PIP_PRE`) apply. An engine installed before
   is brought up to date; when pip cannot install it, nothing else runs and the command ends with pip's code. The wheel
   `nbx-code` now depends on `neurobrix>=0.7.10`.
 
@@ -28,8 +28,8 @@ Release candidate 0.1.2rc1 (2026-12-03): to try before the release; not on PyPI.
 - **macOS: the binary is signed with the project's Developer ID and notarized by Apple,** in the `.tar.gz` and in
   the wheels alike (the wheel carries the very binary that was notarized). Gatekeeper accepts a downloaded copy
   (`spctl -a -vv nibux`: `source=Notarized Developer ID`); the `xattr` step is no longer needed.
-- **`nibux engine setup` on an Intel Mac** says by name that the local NeuroBrix engine needs Apple Silicon on macOS,
-  and installs nothing (exit 64); nibux itself runs there against a model served elsewhere (`--base-url`).
+- **`nibux engine setup`** refuses before anything runs on a machine the local engine does not run on, and installs
+  nothing (exit 64).
 - The documentation says that the engine's own setup, `neurobrix setup`, runs once after the engine is installed,
   and that `nibux engine setup` runs it.
 - Releases: each package reaches PyPI from its own job (trusted publishing), checked against the release's

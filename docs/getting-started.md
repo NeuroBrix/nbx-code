@@ -77,11 +77,10 @@ Then let NeuroBrix pick the torch build your GPU's driver needs:
 
     ~/nbx/bin/nibux engine setup
 
-It installs the latest NeuroBrix and its libraries (`pip install --upgrade neurobrix nbxtensor nbxgrammar`, with this
-environment's Python), then runs NeuroBrix's own `neurobrix setup`, the one installed next to `nibux`, outside the
+It installs the latest NeuroBrix and its libraries (`pip install --upgrade --upgrade-strategy eager neurobrix`, with
+this environment's Python), then runs NeuroBrix's own `neurobrix setup`, the one installed next to `nibux`, outside the
 sandbox (both install into this environment), and says what it ran and how each ended: this is the step that makes the engine ready, and running it
-again later brings the engine up to date. On macOS the local NeuroBrix engine needs Apple Silicon: on an Intel Mac, `nibux engine setup` says so by name
-and installs nothing, and nibux runs against a model served elsewhere (`--base-url`; install it with `--no-deps`). Once a day at most, nibux also checks in the background
+again later brings the engine up to date. Once a day at most, nibux also checks in the background
 whether a newer NBX Code is out, and says so on a later run; `nibux update` checks now. Both are described in
 [engine-and-updates.md](engine-and-updates.md), with what the check sends and how to turn it off.
 
