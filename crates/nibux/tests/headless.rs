@@ -304,9 +304,10 @@ fn a_project_rule_lets_the_tests_run_without_a_human_and_a_malformed_rules_file_
 }
 
 /// A model that reads each request and never answers (a task that waits on it): its URL.
-fn silent_model() -> String {
+fn silent_model() -> (String, std::sync::mpsc::Receiver<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    let (asked, asking) = std::sync::mpsc::channel();
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
@@ -314,13 +315,14 @@ fn silent_model() -> String {
             if common::answered_models_list(&mut stream, &first, &common::no_models()) {
                 continue;
             }
+            let _ = asked.send(());                                 // a task's completion has reached the server
             thread::spawn(move || {                                 // the completion is read and never answered
                 thread::sleep(std::time::Duration::from_secs(30));
                 drop(stream);
             });
         }
     });
-    url
+    (url, asking)
 }
 
 /// `nibux chat` in `p` against `url`, its input and output piped, ready for a Ctrl-C (`common::interrupt`).
@@ -337,50 +339,59 @@ fn chat_to_interrupt(p: &std::path::Path, url: &str) -> std::process::Child {
 fn a_second_ctrl_c_in_one_task_quits_and_says_where_the_journal_is() {
     if !common::test_home("a_second_ctrl_c_in_one_task_quits_and_says_where_the_journal_is") { return; }
     let p = project("interrupt-twice");
-    let mut child = chat_to_interrupt(&p, &silent_model());
+    let (url, asked) = silent_model();
+    let mut child = chat_to_interrupt(&p, &url);
+    let said = common::Said::of(&mut child);
     let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(b"Take your time.\n").unwrap();                // then no end of input
-    thread::sleep(std::time::Duration::from_millis(1500));
+    stdin.write_all(b"Take your time.\n").unwrap();                // then no end of input until the exit
+    asked.recv_timeout(BOUND).expect("precondition: the task's completion reaches the server");
     common::interrupt(&child);
-    thread::sleep(std::time::Duration::from_millis(300));
+    said.wait_until("the first Ctrl-C handled", |s| s.contains("interrupted: the task stops"), BOUND);
     common::interrupt(&child);
-    thread::sleep(std::time::Duration::from_millis(500));
+    let status = common::ended(&mut child, BOUND);
     drop(stdin);
-    let out = child.wait_with_output().unwrap();
-    let shown = String::from_utf8_lossy(&out.stdout).to_string();
-    assert_eq!(out.status.code(), Some(130), "the second Ctrl-C quits as Ctrl-C does: {shown}");
+    let shown = said.all();
+    assert_eq!(status.code(), Some(130), "the second Ctrl-C quits as Ctrl-C does: {shown}");
     assert!(shown.contains("interrupted: the task stops") && shown.contains("session: "), "{shown}");
 }
+
+/// How long a sign these tests wait for may take on a slow runner (a fixed sleep is never the wait).
+const BOUND: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The chat's prompt, said once it reads a line (and again after each task).
+const PROMPT: &str = "\u{203a} ";
 
 #[test]
 fn ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits() {
     if !common::test_home("ctrl_c_stops_the_task_and_the_session_goes_on_and_a_second_one_quits") { return; }
     let p = project("interrupt");
-    let url = silent_model();
+    let (url, asked) = silent_model();
     let mut child = chat_to_interrupt(&p, &url);
+    let said = common::Said::of(&mut child);
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(b"Take your time.\n").unwrap();
-    thread::sleep(std::time::Duration::from_millis(1500));
+    asked.recv_timeout(BOUND).expect("precondition: the task's completion reaches the server");
     common::interrupt(&child);
-    thread::sleep(std::time::Duration::from_millis(800));
+    said.wait_until("the prompt again after the stopped task",
+                    |s| s.split("interrupted: the task stops").nth(1).is_some_and(|after| after.contains(PROMPT)), BOUND);
     stdin.write_all(b"/quit\n").unwrap();
     drop(stdin);
-    let out = child.wait_with_output().unwrap();
-    let shown = String::from_utf8_lossy(&out.stdout).to_string();
-    assert_eq!(out.status.code(), Some(0), "the session went on to /quit: {shown}");
+    let status = common::ended(&mut child, BOUND);
+    let shown = said.all();
+    assert_eq!(status.code(), Some(0), "the session went on to /quit: {shown}");
     assert!(shown.contains("interrupted: the task stops") && shown.contains("cancelled"), "{shown}");
     let session = shown.lines().rev().find_map(|l| l.strip_prefix("session: ")).unwrap().to_string();
     assert!(fs::read_to_string(&session).unwrap().contains("\"what\":\"cancelled\""), "the journal holds the cancellation");
 
     let mut idle = chat_to_interrupt(&p, &url);
-    let held = idle.stdin.take();                                   // the prompt waits: no end of input
-    thread::sleep(std::time::Duration::from_millis(800));
+    let said = common::Said::of(&mut idle);
+    let held = idle.stdin.take();                                   // the prompt waits: no end of input until the exit
+    said.wait_until("the prompt", |s| s.contains(PROMPT), BOUND);
     common::interrupt(&idle);
-    thread::sleep(std::time::Duration::from_millis(500));
+    let status = common::ended(&mut idle, BOUND);
     drop(held);
-    let out = idle.wait_with_output().unwrap();
-    assert_eq!(out.status.code(), Some(130), "Ctrl-C at the prompt quits");
-    assert!(String::from_utf8_lossy(&out.stdout).contains("session: "), "and says where the journal is");
+    assert_eq!(status.code(), Some(130), "Ctrl-C at the prompt quits");
+    assert!(said.all().contains("session: "), "and says where the journal is");
 }
 
 /// Cargo's version as the wheel and the package index spell it (PEP 440, as maturin writes it): `0.1.0-dev0` is
