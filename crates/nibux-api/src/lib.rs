@@ -140,8 +140,32 @@ impl SlowPlan {
         let model = field("model").unwrap_or_else(|| "the model".to_string());
         let strategy_label = field("strategy_label").or_else(|| field("strategy")).unwrap_or_else(|| "a very slow plan".to_string());
         let estimate_display = field("estimate_display").unwrap_or_else(|| "unknown".to_string());
-        let message = field("message").unwrap_or_else(|| format!("{model} would run with {strategy_label} (estimated: {estimate_display})."));
-        Some(SlowPlan { model, strategy_label, estimate_display, message, body })
+        let message = field("message");
+        let mut plan = SlowPlan { model, strategy_label, estimate_display, message: String::new(), body };
+        plan.message = message.unwrap_or_else(|| format!("{} would run with {} ({}).", plan.model, plan.plan_words(), plan.estimate_words()));
+        Some(plan)
+    }
+
+    /// The plan in words: the server's label, then the engine's strategy when the label does not name it (two
+    /// offloads share one label: "engine strategy zero3" says which one runs).
+    pub fn plan_words(&self) -> String {
+        let named = |strategy: &str| self.strategy_label.to_lowercase().contains(&strategy.replace('_', " ").to_lowercase())
+            || self.strategy_label.contains(strategy);
+        match self.body["strategy"].as_str().map(str::trim) {
+            Some(strategy) if !strategy.is_empty() && strategy != "unknown" && !named(strategy) =>
+                format!("{}, engine strategy {strategy}", self.strategy_label),
+            _ => self.strategy_label.clone(),
+        }
+    }
+
+    /// The estimate in words: "estimated …" as the server gives it, or that the server gave none (never "estimated
+    /// unknown").
+    pub fn estimate_words(&self) -> String {
+        if self.estimate_display.eq_ignore_ascii_case("unknown") {
+            "no estimate from the server".to_string()
+        } else {
+            format!("estimated {}", self.estimate_display)
+        }
     }
 }
 
