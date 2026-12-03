@@ -54,6 +54,10 @@ fn fake_python(folder: &Path, code: u8) -> PathBuf {
 
 #[cfg(windows)]
 fn fake_python(folder: &Path, code: u8) -> PathBuf {
+    // The tests run in parallel threads: one builds each fake at a time (the linker cannot write a file another
+    // thread is writing or running), to a name of its own, moved into place once whole.
+    static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = BUILDING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let built = std::env::temp_dir().join(format!("nibux-fake-python-{}-{code}.exe", std::process::id()));
     if !built.exists() {
         let source = built.with_extension("rs");
@@ -62,8 +66,10 @@ fn fake_python(folder: &Path, code: u8) -> PathBuf {
             println!(\"find-links: {{}}\", std::env::var(\"PIP_FIND_LINKS\").unwrap_or_default()); \
             std::process::exit({code}) }}")).unwrap();
         let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-        let out = Command::new(rustc).arg(&source).arg("-o").arg(&built).output().unwrap();
+        let partial = built.with_extension("partial.exe");
+        let out = Command::new(rustc).arg(&source).arg("-o").arg(&partial).output().unwrap();
         assert!(out.status.success(), "the fake python.exe: {}", String::from_utf8_lossy(&out.stderr));
+        fs::rename(&partial, &built).unwrap();
     }
     let exe = folder.join("python.exe");
     fs::copy(&built, &exe).unwrap();
