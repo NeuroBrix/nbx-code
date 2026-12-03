@@ -390,5 +390,20 @@ fn the_estimate_is_shown_as_the_server_gives_it_and_never_made_up() {
     let no_display = plan(json!({"estimate_s": 5400, "estimate_rate": {"value": 0.4, "unit": "tok/s"}}));
     assert_eq!(no_display.estimate_display, "unknown", "no figure of nibux's own from estimate_s or the rate");
     assert_eq!(no_display.strategy_label, "full_cpu");
-    assert!(no_display.message.contains("(estimated: unknown)"), "{}", no_display.message);
+    assert!(no_display.message.contains("(no estimate from the server)"), "{}", no_display.message);
+}
+
+#[test]
+fn the_plan_names_the_engines_strategy_when_its_label_does_not_and_an_unknown_estimate_is_said_as_none() {
+    let plan = |strategy: &str, label: &str, estimate: &str| SlowPlan::from_body(json!({"error": "slow_plan_consent_required",
+        "model": "m", "strategy": strategy, "strategy_label": label, "estimate_display": estimate})).unwrap();
+    let streamed = "CPU offload (weights streamed from system RAM)";
+    let zero3 = plan("zero3", streamed, "unknown");
+    assert_eq!(zero3.plan_words(), format!("{streamed}, engine strategy zero3"), "the label alone hides which offload it is");
+    assert_eq!(zero3.estimate_words(), "no estimate from the server", "never 'estimated unknown'");
+    let offload = plan("cpu_offload", streamed, "~2h 00m (~0.4 tok/s)");
+    assert_eq!(offload.plan_words(), streamed, "the label already names it");
+    assert_eq!(offload.estimate_words(), "estimated ~2h 00m (~0.4 tok/s)");
+    assert_eq!(plan("full_cpu", "full_cpu", "at least ~1h 30m").estimate_words(), "estimated at least ~1h 30m");
+    assert_eq!(plan("full_cpu", "full_cpu", "Unknown").plan_words(), "full_cpu", "a label that is the strategy is said once");
 }

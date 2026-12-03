@@ -1862,3 +1862,16 @@ wins. The header records the mode (`calls`) and where it came from (`calls_from`
 was taken); a continued session and `verify` take the header's. It keys on what the server declares, never on its
 name. Reading a fenced JSON block as a call was not done: a format the template does not declare, and it would run
 JSON a model only shows in prose.
+
+## 41. The words of a very slow plan (2026-12-03)
+
+The engine gives its `zero3` and `cpu_offload` strategies the same label (`CPU offload (weights streamed from
+system RAM)`), and it gives `estimate_display: "unknown"` when its planner has no figure. The question then read
+`…, estimated unknown`, and it did not say which offload would run. nibux now adds `, engine strategy zero3` when
+the label does not name the strategy, and it says `no estimate from the server` in place of `estimated unknown`. The
+label and the estimate are still the server's, never a figure of nibux's own. `SlowPlan::plan_words` and
+`SlowPlan::estimate_words` are the one place that both the chat's question and the refusal of `exec` take them from.
+
+**Tests** (seen red first). Zero3 is named after its label. A label that already names the strategy is said once. An
+unknown estimate is said as none, and a known one as `estimated …`. The refusal of `exec` carries both, and the
+chat's question takes the estimate in words.
