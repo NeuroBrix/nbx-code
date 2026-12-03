@@ -54,7 +54,7 @@ impl Asker for Person {
     /// else, or the end of the input, is no.
     fn slow_plan(&mut self, plan: &nibux_api::SlowPlan) -> bool {
         self.board.set(false);
-        let question = self.screen.borrow_mut().slow_plan_question(&plan.model, &plan.strategy_label, &plan.estimate_display);
+        let question = self.screen.borrow_mut().slow_plan_question(&plan.model, &plan.plan_words(), &plan.estimate_words());
         self.board.write(&question);
         let mut answer = String::new();
         let read = io::stdin().lock().read_line(&mut answer).is_ok_and(|n| n > 0);

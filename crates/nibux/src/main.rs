@@ -55,6 +55,7 @@ mod home;
 mod hub;
 mod in_clear;
 mod interrupt;
+mod listed;
 mod paths;
 mod proxied;
 mod recorded;

@@ -280,3 +280,36 @@ fn a_ctrl_c_that_quits_the_chat_stops_its_servers_first() {
     assert_eq!(out.status.code(), Some(130), "Ctrl-C at the prompt quits: {}", String::from_utf8_lossy(&out.stdout));
     assert!(!server_running(&p), "the server was not stopped before the exit");
 }
+
+/// The server's `/v1/models` is read before the session's first program starts. Found on Windows, where a refused
+/// connection takes about 2 s: the read ran after the MCP servers had started and before the chat counted Ctrl-C, so a
+/// Ctrl-C in that time was lost (Windows) or ended the process without stopping its servers (Unix). Here the list is
+/// held unanswered: no MCP server may run meanwhile.
+#[test]
+fn the_servers_list_is_read_before_any_mcp_server_starts() {
+    if !common::test_home("the_servers_list_is_read_before_any_mcp_server_starts") { return; }
+    let p = project("list-first", "{}");
+    let script = p.join(format!("pid-{}", stdio_server::FILE));
+    fs::write(&script, format!("{}{}", system::SAYS_ITS_PID, stdio_server::SCRIPT)).unwrap();
+    fs::write(p.join(".nibux/mcp.json"), server_at(&script)).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://127.0.0.1:{}/v1", listener.local_addr().unwrap().port());
+    let (reached, reading) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let (held, _) = listener.accept().unwrap();                     // the list's request, never answered
+        let _ = reached.send(());
+        thread::sleep(std::time::Duration::from_secs(5));
+        drop(held);
+    });
+    let mut command = common::nibux_in(&p);
+    command.args(["chat", "--base-url", &url, "--model", "m", "--trust-project"])
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+    let mut chat = command.spawn().unwrap();
+    let asked = reading.recv_timeout(std::time::Duration::from_secs(20));
+    thread::sleep(std::time::Duration::from_millis(1500));
+    let running = server_running(&p);
+    let _ = chat.kill();
+    let _ = chat.wait();
+    assert!(asked.is_ok(), "precondition: the chat asks the server for its list");
+    assert!(!running, "an MCP server was started while the server's list was still awaited");
+}

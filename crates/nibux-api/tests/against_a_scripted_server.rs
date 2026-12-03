@@ -296,11 +296,12 @@ fn the_models_list_says_who_serves_the_model() {
         let (url, rx) = serve(move |s| {
             let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len()).as_bytes());
         });
-        assert_eq!(HttpTransport::new(&url, None, quick()).unwrap().owned_by(model).unwrap().as_deref(), owner, "{model}");
+        let entry = HttpTransport::new(&url, None, quick()).unwrap().model_entry(model).unwrap();
+        assert_eq!(entry.as_ref().and_then(|e| e["owned_by"].as_str()), owner, "{model}");
         assert!(rx.recv().unwrap().0.starts_with("GET /v1/models HTTP/1.1"));
     }
     let (url, _) = serve(|s| { let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found"); });
-    assert!(HttpTransport::new(&url, None, quick()).unwrap().owned_by("m").is_err(), "a server without the list says so");
+    assert!(HttpTransport::new(&url, None, quick()).unwrap().model_entry("m").is_err(), "a server without the list says so");
 }
 
 /// The answer ends at its end marker (`data: [DONE]`): what the connection does after it is not waited for. A server
@@ -390,5 +391,20 @@ fn the_estimate_is_shown_as_the_server_gives_it_and_never_made_up() {
     let no_display = plan(json!({"estimate_s": 5400, "estimate_rate": {"value": 0.4, "unit": "tok/s"}}));
     assert_eq!(no_display.estimate_display, "unknown", "no figure of nibux's own from estimate_s or the rate");
     assert_eq!(no_display.strategy_label, "full_cpu");
-    assert!(no_display.message.contains("(estimated: unknown)"), "{}", no_display.message);
+    assert!(no_display.message.contains("(no estimate from the server)"), "{}", no_display.message);
+}
+
+#[test]
+fn the_plan_names_the_engines_strategy_when_its_label_does_not_and_an_unknown_estimate_is_said_as_none() {
+    let plan = |strategy: &str, label: &str, estimate: &str| SlowPlan::from_body(json!({"error": "slow_plan_consent_required",
+        "model": "m", "strategy": strategy, "strategy_label": label, "estimate_display": estimate})).unwrap();
+    let streamed = "CPU offload (weights streamed from system RAM)";
+    let zero3 = plan("zero3", streamed, "unknown");
+    assert_eq!(zero3.plan_words(), format!("{streamed}, engine strategy zero3"), "the label alone hides which offload it is");
+    assert_eq!(zero3.estimate_words(), "no estimate from the server", "never 'estimated unknown'");
+    let offload = plan("cpu_offload", streamed, "~2h 00m (~0.4 tok/s)");
+    assert_eq!(offload.plan_words(), streamed, "the label already names it");
+    assert_eq!(offload.estimate_words(), "estimated ~2h 00m (~0.4 tok/s)");
+    assert_eq!(plan("full_cpu", "full_cpu", "at least ~1h 30m").estimate_words(), "estimated at least ~1h 30m");
+    assert_eq!(plan("full_cpu", "full_cpu", "Unknown").plan_words(), "full_cpu", "a label that is the strategy is said once");
 }
