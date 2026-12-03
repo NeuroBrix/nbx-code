@@ -1,4 +1,7 @@
-//! The user's home, from the user database — never from `$HOME` (a program can set a variable; design page 10.2).
+//! The person's home: the one their environment names (`HOME`, `USERPROFILE` on Windows), as every command line tool
+//! takes it (a container, a CI job, `sudo -H` or a service sets it on purpose); the user database's when the variable is
+//! unset, empty or not an absolute path (design page §10.2).
+use std::ffi::OsString;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::Command;
@@ -11,19 +14,17 @@ const VARIABLE: &str = "USERPROFILE";
 #[cfg(not(any(unix, windows)))]
 const VARIABLE: &str = "HOME";
 
-/// The home the user database states for the user running nibux; refused by name when `$HOME` disagrees with it.
-pub(crate) fn from_user_database() -> Result<PathBuf, String> {
-    let stated = database_home()?;
-    if let Some(variable) = std::env::var_os(VARIABLE) {
-        let variable = PathBuf::from(variable);
-        let same = variable.canonicalize().ok() == stated.canonicalize().ok() && variable.exists();
-        if !same {
-            return Err(format!(
-                "{VARIABLE} is {} and the user database says {}: nibux takes the home from the user database and does \
-                 not start under a {VARIABLE} that disagrees with it", variable.display(), stated.display()));
-        }
+/// The person's home: the environment's when it names an absolute path, else the user database's.
+pub(crate) fn person() -> Result<PathBuf, String> {
+    chosen(std::env::var_os(VARIABLE), database_home)
+}
+
+/// The variable's value when it is an absolute path; the user database's home otherwise (read only then).
+fn chosen(variable: Option<OsString>, database: impl FnOnce() -> Result<PathBuf, String>) -> Result<PathBuf, String> {
+    match variable.map(PathBuf::from) {
+        Some(named) if named.is_absolute() => Ok(named),
+        _ => database(),
     }
-    Ok(stated)
 }
 
 /// macOS: `id -P` prints the user's database entry, the home its ninth field.
@@ -93,13 +94,27 @@ fn database_home() -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::home_of_passwd_entry;
+    use super::{chosen, home_of_passwd_entry};
     use std::path::PathBuf;
+
+    fn database() -> Result<PathBuf, String> {
+        Ok(PathBuf::from(if cfg!(windows) { r"C:\Users\ana" } else { "/home/ana" }))
+    }
+
+    /// The environment's home wins when it is an absolute path; unset, empty or relative, the user database's is read.
+    #[test]
+    fn the_home_is_the_environments_and_the_user_database_only_when_it_names_none() {
+        let named = if cfg!(windows) { r"D:\ci\home" } else { "/ci/home" };
+        assert_eq!(chosen(Some(named.into()), || panic!("not read when the variable names a home")).unwrap(), PathBuf::from(named));
+        for variable in [None, Some("".into()), Some("relative/home".into())] {
+            assert_eq!(chosen(variable.clone(), database).unwrap(), database().unwrap(), "{variable:?}");
+        }
+    }
 
     /// Every system nibux is built for reads the person's home from the system's own record of the account.
     #[test]
-    fn the_home_is_read_from_the_system_on_every_system() {
-        let home = super::from_user_database().unwrap();
+    fn the_user_databases_home_is_read_on_every_system() {
+        let home = super::database_home().unwrap();
         assert!(home.is_absolute() && home.is_dir(), "{}", home.display());
     }
 

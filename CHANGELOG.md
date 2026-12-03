@@ -6,6 +6,10 @@ release it comes before, which names it with its date.
 
 ## 0.1.2 (2026-12-03)
 
+- **The home is the one `HOME` names**, as for every command line tool (`USERPROFILE` on Windows): a container, a CI
+  job, `sudo -H` or a service that sets it now runs NBX Code with its settings, trust list and login under that home.
+  NBX Code used to refuse to start when `HOME` differed from the user database's home; the user database is now read
+  only when the variable names no absolute path.
 - **Adding at the end of a file needs no line count.** `insert`'s `after_line` is optional: left out, the text goes
   at the end of the file (0 is the top, N after line N); `read` closes with `(end of file: N lines)`. Two coding
   models counted the last line one short and split the function before it; in a Python file, an insert that would cut an

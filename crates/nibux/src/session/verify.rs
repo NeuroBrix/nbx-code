@@ -12,7 +12,7 @@ use super::tools::{recorded_mcp, tools_for};
 use super::{limits, setup, with_started};
 
 pub(crate) fn verify(options: &Options) -> Result<u8, String> {
-    let home = home::from_user_database()?;
+    let home = home::person()?;
     let journal = PathBuf::from(&options.subject);
     let recorded = Journal::read(&journal).map_err(|e| e.to_string())?;
     let header = &recorded[0].data["header"];
