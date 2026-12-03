@@ -12,6 +12,10 @@ release it comes before, which names it with its date.
   `--calls auto`, Qwen2.5-Coder-7B-Instruct wrote its first call as a JSON block in its text, and nothing ran. The
   session's header records the mode and where it came from; `--continue` and `verify` take it from there. A model
   the list does not name is read from the list's only entry, never from another model's (the effort choice too).
+  session's header records the mode and where it came from; `--continue` and `verify` take it from there.
+- **A very slow plan says which engine strategy runs and when there is no estimate:** `…, engine strategy zero3` when
+  the server's label does not name it (two of the engine's strategies share one label), and `no estimate from the
+  server` in place of `estimated unknown`, in the chat's question and in the refusal of `exec`.
 - **A very slow plan is asked about, never started in silence.** A NeuroBrix server that would run a model with its
   weights streamed from system RAM or on the CPU alone although the machine has an accelerator, or with an estimate of
   an hour or more (or an unknown one that is at least an hour), answers `409

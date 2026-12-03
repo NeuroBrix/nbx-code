@@ -137,6 +137,15 @@ fn a_no_stops_the_task_with_the_estimate_and_the_way_to_consent_and_nothing_is_r
 }
 
 #[test]
+fn a_refusal_names_the_engines_offload_and_says_no_estimate_when_the_server_has_none() {
+    let plan = nibux_api::SlowPlan::from_body(json!({"error": "slow_plan_consent_required", "model": "ibm/granite-1b",
+        "strategy": "zero3", "strategy_label": "CPU offload (weights streamed from system RAM)", "estimate_display": "unknown"})).unwrap();
+    assert_eq!(nibux_loop::slow_plan_refused(&plan),
+               "not started: ibm/granite-1b would run with CPU offload (weights streamed from system RAM), engine strategy zero3 \
+                (no estimate from the server). This may take a very long time. Re-run with --accept-slow to proceed.");
+}
+
+#[test]
 fn a_consent_given_once_holds_for_the_later_tasks_of_the_session() {
     let mut j = journal("holds", json!({}));
     let s = script(vec![slow(), says("One."), says("Two.")]);
