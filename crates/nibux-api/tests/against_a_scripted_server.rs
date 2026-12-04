@@ -187,6 +187,30 @@ fn a_cancel_from_another_thread_ends_the_read_at_once_and_the_server_sees_the_co
     assert_eq!(closed_rx.recv_timeout(Duration::from_secs(6)), Ok(true), "the server must see the connection close");
 }
 
+/// A server that took the request and is still working on it: it says nothing and reads nothing (a model computing
+/// its answer). A cancel must end the wait for the first byte at once, without the server's help: it is the user's
+/// Ctrl-C, and the server may hold the connection for minutes.
+#[test]
+fn a_cancel_ends_the_wait_for_a_server_that_says_and_reads_nothing() {
+    let (url, sent) = serve(|_s| thread::sleep(Duration::from_secs(20)));
+    let mut timeouts = quick();
+    timeouts.first_byte = Duration::from_secs(30);                   // the cancel must not be the timeout
+    let transport = HttpTransport::new(&url, None, timeouts).unwrap();
+    let cancel = Cancel::new();
+    let handle = cancel.clone();
+    let stopper = thread::spawn(move || {
+        sent.recv_timeout(Duration::from_secs(10)).expect("precondition: the request reached the server");
+        thread::sleep(Duration::from_millis(200));                    // the client now waits for the first byte
+        handle.cancel();
+        Instant::now()
+    });
+    let done = transport.complete(&request(), &mut |_: &Delta| {}, &cancel);
+    let ended = Instant::now();
+    let cancelled = stopper.join().unwrap();
+    assert!(matches!(done, Err(ApiError::Cancelled)), "{done:?}");
+    assert!(ended.duration_since(cancelled) < Duration::from_secs(3), "the wait did not end at the cancel: {:?}", ended.duration_since(cancelled));
+}
+
 #[test]
 fn a_cancel_given_before_the_call_sends_nothing() {
     let cancel = Cancel::new();
