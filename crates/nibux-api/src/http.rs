@@ -124,11 +124,12 @@ impl Transport for HttpTransport {
             return Err(ApiError::Cancelled);
         }
         let mut connection = self.connect()?;
-        if !cancel.watch(connection.socket()) {
+        // declared after `connection`: dropped before it, on every way out (the socket is open while a cancel can reach it)
+        let Some(watching) = cancel.watch(connection.socket()) else {
             return Err(ApiError::Cancelled);
-        }
+        };
         let answer = self.exchange(&mut connection, request, on_delta);
-        cancel.forget();
+        drop(watching);
         match answer {
             Err(_) if cancel.is_cancelled() => Err(ApiError::Cancelled),   // the read broke because it was told to
             other => other,
