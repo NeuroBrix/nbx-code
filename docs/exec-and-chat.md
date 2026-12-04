@@ -299,6 +299,13 @@ the outcome and the journal:
 
 (One line is cut at `…` here; the real line holds the whole output.)
 
+A program that builds the line can put the options first and the task last, after `--`, the usual end of options:
+every word after it is the task, joined by a space, even one that starts with `-` (NeuroBrix Studio runs it so).
+`--sandbox` is another name of `--level`, with the same two values.
+
+    nibux exec --base-url http://127.0.0.1:8765/v1 --model Qwen/Qwen2.5-Coder-7B-Instruct --sandbox project \
+        --approve default -- "--verbose is ignored by the CLI: find out why"
+
 With `--output-format json`, nothing is written until the end, then ONE object: the outcome, the answer (or `why`
 when it did not end done), the journal, what the server counted over the session, and the exit code:
 

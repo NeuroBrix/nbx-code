@@ -6,6 +6,12 @@ release it comes before, which names it with its date.
 
 ## 0.1.2 (2026-12-03)
 
+- **`exec` takes its task after `--`.** `nibux exec [options] -- <task>`: every word after the first `--` is the task,
+  even one starting with `-`, as NeuroBrix Studio's Code panel gives it; `--sandbox` is another name of `--level`. A
+  task given both before and after `--` is refused by name.
+- **Commands start from a Windows shell.** The hidden variables Windows keeps for a shell (`=C:`, each drive's current
+  folder, and cmd's `=::`, `=ExitCode`) are no longer given to a command, a hook or an MCP server: before, every tool
+  call of a session started from such a shell failed to start.
 - **The home is the one `HOME` names**, as for every command line tool (`USERPROFILE` on Windows): a container, a CI
   job, `sudo -H` or a service that sets it now runs NBX Code with its settings, trust list and login under that home.
   NBX Code used to refuse to start when `HOME` differed from the user database's home; the user database is now read
