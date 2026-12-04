@@ -15,17 +15,17 @@ From PyPI, in a virtual environment:
     ~/nbx/bin/nibux --version
 
 ```
-nibux 0.1.0
+nibux 0.1.2
 ```
 
 Or build the packages from a checkout and install the wheel you built:
 
     packaging/build_local.sh path/to/maturin      # builds dist/: the binary, the two wheels, SHA256SUMS
-    python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-0.1.0-*.whl
+    python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-0.1.2-*.whl
 
 The wheel only carries the `nibux` binary: there is no Python code in it. It depends on the engine,
 `neurobrix>=0.7.10`, which pip installs with it (add `--no-deps` to install nibux alone, for a model served
-elsewhere). The other wheel, `nibux-0.1.0-py3-none-any.whl`, is the same command under its own name: it holds
+elsewhere). The other wheel, `nibux-0.1.2-py3-none-any.whl`, is the same command under its own name: it holds
 nothing and depends on `nbx-code` at exactly its version. `packaging/install_test.sh` checks a build the same way, in
 a fresh environment, offline.
 
@@ -64,8 +64,8 @@ the zip on the project's GitHub release.
   and its notices to `%LOCALAPPDATA%\Programs\NBX Code` and puts that folder on your PATH. It runs in Windows
   PowerShell 5.1, as Windows ships it, and in PowerShell 7:
 
-      powershell -ExecutionPolicy Bypass -File install.ps1 -Version 0.1.0
-      powershell -ExecutionPolicy Bypass -File install.ps1 -Archive .\nibux-0.1.0-x86_64-pc-windows-msvc.zip
+      powershell -ExecutionPolicy Bypass -File install.ps1 -Version 0.1.2
+      powershell -ExecutionPolicy Bypass -File install.ps1 -Archive .\nibux-0.1.2-x86_64-pc-windows-msvc.zip
       powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 
   `-Archive` takes a zip already here, its `.sha256` beside it; `-Destination` another folder; `-NoPath` leaves your
@@ -73,7 +73,7 @@ the zip on the project's GitHub release.
   `nibux engine setup` is the wheel's: this route suits a model served elsewhere (llama.cpp, Ollama, another
   machine). `packaging/install_test.ps1` checks a build's zip the same way.
 
-Then let NeuroBrix pick the torch build your GPU's driver needs:
+Then let NeuroBrix set itself up for your GPU and its driver:
 
     ~/nbx/bin/nibux engine setup
 
@@ -114,7 +114,7 @@ Qwen/Qwen2.5-Coder-7B-Instruct · CODE · 14.8 GB · license: Apache 2.0
 Installed Qwen/Qwen2.5-Coder-7B-Instruct · run: neurobrix run --model Qwen/Qwen2.5-Coder-7B-Instruct --prompt "..."
 ```
 
-(This run: NeuroBrix 0.7.1 from PyPI, on a machine with two 16 GB GPUs.)
+(This run: NeuroBrix from PyPI, on a machine with two 16 GB GPUs.)
 
 A 7B coding model in 16-bit (`Qwen2.5-Coder-7B-Instruct`, 15 GB of weights) needs a GPU of 24 to 32 GB to answer
 at interactive speed. On a 16 GB GPU it runs by streaming its layers, at about 1 to 2 tokens a second, until a later
