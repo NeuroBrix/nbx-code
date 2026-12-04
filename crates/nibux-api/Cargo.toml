@@ -9,6 +9,10 @@ publish.workspace = true
 nibux-tls = { path = "../nibux-tls" }
 serde_json.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# the version the lock already holds: no new crate. A cancel ends a read waiting on a socket (CancelIoEx)
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_IO"] }
+
 [dev-dependencies]
 rcgen.workspace = true
 rustls.workspace = true

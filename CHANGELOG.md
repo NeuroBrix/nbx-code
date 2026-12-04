@@ -9,6 +9,9 @@ release it comes before, which names it with its date.
 - **`exec` takes its task after `--`.** `nibux exec [options] -- <task>`: every word after the first `--` is the task,
   even one starting with `-`, as NeuroBrix Studio's Code panel gives it; `--sandbox` is another name of `--level`. A
   task given both before and after `--` is refused by name.
+- **Ctrl-C stops a task at once on Windows.** While the server was still working on its answer, the first Ctrl-C of
+  a chat on Windows waited for the server to write or close (up to the wait for its first byte); the read is now
+  cancelled at once, as on Linux and macOS.
 - **Commands start from a Windows shell.** The hidden variables Windows keeps for a shell (`=C:`, each drive's current
   folder, and cmd's `=::`, `=ExitCode`) are no longer given to a command, a hook or an MCP server: before, every tool
   call of a session started from such a shell failed to start.

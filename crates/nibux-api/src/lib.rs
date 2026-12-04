@@ -189,7 +189,42 @@ impl std::error::Error for ApiError {}
 #[derive(Debug, Clone, Default)]
 pub struct Cancel {
     asked: Arc<AtomicBool>,
-    connection: Arc<Mutex<Option<TcpStream>>>,
+    connection: Arc<Mutex<Option<Watched>>>,
+}
+
+/// The connection of a completion under way, as a cancel closes it: a second handle on its socket, shut down (the
+/// server sees the connection close; on Linux and macOS the read waiting on it ends), and on Windows the socket's own
+/// handle, whose pending read is cancelled: Windows does not end a read when the socket is shut down from another
+/// handle, so a server still working on its answer would hold the cancel until it wrote or closed.
+#[derive(Debug)]
+struct Watched {
+    other: Option<TcpStream>,
+    #[cfg(windows)]
+    own: std::os::windows::io::RawSocket,
+}
+
+impl Watched {
+    fn of(stream: &TcpStream) -> Watched {
+        Watched {
+            other: stream.try_clone().ok(),
+            #[cfg(windows)]
+            own: std::os::windows::io::AsRawSocket::as_raw_socket(stream),
+        }
+    }
+
+    /// Called with the lock held: `forget` takes the same lock before the transport drops the connection, so the
+    /// socket is still open here.
+    fn close(&self) {
+        if let Some(other) = &self.other {
+            let _ = other.shutdown(Shutdown::Both);
+        }
+        #[cfg(windows)]
+        // SAFETY: `own` is the socket of the connection the transport still holds (see above); a null OVERLAPPED
+        // cancels every read and write pending on it, whichever thread waits.
+        unsafe {
+            windows_sys::Win32::System::IO::CancelIoEx(self.own as usize as windows_sys::Win32::Foundation::HANDLE, std::ptr::null());
+        }
+    }
 }
 
 impl Cancel {
@@ -200,8 +235,8 @@ impl Cancel {
     /// Stop the read now: the connection is closed under it.
     pub fn cancel(&self) {
         self.asked.store(true, Ordering::SeqCst);
-        if let Some(stream) = self.connection.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            let _ = stream.shutdown(Shutdown::Both);
+        if let Some(watched) = self.connection.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            watched.close();
         }
     }
 
@@ -211,7 +246,7 @@ impl Cancel {
 
     /// The transport hands over the connection a cancel must close; false when the cancel already came.
     pub(crate) fn watch(&self, stream: &TcpStream) -> bool {
-        *self.connection.lock().unwrap_or_else(|e| e.into_inner()) = stream.try_clone().ok();
+        *self.connection.lock().unwrap_or_else(|e| e.into_inner()) = Some(Watched::of(stream));
         if self.is_cancelled() {
             let _ = stream.shutdown(Shutdown::Both);
             return false;
