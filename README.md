@@ -116,7 +116,6 @@ The full walk-through, with real output, is in [docs/getting-started.md](docs/ge
 - [Settings files](#settings-files)
 - [Security model](#security-model)
 - [Platforms](#platforms)
-- [Known limits](#known-limits)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
@@ -515,23 +514,9 @@ Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 |---|---|
 | Linux | bubblewrap (no root needed): both levels and the proxied network. Without bubblewrap, Landlock and seccomp run the `read-only` level; the `project` level and `--network proxy` are refused by name, with the way (install bubblewrap, or use `--level read-only`). |
 | macOS | Seatbelt: both levels and the proxied network. |
-| Windows | native, x86_64 and arm64: each command runs in an AppContainer inside a Job Object, both levels; the proxied network is refused by name in this version. Commands run in Windows PowerShell. Limits: [docs/sandbox.md](docs/sandbox.md). Inside WSL2 the Linux sandbox applies. |
+| Windows | native, x86_64 and arm64: each command runs in an AppContainer inside a Job Object, both levels. Commands run in Windows PowerShell; [docs/sandbox.md](docs/sandbox.md) has the details. Inside WSL2 the Linux sandbox applies. |
 
 NBX Code never runs a command without a sandbox.
-
-## Known limits
-
-[CHANGELOG.md](CHANGELOG.md) says what each release brings.
-
-- No web tool and no git tool: git runs through `shell`, and `.git` stays read-only.
-- Permission rules come from files only.
-- Subagents run one at a time, and their steps are not shown live (they are in their journal).
-- MCP: no OAuth, resources or prompts.
-- Windows: commands run in Windows PowerShell, and the proxied network for commands is refused by name
-  ([docs/sandbox.md](docs/sandbox.md)).
-- `--effort` on NeuroBrix serve is not sent (said on screen): the engine takes it only for a model whose chat
-  template has the switch, which nibux cannot see; `effort_param: chat_template_kwargs` asks it for such a model.
-  `--effort off` is never sent as `chat_template_kwargs`.
 
 ## Documentation
 

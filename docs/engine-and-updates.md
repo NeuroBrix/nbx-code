@@ -16,8 +16,8 @@ Both are built for Linux (x86_64 and aarch64, manylinux), macOS (arm64 and x86_6
 Both are on PyPI (`pip install nbx-code`, or `pip install nibux`); [getting started](getting-started.md#1-install-nbx-code)
 also builds them from a checkout.
 
-The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.0`, the version of the wheel
-`nbx_code-0.1.0-…whl`.
+The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.2`, the version of the wheel
+`nbx_code-0.1.2-…whl`.
 
 ## Setting up the engine: `nibux engine setup`
 

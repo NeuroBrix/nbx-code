@@ -53,7 +53,7 @@ is closed, or open only to the hosts you name through NBX Code's proxy.
 |---|---|
 | Linux | bubblewrap (no root needed): both levels and the proxied network; without bubblewrap, Landlock and seccomp run the `read-only` level |
 | macOS | Seatbelt: both levels and the proxied network |
-| Windows | an AppContainer inside a Job Object (no administrator needed): both levels, the network closed (the proxy is refused by name in this version); commands run in Windows PowerShell |
+| Windows | an AppContainer inside a Job Object (no administrator needed): both levels; commands run in Windows PowerShell |
 
 ## Hardware
 
