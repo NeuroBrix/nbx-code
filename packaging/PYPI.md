@@ -11,7 +11,7 @@ the operating system enforces.
 
     pip install nbx-code        # or: pip install nibux, the same command under its own name
     nibux --version
-    nibux engine setup          # NeuroBrix's own setup: the torch build for your GPU and driver
+    nibux engine setup          # NeuroBrix's own setup for your GPU and driver
 
 Wheels for Linux (x86_64 and aarch64, glibc 2.28 or later), macOS (arm64 and x86_64) and Windows (x86_64 and arm64).
 The wheel carries the `nibux` binary alone and depends on the engine, `neurobrix>=0.7.10`; add `--no-deps` to install

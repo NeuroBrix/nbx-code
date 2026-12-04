@@ -73,7 +73,7 @@ the zip on the project's GitHub release.
   `nibux engine setup` is the wheel's: this route suits a model served elsewhere (llama.cpp, Ollama, another
   machine). `packaging/install_test.ps1` checks a build's zip the same way.
 
-Then let NeuroBrix pick the torch build your GPU's driver needs:
+Then let NeuroBrix set itself up for your GPU and its driver:
 
     ~/nbx/bin/nibux engine setup
 

@@ -19,7 +19,7 @@ With Python 3.8 or later, in a virtual environment:
 
     python3 -m venv ~/nbx && ~/nbx/bin/pip install nbx-code      # or: pip install nibux, the same command
     ~/nbx/bin/nibux --version
-    ~/nbx/bin/nibux engine setup                  # the latest engine, then its setup: the torch build for your driver
+    ~/nbx/bin/nibux engine setup                  # the latest engine, then its setup for your GPU and driver
 
 The wheel carries the `nibux` binary and depends on the engine, `neurobrix>=0.7.10` (add `--no-deps` to install nibux
 alone, for a model served elsewhere). `nibux engine setup` brings the engine up to the latest
@@ -43,7 +43,7 @@ Or build the pip wheel locally and install it in a virtual environment (this nee
     packaging/build_local.sh path/to/maturin      # writes dist/: the binary, the two wheels, SHA256SUMS
     python3 -m venv ~/nbx && ~/nbx/bin/pip install dist/nbx_code-*.whl
     ~/nbx/bin/nibux --version
-    ~/nbx/bin/nibux engine setup                  # the latest engine, then its setup: the torch build for your driver
+    ~/nbx/bin/nibux engine setup                  # the latest engine, then its setup for your GPU and driver
 
 The wheel only carries the `nibux` binary; there is no Python code in it. It depends on the engine,
 `neurobrix>=0.7.10`. `nibux engine setup` installs the latest NeuroBrix, then runs its `neurobrix setup`, outside
@@ -52,10 +52,6 @@ the sandbox, and reports both
 
 Once a day at most nibux checks PyPI for a newer `nbx-code` in the background (one request with nothing of you in
 it; `"update_check": false` in `~/.nibux/settings.json` turns it off), and `nibux update` checks now.
-
-*Planned for the first release, not available today:* `pip install nbx-code` (alias `nibux`), built for Linux,
-macOS and Windows; on Windows also the binary alone, without Python, by `packaging/install.ps1`, which checks the
-release's zip against its SHA-256 ([getting started](docs/getting-started.md#on-windows)).
 
 ## First run
 
