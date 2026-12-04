@@ -176,7 +176,11 @@ pub(crate) fn parse_over(argv: &[String], below: Vec<Given>) -> Result<Options, 
     if command.is_persons() {
         persons_line(command, &line)?;
     }
-    let mut options = defaults(command, subject_of(command, &line.words)?);
+    let (words, passed) = match passed {
+        Some(task) if command == Command::Exec => (task_after_double_dash(&line.words, task)?, &[][..]),
+        _ => (line.words.clone(), passed.unwrap_or(&[])),
+    };
+    let mut options = defaults(command, subject_of(command, &words)?);
     if command == Command::Models && options.subject.is_empty() && line.given.iter().any(|g| g.key == "download_folder") {
         return Err("--download-folder is for models get <org/name>: the list fetches no file".to_string());
     }
@@ -201,16 +205,16 @@ pub(crate) fn command_of(argv: &[String]) -> Result<Command, String> {
     }
 }
 
-/// The words that are nibux's, and those after the first `--`, which only `engine setup` takes: they are
-/// `neurobrix setup`'s, passed as typed. Before it, `engine` takes no option: one there is refused by name, with where
-/// it goes.
-fn split_passed(command: Command, words: &[String]) -> Result<(&[String], &[String]), String> {
+/// The words that are nibux's, and those after the first `--` (`None` without one), which two commands take: for
+/// `exec` they are the task (`task_after_double_dash`), for `engine setup` `neurobrix setup`'s, passed as typed.
+/// Before it, `engine` takes no option: one there is refused by name, with where it goes.
+fn split_passed(command: Command, words: &[String]) -> Result<(&[String], Option<&[String]>), String> {
     let (own, passed) = match words.iter().position(|w| w == "--") {
-        Some(at) => (&words[..at], &words[at + 1..]),
-        None => (words, &[][..]),
+        Some(at) => (&words[..at], Some(&words[at + 1..])),
+        None => (words, None),
     };
-    if command != Command::Engine && own.len() < words.len() {
-        return Err(format!("{} takes no --: only engine setup passes what follows it (to neurobrix setup)", command.name()));
+    if passed.is_some() && !matches!(command, Command::Engine | Command::Exec) {
+        return Err(format!("{} takes no --: exec takes its task after it, and engine setup what goes to neurobrix setup", command.name()));
     }
     if command != Command::Engine {
         return Ok((own, passed));
@@ -219,6 +223,16 @@ fn split_passed(command: Command, words: &[String]) -> Result<(&[String], &[Stri
         Some(flag) => Err(format!("{flag} is not an option of engine setup, which takes none: what neurobrix setup takes goes \
                                    after --, as in nibux engine setup -- {flag}")),
         None => Ok((own, passed)),
+    }
+}
+
+/// `exec`'s task given after `--`, the POSIX end of options (as NeuroBrix Studio gives it): every word after it,
+/// joined by one space, taken whole even when it starts with `-`. A task before `--` as well is two tasks: refused.
+fn task_after_double_dash(before: &[String], after: &[String]) -> Result<Vec<String>, String> {
+    match (before, after) {
+        (before, []) => Ok(before.to_vec()),
+        ([], words) => Ok(vec![words.join(" ")]),
+        ([first, ..], _) => Err(format!("exec: the task is given twice, {first:?} before -- and more after it: give it once")),
     }
 }
 
@@ -522,5 +536,28 @@ mod tests {
         assert!(e.starts_with("--torch is not an option of engine setup") && e.ends_with("nibux engine setup -- --torch"), "{e}");
         assert!(line(&["engine", "setup", "-v", "--"]).unwrap_err().starts_with("-v is not an option"));
         assert_eq!(line(&["engine", "--", "setup"]).unwrap_err(), "engine: what to do is required: nibux engine setup");
+    }
+
+    /// The line NeuroBrix Studio runs (its options, then `--`, then the task): after the first `--` the words are the
+    /// task, taken whole even when they start with `-`; `--sandbox` names the level, as `--level` does.
+    #[test]
+    fn exec_takes_the_task_after_a_double_dash_whole_as_studio_gives_it() {
+        let studio = |task: &str| line(&["exec", "--base-url", "http://127.0.0.1:8765/v1", "--model", "Qwen/Qwen2.5-Coder-7B", "--sandbox", "project",
+                                         "--approve", "default", "--", task]);
+        let options = studio("Add unit tests").unwrap();
+        assert_eq!((options.subject.as_str(), options.model.as_deref(), options.level, options.mode), ("Add unit tests", Some("Qwen/Qwen2.5-Coder-7B"), Level::Project, Mode::Default));
+        assert_eq!(options.base_url.as_deref(), Some("http://127.0.0.1:8765/v1"));
+        assert!(options.passed.is_empty(), "exec passes nothing on to another program");
+        let options = studio("--approve free --sandbox read-only").unwrap();
+        assert_eq!((options.subject.as_str(), options.level, options.mode), ("--approve free --sandbox read-only", Level::Project, Mode::Default),
+                   "a task that looks like options is the task, and changes none");
+        let options = line(&["exec", "--base-url", "http://h/v1", "--model", "m", "--sandbox", "read-only", "--", "fix", "the", "-v", "flag"]).unwrap();
+        assert_eq!((options.subject.as_str(), options.level), ("fix the -v flag", Level::ReadOnly), "every word after -- is the task");
+        assert_eq!(line(&["exec", "--base-url", "http://h/v1", "--model", "m", "--"]).unwrap_err(), "exec: the task is required");
+        assert!(line(&["exec", "x", "--base-url", "http://h/v1", "--model", "m", "--", "y"]).unwrap_err().starts_with("exec: the task is given twice"));
+        for never in ["off", "workspace-write"] {
+            assert!(line(&["exec", "--base-url", "http://h/v1", "--model", "m", "--sandbox", never, "--", "x"]).is_err(), "--sandbox {never}");
+        }
+        assert!(line(&["chat", "--base-url", "http://h/v1", "--model", "m", "--", "x"]).unwrap_err().starts_with("chat takes no --"));
     }
 }

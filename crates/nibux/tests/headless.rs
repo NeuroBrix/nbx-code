@@ -94,6 +94,24 @@ fn a_task_runs_end_to_end_a_file_is_written_in_the_sandbox_and_the_session_verif
     assert_eq!(other.status.code(), Some(1), "a session recorded under one mode does not verify under another");
 }
 
+/// NeuroBrix Studio's Code panel runs exactly this line: its options, `--`, then the task, which may start with `-`.
+/// The task reaches the model word for word, and the session ends as any other.
+#[test]
+fn the_line_studio_runs_with_its_task_after_a_double_dash_runs_the_task() {
+    if !common::test_home("the_line_studio_runs_with_its_task_after_a_double_dash_runs_the_task") { return; }
+    let p = project("studio");
+    let task = "--approve free -- explain notes.txt";
+    let (url, bodies) = common::model_on("127.0.0.1".parse().unwrap(), vec![json!({"content": "It holds alpha."})], common::no_models());
+    let out = common::nibux_in(&p).args(["exec", "--base-url", &url, "--model", "Qwen/Qwen2.5-Coder-7B", "--sandbox", "project",
+                                         "--approve", "default", "--", task]).output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let last = lines(&out).pop().unwrap();
+    assert_eq!((last["event"].clone(), last["outcome"].clone(), last["answer"].clone()), (json!("end"), json!("done"), json!("It holds alpha.")));
+    let asked = bodies.recv().unwrap();
+    let said = asked["messages"].as_array().unwrap().iter().rev().find(|m| m["role"] == "user").unwrap()["content"].clone();
+    assert_eq!(said, json!(task), "the task as Studio gave it");
+}
+
 #[test]
 fn without_a_human_a_call_that_asks_is_refused_and_the_model_is_told_how_it_would_be_allowed() {
     if !common::test_home("without_a_human_a_call_that_asks_is_refused_and_the_model_is_told_how_it_would_be_allowed") { return; }

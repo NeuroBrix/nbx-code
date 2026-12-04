@@ -71,6 +71,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: nibux exec \"<task>\" --base-url http(s)://host:port/v1 --model <id> [--level read-only|project] \
 [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--tools minimal|full] [--output-format stream-json|json|text] [--theme dark|light] [--network none|proxy] [--read FOLDER]... [--max-tokens N] [--max-turns N] [--context-tokens N] [--compact-at P] [--api-key-file F] [--wait-first S] [--wait-between S] [--temperature T] [--top-p P] [--effort off|low|medium|high|server] [--effort-param reasoning_effort|chat_template_kwargs|none] [--tls-roots system|bundled] [--ca-file F]... [--trust-project] [--continue | --resume <journal>]\n       \
+nibux exec [the options of exec] -- <task>     (every word after -- is the task, even one starting with -; --sandbox is another name of --level)\n       \
 nibux chat --base-url http(s)://host:port/v1 --model <id> [the options of exec]\n       nibux verify <journal> [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--model <id>] [--max-tokens N] [--max-turns N] [--context-tokens N]\n       \
 nibux login | logout | whoami | models [--hub-url http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
 nibux models get <org/name> [--download-folder FOLDER] [the options of models]     (fetches the model's file, then runs neurobrix import)\n       \

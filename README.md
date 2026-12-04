@@ -400,7 +400,7 @@ A task that starts with `/name` runs a command or asks for a skill. In `chat`, `
 |---|---|---|
 | `--base-url` | `http://…/v1` or `https://…/v1` | the server's OpenAI-compatible API (required for `exec` and `chat`) |
 | `--model` | the server's model id | required for `exec` and `chat` |
-| `--level` | `project`, `read-only` | the sandbox level |
+| `--level` (or `--sandbox`) | `project`, `read-only` | the sandbox level |
 | `--approve` | `default`, `all`, `free` | the approval mode |
 | `--calls` | `auto`, `required` | `required`: every turn must be a tool call |
 | `--plan` | `on`, `off` | whether the model keeps a plan (the `plan` tool) |

@@ -103,10 +103,13 @@ pub(crate) fn resolved(program: &str, env: &[(String, String)], cwd: &str, is_fi
 }
 
 /// The environment block of `CreateProcessW` (UTF-16): `NAME=value` then a NUL for each, sorted by name as Windows
-/// compares them, and a last NUL. Two names that differ only by case are one variable: the last given is kept.
+/// compares them, and a last NUL. Two names that differ only by case are one variable: the last given is kept. The
+/// variables Windows itself keeps under a name starting with `=` (each drive's current folder, `=C:`; cmd's `=::` and
+/// `=ExitCode`), which a process started from a shell inherits, are left out: they are not the person's, and they name
+/// folders outside the project.
 pub(crate) fn environment_block(env: &[(String, String)]) -> Result<Vec<u16>, String> {
     let mut vars: Vec<(String, &str, &str)> = Vec::new();
-    for (name, value) in env {
+    for (name, value) in env.iter().filter(|(name, _)| !name.starts_with('=')) {
         if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
             return Err(format!("the variable {name:?} cannot be given to a Windows program (an empty name, a '=' or a NUL)"));
         }
@@ -198,6 +201,16 @@ mod tests {
         assert_eq!(String::from_utf16(&block).unwrap(), "A=1\0b=2\0PATH=new\0\0");
         assert_eq!(environment_block(&[]).unwrap(), [0, 0]);
         assert!(environment_block(&pairs(&[("A=B", "x")])).is_err() && environment_block(&pairs(&[("A", "x\0y")])).is_err());
+    }
+
+    /// A process started from a Windows shell holds hidden variables whose name starts with `=`: each drive's current
+    /// folder (`=C:`), cmd's `=::` and `=ExitCode`. They are Windows' own, not the person's, and name folders outside
+    /// the project: the child is given none of them, and starts.
+    #[test]
+    fn the_hidden_variables_of_a_windows_shell_are_left_out_and_the_child_starts() {
+        let block = environment_block(&pairs(&[("=C:", r"C:\Users\me"), ("=::", r"::\"), ("=ExitCode", "00000000"), ("A", "1")])).unwrap();
+        assert_eq!(String::from_utf16(&block).unwrap(), "A=1\0\0");
+        assert!(environment_block(&pairs(&[("A=B", "x")])).is_err(), "a name with = inside it is still refused");
     }
 
     #[test]

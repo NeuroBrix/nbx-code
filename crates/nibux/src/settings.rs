@@ -198,6 +198,11 @@ pub(crate) fn from_flags(rest: &[String]) -> Result<Line, String> {
             "--continue" => line.continue_last = true,
             "--resume" => line.resume = Some(rest.next().ok_or("--resume: a journal is required")?.clone()),
             "--accept-slow" => line.given.push(Given { key: "accept_slow", values: vec!["true".to_string()], origin: Origin::Flag(flag.clone()) }),
+            // the level under the name NeuroBrix Studio gives it (`--sandbox project`): a flag only, the same values
+            "--sandbox" => {
+                let value = rest.next().ok_or("--sandbox: a value is required")?;
+                line.given.push(Given { key: "level", values: vec![value.clone()], origin: Origin::Flag(flag.clone()) });
+            }
             word if !word.starts_with("--") => line.words.push(word.to_string()),
             _ => {
                 let (key, _) = KEYS.iter().find(|(k, _)| self::flag(k) == *flag).copied().ok_or_else(|| format!("no option {flag}"))?;
