@@ -1,5 +1,7 @@
 # NBX Code
 
+![nibux chat with Devstral-Small-2-24B served by neurobrix: the request "Add a median function to stats.py", the agent's work ending in "Task completed", then the git diff of the new median function](https://raw.githubusercontent.com/NeuroBrix/nbx-code/main/docs/nbx-code-demo.gif)
+
 **A coding agent for your terminal, for open models served on your own hardware.**
 The command is `nibux`. It is one Rust binary: no Node, no Python, no cloud account.
 It talks to any OpenAI-compatible chat server, first of all [NeuroBrix](https://github.com/NeuroBrix/neurobrix)'s
