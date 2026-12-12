@@ -11,7 +11,7 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Output;
 use std::thread;
-use system::{MADE, READ_THEN_WRITE, WRITE_MADE};
+use system::{COUNT_LINES, MADE, READ_THEN_WRITE, WRITE_MADE};
 
 /// The commands this contract runs, in POSIX `sh`.
 #[cfg(unix)]
@@ -22,6 +22,8 @@ mod system {
     pub const WRITE_MADE: &str = "echo made > made.txt";
     /// What `WRITE_MADE` writes.
     pub const MADE: &str = "made\n";
+    /// Counts lines in notes.txt.
+    pub const COUNT_LINES: &str = "wc -l notes.txt";
 }
 
 /// The same in Windows PowerShell 5.1 (docs/sandbox.md), whose `>` would write UTF-16: `Set-Content` writes the text,
@@ -31,6 +33,7 @@ mod system {
     pub const READ_THEN_WRITE: &str = "Get-Content notes.txt; Set-Content made.txt made";
     pub const WRITE_MADE: &str = "Set-Content made.txt made";
     pub const MADE: &str = "made\r\n";
+    pub const COUNT_LINES: &str = "(Get-Content notes.txt).Count";
 }
 
 /// A server that answers each connection with the next scripted completion (as an event stream).
@@ -191,14 +194,14 @@ fn a_server_refusal_ends_the_task_with_the_servers_words_and_its_own_exit_code()
 fn a_model_that_repeats_one_call_is_stopped_as_stuck_with_its_own_exit_code_and_the_session_verifies() {
     if !common::test_home("a_model_that_repeats_one_call_is_stopped_as_stuck_with_its_own_exit_code_and_the_session_verifies") { return; }
     let p = project("stuck");
-    let same = |id: &str| call(id, "shell", json!({"command": "wc -l notes.txt"}));
+    let same = |id: &str| call(id, "shell", json!({"command": COUNT_LINES}));
     let url = server(vec![same("c1"), same("c2"), same("c3"), same("c4")]);
     let out = nibux(&p, &["exec", "Count the lines.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--plan", "off"]);
     assert_eq!(out.status.code(), Some(6), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let events = lines(&out);
     let last = events.last().unwrap();
     assert_eq!(last["outcome"], "stuck");
-    assert!(last["why"].as_str().unwrap().contains("3 times") && last["why"].as_str().unwrap().contains("wc -l notes.txt"), "{last}");
+    assert!(last["why"].as_str().unwrap().contains("3 times") && last["why"].as_str().unwrap().contains(COUNT_LINES), "{last}");
     assert_eq!(events.iter().filter(|e| e["event"] == "result").count(), 3, "three runs, no fourth");
     let session = last["session"].as_str().unwrap().to_string();
     let recorded = fs::read_to_string(&session).unwrap();
