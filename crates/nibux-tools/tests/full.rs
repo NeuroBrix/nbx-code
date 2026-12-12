@@ -58,7 +58,7 @@ fn the_full_set_is_the_shell_and_one_tool_per_action_each_requiring_every_argume
         let required: Vec<&str> = spec.parameters["required"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         for p in &properties {
             let optional = spec.name == "insert" && p.as_str() == "after_line";        // left out: the end of the file
-            assert!(optional || required.contains(&p.as_str()), "{}: `{p}` is not required — a forced call could leave it out", spec.name);
+            assert!(optional || required.contains(&p.as_str()), "{}: `{p}` is not required - a forced call could leave it out", spec.name);
         }
         assert_eq!(spec.parameters["additionalProperties"], false, "{}", spec.name);
     }
@@ -217,7 +217,7 @@ fn insert_without_after_line_adds_at_the_end_and_the_read_view_marks_the_end() {
 }
 
 /// Recorded live from two model families (Qwen2.5-Coder-7B, Qwen3-Coder-30B), asked to add a function to a file that
-/// ends in code: both read lines 1-2, then asked to insert after line 1, the `def` line, which split `mean` — Qwen2.5
+/// ends in code: both read lines 1-2, then asked to insert after line 1, the `def` line, which split `mean` - Qwen2.5
 /// even with `after_line` optional and the view's `(end of file: 2 lines)`. In a Python file, a text that starts less
 /// indented than the line after the place asked would split that line's block: refused by name with the exact fix,
 /// nothing written (never moved behind the model's back).
@@ -253,8 +253,8 @@ fn an_insert_that_would_split_a_python_block_is_refused_with_the_fix() {
         .contains("insert after line 3,"));
 }
 
-/// Only Python: in C (or Go, or a shell script) a line at column 0 inside a block is often meant — an `#ifdef`, a
-/// label, the end of a heredoc — and is written exactly where it was asked.
+/// Only Python: in C (or Go, or a shell script) a line at column 0 inside a block is often meant - an `#ifdef`, a
+/// label, the end of a heredoc - and is written exactly where it was asked.
 #[test]
 fn outside_python_a_line_at_column_zero_inside_a_block_is_written_where_asked() {
     let (project, mut tools) = world("c-ifdef");

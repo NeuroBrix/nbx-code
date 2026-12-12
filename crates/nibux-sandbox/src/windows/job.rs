@@ -1,5 +1,5 @@
 //! The Job Object a command runs in: the one handle by which the command and everything it started are stopped.
-//! No process leaves it (breakaway is not allowed), and closing its last handle ends them all — so they end with
+//! No process leaves it (breakaway is not allowed), and closing its last handle ends them all - so they end with
 //! nibux too, however nibux ends.
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};

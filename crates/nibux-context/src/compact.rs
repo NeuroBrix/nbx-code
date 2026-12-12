@@ -11,7 +11,7 @@ found (the files, commands and results that matter), and what remains to do. Pla
 conversation above.";
 
 /// The token bound of the summary: what the budget leaves once the session's fixed start (what the server counted
-/// for the first request) and one answer are set aside — so the compacted conversation leaves room for a turn.
+/// for the first request) and one answer are set aside - so the compacted conversation leaves room for a turn.
 pub(crate) fn summary_room(view: &View, setup: &Setup) -> Result<u64, ContextError> {
     let fixed = view.first_prompt.unwrap_or(0) + setup.reply_tokens;
     if fixed >= setup.budget_tokens {

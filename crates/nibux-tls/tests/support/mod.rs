@@ -1,6 +1,6 @@
 //! What the tests of an `https://` client share (this brick's, nibux-api's, nibux-mcp's and the binary's, each
-//! through `#[path]`): a test CA and certificates made at test time with rcgen — a valid one for `localhost`, an
-//! EXPIRED one (its dates in the past, really expired), one for another host, one signed by a CA nobody trusts —
+//! through `#[path]`): a test CA and certificates made at test time with rcgen - a valid one for `localhost`, an
+//! EXPIRED one (its dates in the past, really expired), one for another host, one signed by a CA nobody trusts -
 //! and a local https server (rustls's server side) answering each connection with a handler.
 #![allow(dead_code)]                                                    // each test file uses part of it
 use rcgen::{BasicConstraints, Certificate, CertificateParams, IsCa, KeyPair};
@@ -243,8 +243,8 @@ fn proxy_head(stream: &mut TcpStream) -> String {
     String::from_utf8_lossy(&head).into_owned()
 }
 
-/// Whether `said` gives the refusal's reason as `words` (nibux's own, from a typed reason) or — on macOS and Windows,
-/// where the system's own verifier checks a certificate against the system's store — as that verifier's own text,
+/// Whether `said` gives the refusal's reason as `words` (nibux's own, from a typed reason) or - on macOS and Windows,
+/// where the system's own verifier checks a certificate against the system's store - as that verifier's own text,
 /// which nibux says as such ("the system's verifier refused it: …"). The refusal, the host and nothing sent are checked
 /// by each test on every system.
 pub fn refused_for(said: &str, words: &str) -> bool {

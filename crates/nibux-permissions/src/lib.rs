@@ -2,18 +2,18 @@
 //!
 //! CONTRACT (brick 4 of NBX Code; it decides, it executes nothing and asks nobody).
 //! - `decide(effect, mode)` -> `Decision`: allow / ask / deny, with the rule that said so in words. The asking itself
-//!   — and what a session without a human does with "ask" — is the front door's (brick 8).
+//!   - and what a session without a human does with "ask" - is the front door's (brick 8).
 //! - Modes: validate all (every call asks), default (a call that only reads is allowed; one that writes or runs a
-//!   process asks), edits (reading and the file tools' writes are allowed; a call that runs a process asks —
-//!   acceptEdits / auto_edit elsewhere), free (every call is allowed — within the sandbox level, which no mode widens).
+//!   process asks), edits (reading and the file tools' writes are allowed; a call that runs a process asks -
+//!   acceptEdits / auto_edit elsewhere), free (every call is allowed - within the sandbox level, which no mode widens).
 //! - `level_for(name)` -> the sandbox level a session may run at, or the refusal by name. This build grants the two
 //!   confined levels. The design's third level (allowed to act on the machine, design page sections 9 and 10) is
 //!   refused by name: the code that would grant it is not in this build.
-//! - `Effect` — what a call does to the world — is defined here because it is what a decision is made ON; the tools
+//! - `Effect` - what a call does to the world - is defined here because it is what a decision is made ON; the tools
 //!   (brick 5) state it for each tool.
 //!
-//! - `decide_call(call, rules, mode)` -> `Decision`: the fine rules (design page §15) first — the MOST restrictive
-//!   matching rule wins, whichever file it came from — then the mode when none matches. In mode `all` an allow rule
+//! - `decide_call(call, rules, mode)` -> `Decision`: the fine rules (design page §15) first - the MOST restrictive
+//!   matching rule wins, whichever file it came from - then the mode when none matches. In mode `all` an allow rule
 //!   does not apply (deny does); an allow rule never matches a chained shell command; no rule widens the level.
 //!   A subject is a command line, a path, or a name (a subagent's, §30: matched whole, no chain rule).
 //! - `Rules::parse(text, source)`: a file not of the rules' shape is refused by name (source, index, what is wrong).

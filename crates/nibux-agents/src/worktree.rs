@@ -10,7 +10,7 @@
 //! scratch: never the main repository, never the home, and the worktree's `.git` file is read-only to it or outside
 //! its root. What it CAN write is in-tree: `.gitattributes` (pointing only at drivers the trusted config defines) and
 //! a nested `sub/.git` naming a git dir it controls, whose config git reads only when it ENTERS that folder as a
-//! submodule — the vector the review found. So: submodules are never entered (`--ignore-submodules=all` on status and diff,
+//! submodule - the vector the review found. So: submodules are never entered (`--ignore-submodules=all` on status and diff,
 //! the same in config), the environment is rebuilt (no inherited `GIT_*`: `GIT_DIR`, `GIT_CONFIG_*`,
 //! `GIT_EXTERNAL_DIFF`), no system config or attributes, no hook, no fsmonitor, no transport, no external diff, no
 //! textconv. The person's own config is kept (their filters, e.g. git-lfs, as when they run git themselves).
@@ -92,7 +92,7 @@ fn written_submodules(path: &Path) -> Result<Vec<String>, String> {
 }
 
 /// The worktree's folder: made here, by this process, mode 0700, under a name no one can guess, and only
-/// if nothing is there yet — so no other user can have made it, link it elsewhere or wait for its name. One folder per
+/// if nothing is there yet - so no other user can have made it, link it elsewhere or wait for its name. One folder per
 /// worktree, removed with it: no shared base that a person's other sessions, or another user, would also use.
 fn private_folder(label: &str) -> Result<PathBuf, String> {
     let path = std::env::temp_dir().join(format!("nibux-worktree-{label}-{}", unguessable()));
@@ -180,7 +180,7 @@ impl Place {
 }
 
 /// What a kept worktree's message tells the person to run: only commands that never go into a
-/// submodule folder, where the subagent may have written a `.git` whose config names a program — a plain `git diff` or
+/// submodule folder, where the subagent may have written a `.git` whose config names a program - a plain `git diff` or
 /// `git status` there, or git's own status inside a plain `worktree remove`, would run it unconfined, as the person.
 fn kept_line(repo: &Path, shown: &str) -> String {
     format!("[worktree kept: {shown} holds the subagent's changes; review them with \
@@ -200,7 +200,7 @@ fn submodule_warning(submodules: &[String]) -> String {
 
 #[cfg(test)]
 mod hooks {
-    /// Git runs `<core.hooksPath>/<hook>`: the path nibux gives must be one under which nothing can ever be made — an
+    /// Git runs `<core.hooksPath>/<hook>`: the path nibux gives must be one under which nothing can ever be made - an
     /// existing file or device. A folder, or a path that does not exist (whose folders anyone may make: on Windows
     /// `/dev/null` is `\dev\null` on the current drive, and any user may create `C:\dev`), would run a planted hook.
     #[test]

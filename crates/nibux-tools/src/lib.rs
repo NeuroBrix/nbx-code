@@ -1,22 +1,22 @@
 //! The tool set: what each tool is, and how it runs.
 //!
-//! CONTRACT (brick 5 of NBX Code; it EXECUTES a call that was already allowed — it decides nothing).
-//! - Gives: `specs()` — each tool's name, description, JSON schema of its arguments and its EFFECT (reads only /
+//! CONTRACT (brick 5 of NBX Code; it EXECUTES a call that was already allowed - it decides nothing).
+//! - Gives: `specs()` - each tool's name, description, JSON schema of its arguments and its EFFECT (reads only /
 //!   writes / runs a process): the loop reads the effect to know which calls are independent, it never guesses.
 //!   `run(name, arguments)` -> `ToolResult`: the text handed back to the model, whether it is an error, and the
 //!   variables the sandbox stripped (their values go to the journal's redactor).
 //! - Every effect goes through the sandbox (brick 3): the editor reads with a confined `cat` and writes by feeding a
-//!   confined writer its standard input, so ONE mechanism — the operating system's profile — judges the shell and
+//!   confined writer its standard input, so ONE mechanism - the operating system's profile - judges the shell and
 //!   the editor alike; this crate checks no path itself.
 //! - A tool's schema uses only the keywords the server's grammar engine accepts (a test holds the list): otherwise
 //!   the server cannot FORCE a call to it and refuses the whole request. What a schema cannot say (a lower bound) the
 //!   tool checks itself and says in its result.
 //! - Refuses by name, as an error result the model can read: an unknown tool; missing or ill-typed arguments; a
 //!   replacement that is not exactly one place; creating over an existing file.
-//! - The minimal set: `shell` (its working directory persists between calls; its exported variables do not — said in
+//! - The minimal set: `shell` (its working directory persists between calls; its exported variables do not - said in
 //!   its description) and `edit` (view, create, replace, insert; paths relative to the project).
-//! - The full set (design page §16, `ToolSet::full`): `shell` and one tool per action — read, create, replace, insert,
-//!   find, search — every argument a tool reads REQUIRED in its schema, so a forced call cannot leave one out.
+//! - The full set (design page §16, `ToolSet::full`): `shell` and one tool per action - read, create, replace, insert,
+//!   find, search - every argument a tool reads REQUIRED in its schema, so a forced call cannot leave one out.
 
 mod bound;
 mod edit;

@@ -2,11 +2,11 @@
 //!
 //! CONTRACT (brick 2 of NBX Code; it EXECUTES one request, it knows no tool and no dialect).
 //! - Takes: a `Request` (model, messages, tools, bounds, the sampling and the thinking asked, written in the words of
-//!   the way the caller names: `reasoning_effort` or `chat_template_kwargs`) — JSON values it does not interpret — a callback for the
+//!   the way the caller names: `reasoning_effort` or `chat_template_kwargs`) - JSON values it does not interpret - a callback for the
 //!   deltas, and a `Cancel` handle.
-//! - Gives: `Completion` — the whole text, the tool calls (each whole: name and its arguments as JSON text), why the
+//! - Gives: `Completion` - the whole text, the tool calls (each whole: name and its arguments as JSON text), why the
 //!   turn ended (`stop`, `tool_calls`, `length`), the usage when the server states it. A tool call is announced to
-//!   the callback ONCE, whole — whether the server sent it in one delta or in fragments.
+//!   the callback ONCE, whole - whether the server sent it in one delta or in fragments.
 //! - A refusal of the server comes back as the server said it (`ApiError::Refused`: its status, message, param,
 //!   code); nothing is retried in silence. A NeuroBrix server's 409 `slow_plan_consent_required` comes back by name
 //!   (`ApiError::SlowPlan`); a request that carries the consent (`accept_slow`) sends `X-NeuroBrix-Accept-Slow: 1`.

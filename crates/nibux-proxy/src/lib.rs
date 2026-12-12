@@ -1,6 +1,6 @@
 //! The network, opened only through a local proxy with an allow-list (design page §22).
 //!
-//! CONTRACT (brick 15 of NBX Code; it EXECUTES — it decides nothing beyond matching a host against the list it was
+//! CONTRACT (brick 15 of NBX Code; it EXECUTES - it decides nothing beyond matching a host against the list it was
 //! given; std only).
 //! - `AllowList::parse(text, source)`: `{"allow": ["pypi.org", "*.pythonhosted.org"]}`; a file not of that shape is
 //!   refused by name. `allows(host)`: an exact host or a `*.` domain (any case); `evilpypi.org` is not `pypi.org`.

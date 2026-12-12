@@ -135,7 +135,7 @@ fn a_stop_hook_reads_the_answer_and_exit_2_says_the_task_is_not_finished() {
 }
 
 /// The rule of 2026-11-30 (FAIL CLOSED): a hook that CANNOT START (no driver, bubblewrap needed, the spawn refused)
-/// blocks at every moment where its exit 2 would block — PreToolUse, UserPromptSubmit, Stop —
+/// blocks at every moment where its exit 2 would block - PreToolUse, UserPromptSubmit, Stop -
 /// and says so by name; at PostToolUse and SessionStart it is said as failed, nothing else. Cannot start here: the
 /// project folder (the hook's working directory) is gone, so the sandbox cannot spawn it, on every system.
 #[test]

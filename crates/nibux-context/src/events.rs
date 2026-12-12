@@ -7,7 +7,7 @@ pub fn user(text: &str) -> Value {
 }
 
 /// What the human asked through a command or a skill (design page §27): the task, and what the invocation added for it
-/// (`{"name", "rules", "model"}`) — a replay reads them back. `null` is an ordinary task.
+/// (`{"name", "rules", "model"}`) - a replay reads them back. `null` is an ordinary task.
 pub fn user_invoked(text: &str, invoked: &Value) -> Value {
     let mut event = user(text);
     if !invoked.is_null() {

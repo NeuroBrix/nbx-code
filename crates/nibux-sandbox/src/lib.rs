@@ -6,7 +6,7 @@
 //!   a `/bin/sh` line on Unix, a Windows PowerShell 5.1 script on Windows (run by its full path as `-Command`, after
 //!   a prologue that makes its input and output UTF-8; its exit code is the script's `exit`, else 1 when its last
 //!   statement failed).
-//! - Gives: `Outcome` — the exit code, the combined output, whether the time limit stopped it, and the variables
+//! - Gives: `Outcome` - the exit code, the combined output, whether the time limit stopped it, and the variables
 //!   stripped from the child's environment (name and value: the journal keeps those values out of its lines).
 //! - The child runs in the project directory with a private temporary directory, removed afterwards.
 //! - Levels: `ReadOnly` (writes only in the private temporary directory) and `Project` (writes in the project too,
@@ -18,7 +18,7 @@
 //!   (`windows`).
 //! - On Windows a command runs in an AppContainer of its project and level (one per project: `access_container`),
 //!   which reads only what an access list gives it: the system's folders, the project, the folders opened
-//!   (`Policy::with_opened`), its private temporary directory — nothing else of the home, and no other project,
+//!   (`Policy::with_opened`), its private temporary directory - nothing else of the home, and no other project,
 //!   whatever the network. The network is isolated or refused by name: the proxied and the opened network are not
 //!   in this version. Inside the project, `.git`, `.nibux` and the secret files are cut out of what the project
 //!   gives, before it is given (their access lists stop inheriting while nibux runs; the person's own rights are
@@ -36,7 +36,7 @@
 //!   are made once: under bubblewrap at the project level, a read-only directory missing at its start is made empty
 //!   to be laid read-only, and removed when it stops if still empty (`placeholder`).
 //! - Refuses by name: an operating system with no driver for the level asked, a driver not installed, on Windows
-//!   a network other than isolated, an access list that cannot be set and a ledger that cannot be written — never
+//!   a network other than isolated, an access list that cannot be set and a ledger that cannot be written - never
 //!   a silent unconfined run.
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -287,7 +287,7 @@ fn confined(asked: Asked<'_>, policy: &Policy, scratch: &std::path::Path, _env: 
     Ok((seatbelt::argv(&asked.line(), policy, scratch), None))
 }
 
-/// Linux (design page §20, as measured): bubblewrap first — it alone keeps `.git` and `.nibux` read-only inside a
+/// Linux (design page §20, as measured): bubblewrap first - it alone keeps `.git` and `.nibux` read-only inside a
 /// writable project; Landlock + seccomp where bubblewrap is missing, at the read-only level only (Landlock grants a
 /// right to a whole tree and cannot carve `.git` out of it); otherwise a refusal by name.
 #[cfg(target_os = "linux")]

@@ -1,4 +1,4 @@
-//! Ctrl-C counted (design page §21): the handler only adds one to an atomic — safe in a signal handler — and the
+//! Ctrl-C counted (design page §21): the handler only adds one to an atomic - safe in a signal handler - and the
 //! chat's watcher reads the count and acts.
 //! - Unix: a SIGINT handler.
 //! - Windows: a console control handler for CTRL_C_EVENT, kept for every press. (The C runtime's `signal` puts SIGINT

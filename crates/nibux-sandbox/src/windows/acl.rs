@@ -1,16 +1,16 @@
 //! A file's access list (its DACL), read and rewritten for the sandbox's containers. A container reaches a file
 //! only where an entry names it, so the policy is made of two things:
-//! - `give`: an allow entry on a folder, inheritable — Windows carries it to everything beneath, and takes it back
+//! - `give`: an allow entry on a folder, inheritable - Windows carries it to everything beneath, and takes it back
 //!   from there when it is removed (that walk of the tree is the cost of a grant);
 //! - `cut`: for what must stay closed inside a folder that was given (`.git`, a secret file), the access list stops
-//!   inheriting — it keeps a copy of every entry it inherited, so the person's own rights do not move, less every
+//!   inheriting - it keeps a copy of every entry it inherited, so the person's own rights do not move, less every
 //!   container's. A DENY entry does not do it: Windows ignores one that names a container (seen on both Windows
 //!   runners: the entry stood first in the list, and the file was read and written all the same).
 //!
 //! A list is read and written through a handle on the file itself, never by its path alone: the path is opened
 //! without following a link at its end (`FILE_FLAG_OPEN_REPARSE_POINT`), a link (a symbolic link, a junction) is
 //! refused by name, and so is a path the system resolves to another place (a link in a folder above it). So nibux
-//! never rewrites the list of what a link points to — a link named `.env` in the project, made to point at a folder
+//! never rewrites the list of what a link points to - a link named `.env` in the project, made to point at a folder
 //! outside it, cannot have nibux change that folder's list.
 //!
 //! The list is rebuilt entry by entry rather than through `SetEntriesInAclW`, which merges an entry with the
@@ -41,7 +41,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 /// Read, list and run.
 pub(crate) const READ: u32 = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
-/// Read and write, make and remove — each thing by its own right to be deleted, not by its folder's
+/// Read and write, make and remove - each thing by its own right to be deleted, not by its folder's
 /// (`FILE_DELETE_CHILD` is left out): so what is cut out of the project is not removed by a right on the project.
 pub(crate) const MODIFY: u32 = READ | FILE_GENERIC_WRITE | DELETE;
 /// The private temporary directory: everything, removing what lies in it too.

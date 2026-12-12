@@ -1,4 +1,4 @@
-//! Code looks like code: a small tokenizer of ours — keywords, strings, comments, numbers — for the languages an
+//! Code looks like code: a small tokenizer of ours - keywords, strings, comments, numbers - for the languages an
 //! agent meets most (design page §19). It colours; it never changes a character.
 use crate::theme::{Role, Theme, Weight};
 

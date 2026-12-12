@@ -1,14 +1,14 @@
 //! The Windows driver: an AppContainer and a Job Object.
-//! - `container`: the AppContainer of a project at a level — one per (project, level), named from the project's
+//! - `container`: the AppContainer of a project at a level - one per (project, level), named from the project's
 //!   path (`container_name`). A process in it has no capability: no network; and no file but those whose access
-//!   list names the container — nothing of the home, and nothing of any other project, given or not.
+//!   list names the container - nothing of the home, and nothing of any other project, given or not.
 //! - `acl`, `grants`, `ledger`: the policy as access lists. The project: read and run (read-only level) or modify
 //!   (project level), inherited by everything in it; `.git` and `.nibux` (project level) and each secret file: cut
 //!   out of that inheritance first, the first two keeping read and run; each folder opened with `--read`: read and
 //!   run. Made once for the life of the process, checked at each command, written in a ledger first and put back
 //!   when the project is released or the process ends.
 //! - `spawn`, `job`, `pipe`: the process, created suspended in the container, put in a job, then let run.
-//! - `shell`: the text of it all — a one-shot command is a Windows PowerShell 5.1 script, run after `prologue.ps1`.
+//! - `shell`: the text of it all - a one-shot command is a Windows PowerShell 5.1 script, run after `prologue.ps1`.
 //!
 //! Not here in this version, each refused by name: the proxied network (a container reaches a local proxy only
 //! with an administrator's loopback exemption) and the opened one.

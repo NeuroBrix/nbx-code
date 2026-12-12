@@ -147,7 +147,7 @@ fn text(v: &Value) -> String {
 }
 
 /// The recorded results of the calls the RUNNER answered, in order: a call a permission allowed, and a call to a name
-/// no spec declares (the loop hands it to the runner without a decision, design page §30) — unless the loop answered
+/// no spec declares (the loop hands it to the runner without a decision, design page §30) - unless the loop answered
 /// it itself (arguments that are not JSON, the plan tool, the answer tool).
 fn results_of(recorded: &[Event], specs: &[ToolSpecView], keeps_plan: bool, calls: Calls) -> VecDeque<(String, bool)> {
     let decided: Vec<&Value> = recorded.iter().filter(|e| e.kind == Kind::Permission).map(|e| &e.data["call"]).collect();

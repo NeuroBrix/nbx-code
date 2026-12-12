@@ -227,7 +227,7 @@ impl Watch {
 const SERVERS_STOP: Duration = Duration::from_secs(2);
 
 /// Ctrl-C (design page §21): during a task, the first cancels it and the session goes on; a second in the same
-/// task, or one at the prompt, quits — the journal's path said, every event already on disk.
+/// task, or one at the prompt, quits - the journal's path said, every event already on disk.
 fn watch_interrupts(board: Board, session: &Session) -> Watch {
     crate::interrupt::install();
     let watch = Watch(Arc::new(Mutex::new(Watched { task: None, journal: String::new(), servers: session.mcp_stopper() })));

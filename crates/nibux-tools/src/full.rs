@@ -1,4 +1,4 @@
-//! The full set (design page §16): one tool per action, every argument a tool reads REQUIRED in its schema — so a
+//! The full set (design page §16): one tool per action, every argument a tool reads REQUIRED in its schema - so a
 //! server that forces a call cannot let the model close the arguments early. Reads and writes go through the same
 //! confined reader and writer as the minimal editor; listing and searching through a confined `find` and `grep`.
 use crate::bound::bounded;
@@ -81,7 +81,7 @@ fn search(context: &Context, wanted: &str) -> Result<String, ToolResult> {
 }
 
 /// The tool's lines (`./` taken off) and, apart, a count of what it could not read (the sandbox refuses some files:
-/// secrets), said in one line — never silently dropped.
+/// secrets), said in one line - never silently dropped.
 fn split_notes<'a>(output: &'a str, note: &str) -> (Vec<&'a str>, String) {
     let (notes, lines): (Vec<&str>, Vec<&str>) = output.lines().filter(|l| !l.is_empty()).partition(|l| l.starts_with(note));
     let lines = lines.into_iter().map(|l| l.strip_prefix("./").unwrap_or(l)).collect();

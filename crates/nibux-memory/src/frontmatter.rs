@@ -89,7 +89,7 @@ fn read_line(line: &str, at: &str, fields: &mut BTreeMap<String, Value>, open_li
     Ok(())
 }
 
-/// The parts of a list's text between its commas — not a comma inside `{...}` (a glob's alternatives) or quotes.
+/// The parts of a list's text between its commas - not a comma inside `{...}` (a glob's alternatives) or quotes.
 fn split_top(text: &str) -> Vec<String> {
     let (mut parts, mut part, mut depth, mut quote) = (Vec::new(), String::new(), 0usize, None);
     for ch in text.chars() {

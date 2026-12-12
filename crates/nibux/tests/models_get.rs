@@ -414,7 +414,7 @@ fn a_model_the_hub_does_not_list_is_refused_by_name_before_its_link_is_asked() {
     assert!(names_in(&at.folder).is_empty());
 }
 
-/// More bytes than the hub's published size: stopped by name, the partial file removed, the engine not run — whether
+/// More bytes than the hub's published size: stopped by name, the partial file removed, the engine not run - whether
 /// the host declares it at once (a larger Content-Length) or sends it without a length.
 #[test]
 fn a_file_larger_than_its_published_size_is_stopped_and_the_partial_file_removed() {

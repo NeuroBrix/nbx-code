@@ -1,9 +1,9 @@
 //! The context: DECIDES what the next request contains, from the journal's events alone.
 //!
-//! CONTRACT (brick 6 of NBX Code; it decides — pure: it reads events and returns data, it touches nothing).
+//! CONTRACT (brick 6 of NBX Code; it decides - pure: it reads events and returns data, it touches nothing).
 //! - `next_request(events, setup)` -> the messages and the tools of the next request: one system message (the
 //!   instructions; the instruction files' text when there is one; the plan the model keeps, when it has one), then the
-//!   conversation in the journal's order — what the human asked, each answer of the model with its tool calls, each
+//!   conversation in the journal's order - what the human asked, each answer of the model with its tool calls, each
 //!   tool result under its call.
 //! - `events::*` are the shapes of the events this brick reads back; the loop writes its events with them, so the
 //!   writer and the reader cannot drift apart.

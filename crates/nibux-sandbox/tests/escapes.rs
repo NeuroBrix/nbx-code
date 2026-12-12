@@ -1,4 +1,4 @@
-//! Escape tests of the macOS driver. Each escape is run twice: WITHOUT the sandbox (it must succeed — otherwise the
+//! Escape tests of the macOS driver. Each escape is run twice: WITHOUT the sandbox (it must succeed - otherwise the
 //! test proves nothing) and UNDER it (it must be refused). The controls show the sandbox is not refusing everything.
 #![cfg(any(target_os = "macos", target_os = "linux"))]
 use nibux_sandbox::{run, Level, Network, Policy};
@@ -46,7 +46,7 @@ fn policy(w: &World, level: Level, network: Network) -> Policy {
     Policy::new(&w.project, &w.home, level, network)
 }
 
-/// The RED control: `command` run by this test's own plain process — no library, no profile, the environment as it
+/// The RED control: `command` run by this test's own plain process - no library, no profile, the environment as it
 /// is given. (The library has no way to run a command unconfined: the control cannot come from it.)
 fn free(w: &World, command: &str) -> (i32, String) {
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(command).current_dir(&w.project)
@@ -299,7 +299,7 @@ fn the_library_has_exactly_two_levels_and_both_are_confined() {
 /// The Windows spawner, read as text on every system (the standard library's `Command` cannot start a process in an
 /// AppContainer, so the call is the library's own): ONE call creates a process, and it is the one that names the
 /// container with no capability, lists the handles inherited, starts suspended, and lets the process run only once
-/// it is in its job — which stops it whole: no program is run to stop another.
+/// it is in its job - which stops it whole: no program is run to stop another.
 #[test]
 fn on_windows_one_spawner_creates_every_process_in_its_container_and_its_job() {
     let created = lines_with("CreateProcess");
@@ -349,7 +349,7 @@ fn hello_server() -> u16 {
 }
 
 /// macOS only: under Seatbelt the proxy is reached directly. Under bubblewrap the command runs under the BRIDGE, the
-/// nibux binary itself — which this test binary is not; the Linux path is proven end to end by nibux's own
+/// nibux binary itself - which this test binary is not; the Linux path is proven end to end by nibux's own
 /// `with_network_proxy_…` test in crates/nibux/tests/headless.rs, which runs the real binary.
 #[cfg(target_os = "macos")]
 #[test]
@@ -373,7 +373,7 @@ fn with_the_proxied_network_only_the_allow_list_is_reached_and_nothing_directly(
 }
 
 /// A long-lived program (an MCP server, design page §26) started by `start`: its pipes work, and it is confined like
-/// a command — a write outside the project done by the plain process (the control) is refused under the sandbox.
+/// a command - a write outside the project done by the plain process (the control) is refused under the sandbox.
 #[test]
 fn a_long_lived_program_talks_on_its_pipes_and_cannot_write_outside_the_project() {
     use std::io::{BufRead, BufReader, Write};

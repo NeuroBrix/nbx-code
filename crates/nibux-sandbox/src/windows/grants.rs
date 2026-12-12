@@ -1,5 +1,5 @@
 //! What the containers were given on disk, kept for the life of the process: giving a project to a container walks
-//! its whole tree, so it is done once, not at each command — each command only checks that it is still so, and adds
+//! its whole tree, so it is done once, not at each command - each command only checks that it is still so, and adds
 //! what appeared since (a secret file made in between, a `.git` that went missing).
 //!
 //! Each project has its own containers (`super::container_name`), and only they are named on what it gives: a
@@ -132,7 +132,7 @@ pub(crate) fn prepare(policy: &Policy, scratch: &Path) -> Result<(Arc<Container>
     Ok((container, Use(project)))
 }
 
-/// Put back what `project` was given, at every level, and delete its containers' profiles — unless a command or a
+/// Put back what `project` was given, at every level, and delete its containers' profiles - unless a command or a
 /// program still runs in it.
 pub(crate) fn release(project: &Path) {
     let mut registry = registry();
@@ -293,8 +293,8 @@ impl Registry {
     /// Put back everything `project` was given, remove the directories held empty for it, delete its containers'
     /// profiles, and take all that out of the ledger.
     ///
-    /// A release never widens: a change another session still holds — another project of this process, or a living
-    /// nibux of the same home (its ledger) — is left as it is; the last session holding it puts it back. A change that
+    /// A release never widens: a change another session still holds - another project of this process, or a living
+    /// nibux of the same home (its ledger) - is left as it is; the last session holding it puts it back. A change that
     /// could not be put back stays in the ledger, for the end of the process or the next sweep to try again.
     fn forget(&mut self, project: &Path) {
         let Some(granted) = self.projects.remove(project) else { return };

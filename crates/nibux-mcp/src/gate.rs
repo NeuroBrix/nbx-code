@@ -1,5 +1,5 @@
 //! An HTTP server's connection under the session's network (design page §35): the machine's own address is
-//! always reached; another one only when the network is open, or through the allow-list of `--network proxy` — the
+//! always reached; another one only when the network is open, or through the allow-list of `--network proxy` - the
 //! proxy's own matcher (`nibux_proxy::AllowList::allows`), never a copy.
 use nibux_proxy::AllowList;
 use std::net::IpAddr;

@@ -15,7 +15,7 @@ use std::time::Duration;
 /// The real tools behind the loop's seam: our tool set, the session's MCP servers' tools after them (design page §26),
 /// the instruction files (§25, §27: a folder's memory and the scoped rules a file tool's path reaches first, appended
 /// to that call's result; the `skill` tool), and the proxy when the network goes through one: the connections a call
-/// made are appended to its result (§22) — the journal, the model and the view all see them.
+/// made are appended to its result (§22) - the journal, the model and the view all see them.
 pub(crate) struct Tools {
     pub(super) set: ToolSet,
     /// How a set of this session's kind is made at another root (a subagent's, design page §30).
@@ -230,7 +230,7 @@ pub(super) fn recorded_mcp(header: &Value) -> Vec<ToolSpecView> {
 type Pairs = Vec<(String, String)>;
 
 /// The person's environment less nibux's own settings variables (`NIBUX_<KEY>`, design page §36; `NIBUX_PROXY` may
-/// hold the proxy's credentials): (what commands, hooks and MCP servers get, what was taken out — kept out of the
+/// hold the proxy's credentials): (what commands, hooks and MCP servers get, what was taken out - kept out of the
 /// journal as every stripped variable is).
 fn without_settings(env: Pairs) -> (Pairs, Pairs) {
     let setting = |name: &str| crate::settings::KEYS.iter().any(|(key, _)| name == format!("NIBUX_{}", key.to_uppercase()));

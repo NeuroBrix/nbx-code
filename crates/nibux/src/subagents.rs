@@ -1,5 +1,5 @@
 //! The `agent` tool in a session (design page §30): the session's tools with one more, whose call brick 12 runs as a
-//! child on its own journal. What the child needs of the parent — transport, asker, setup, mode, rules, limits, header —
+//! child on its own journal. What the child needs of the parent - transport, asker, setup, mode, rules, limits, header -
 //! is the session's; this module only hands it over.
 use crate::session::Tools;
 use nibux_agents::{dispatch, journal_name, order, Child, Place, TOOL};

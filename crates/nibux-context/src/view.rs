@@ -17,7 +17,7 @@ pub(crate) struct View {
     /// The bytes of the messages added since that answer.
     pub(crate) added: u64,
     /// What the server counted as the prompt of the session's very first answer: the instructions, the tool
-    /// declarations and the task — what every later request carries whatever is compacted.
+    /// declarations and the task - what every later request carries whatever is compacted.
     pub(crate) first_prompt: Option<u64>,
     /// The last event the view covers.
     pub(crate) last_seq: u64,

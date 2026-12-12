@@ -1,5 +1,5 @@
 //! The agent's text as a person reads it: its Markdown rendered line by line as it streams (design page §19).
-//! Whole lines only — a line is drawn when its end arrives, the rest at the turn's end — so a word is never split
+//! Whole lines only - a line is drawn when its end arrives, the rest at the turn's end - so a word is never split
 //! by a chunk boundary. Inline code: italic in the code colour, no backticks; `**bold**`; a heading as bold; a list
 //! kept; a fenced block on the code band with numbered, highlighted lines. Words wrap at the width behind the gutter.
 use crate::highlight::{language, line as code_line, Lang};
