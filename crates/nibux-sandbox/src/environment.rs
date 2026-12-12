@@ -27,7 +27,7 @@ pub(crate) fn for_child(parent: &[(String, String)], policy: &Policy, scratch: &
 }
 
 /// What a Windows program cannot start without, taken from nibux's own environment when the caller gave none:
-/// - `SystemRoot`, `windir`: where Windows is — the loader, the .NET runtime PowerShell runs on and the sockets
+/// - `SystemRoot`, `windir`: where Windows is - the loader, the .NET runtime PowerShell runs on and the sockets
 ///   library find their own files by them;
 /// - `SystemDrive`: the drive `SystemRoot` is on, read by the same;
 /// - `ComSpec`: the command interpreter a program asks for when it runs a batch file;

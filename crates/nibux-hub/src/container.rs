@@ -59,7 +59,7 @@ pub fn dashed(slug: &str) -> bool {
 }
 
 /// Whether `name` is a plain `.nbx` file name: letters, digits, `.`, `_`, `+` or `-`, not starting with `.`, ending with
-/// `.nbx` after a name — no separator of any system, no `..`, no drive, nothing a terminal would read, and no name
+/// `.nbx` after a name - no separator of any system, no `..`, no drive, nothing a terminal would read, and no name
 /// Windows reads as a device (`device_name`), on every system: a file name is valid everywhere or nowhere.
 pub fn plain_file_name(name: &str) -> bool {
     let allowed = name.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c));

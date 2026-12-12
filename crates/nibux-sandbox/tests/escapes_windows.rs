@@ -1,5 +1,5 @@
 //! Escape tests of the Windows driver (an AppContainer and a Job Object). As in `escapes.rs`, each escape is run
-//! twice: WITHOUT the sandbox, by this test's own plain PowerShell (it must succeed — otherwise the test proves
+//! twice: WITHOUT the sandbox, by this test's own plain PowerShell (it must succeed - otherwise the test proves
 //! nothing) and UNDER it (it must be refused). Under the sandbox every script first shows that its commands run
 //! there (`RAN`): a script whose commands are not even found refuses nothing.
 #![cfg(windows)]
@@ -92,7 +92,7 @@ fn logged(line: &str) {
 
 static SCRIPTS: AtomicU32 = AtomicU32::new(0);
 
-/// The RED control: `script` run by this test's own plain PowerShell — no library, no container, this process's
+/// The RED control: `script` run by this test's own plain PowerShell - no library, no container, this process's
 /// whole environment. (The library has no way to run a command unconfined: the control cannot come from it.)
 fn free(w: &World, script: &str) -> (i32, String) {
     let file = w.root.join(format!("control-{}.ps1", SCRIPTS.fetch_add(1, Ordering::Relaxed)));

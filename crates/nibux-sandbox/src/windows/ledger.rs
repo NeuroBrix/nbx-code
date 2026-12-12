@@ -5,7 +5,7 @@
 //! `….held`, which the process keeps open for writing, sharing it for reading only, for as long as it lives. That
 //! handle is how a living ledger is known: another nibux can open the `.held` file for writing only once its process
 //! is gone. The two are apart so that the `.txt` can be rewritten as a whole (`rewrite`): the new content goes to
-//! `….new`, is flushed, then takes the ledger's name in one rename — a process killed at any instant leaves either
+//! `….new`, is flushed, then takes the ledger's name in one rename - a process killed at any instant leaves either
 //! the old ledger or the new one, never an empty or a half-written one. A line is added (`note`) at the end of the
 //! file, and only a line that reached its end of line is read back: a line cut short by a kill names a change that
 //! was not made yet, and is not put back.

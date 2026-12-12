@@ -169,7 +169,7 @@ impl Screen {
         }
     }
 
-    /// The question for a call that asks: the tool and its subject, then what would be done — whole, never cut —
+    /// The question for a call that asks: the tool and its subject, then what would be done - whole, never cut -
     /// then the rule and `[y/N]`. A later result of an edit then says only where it landed.
     pub fn question(&mut self, tool: &str, arguments: &str, rule: &str) -> String {
         self.asked = true;

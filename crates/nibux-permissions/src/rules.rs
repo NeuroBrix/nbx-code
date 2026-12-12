@@ -1,4 +1,4 @@
-//! Fine rules: per tool and pattern, read from the user's and the project's files (design page §15). Data only —
+//! Fine rules: per tool and pattern, read from the user's and the project's files (design page §15). Data only -
 //! `decide` reads them; the loop never branches on them.
 use crate::Verdict;
 use serde_json::{json, Value};

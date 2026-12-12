@@ -1,7 +1,7 @@
 //! The policy: data only. What a command may write, read and reach.
 //!
 //! There is no level that means "no sandbox": every level is a profile the operating system enforces. The third
-//! level of the design (`Host`: allowed to act on the machine, with its guards) is NOT in this build — design page §9.
+//! level of the design (`Host`: allowed to act on the machine, with its guards) is NOT in this build - design page §9.
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

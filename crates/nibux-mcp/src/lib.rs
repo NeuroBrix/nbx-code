@@ -1,12 +1,12 @@
 //! A minimal MCP client: the tools of the person's MCP servers, offered to the model and called for it.
 //!
-//! CONTRACT (brick 11 of NBX Code, its first part; it EXECUTES calls already allowed — it decides nothing).
+//! CONTRACT (brick 11 of NBX Code, its first part; it EXECUTES calls already allowed - it decides nothing).
 //! - Takes: a `Config` (the user's then the project's `mcp.json`, design page §26, then each plugin's servers named
 //!   `<plugin>-<server>` by `then_plugin`, a name already taken refused, §28), the session's sandbox `Policy`,
 //!   the parent's environment, a `Reach` (the TLS anchors of an `https://` server, and the session's network as a
 //!   `Gate`), `Timeouts` (data: a server's start, one call).
 //! - Gives: `Servers::start` -> the servers that started, each tool named `mcp__<server>__<tool>` (`Tool`: the
-//!   server's description and input schema, the effect `RunsProcess` always — the server's annotations never widen
+//!   server's description and input schema, the effect `RunsProcess` always - the server's annotations never widen
 //!   it), the refusals (server and why); `Servers::call(name, arguments)` -> the text handed to the model and whether
 //!   it is an error; `Servers::record()` -> what the session's header keeps (servers, transport, tools, overrides,
 //!   refusals, the variables stripped); `Servers::stopper()` -> what stops every stdio server from another thread,

@@ -12,14 +12,14 @@
 //!     tools (the parent's filtered to the definition's list; an empty list: all of them; never `agent`; `plan` is
 //!     the loop's own and is skipped), its model (the definition's, or the parent's for none or `inherit`).
 //!   - `Filtered`: a runner seen through a list of names: its specs are the list's, any other call an error result.
-//!   - `Place::make(isolation, project, label)`: the child's sandbox project root — the parent's, or a git worktree
+//!   - `Place::make(isolation, project, label)`: the child's sandbox project root - the parent's, or a git worktree
 //!     of the project's `HEAD` made by nibux in a private folder of the temporary directory
 //!     (`nibux-worktree-<label>-<random>`, mode 0700, made only if absent), every git nibux runs hardened (no hook,
 //!     fsmonitor, transport, submodule entered, inherited `GIT_*`); `close()` removes an unchanged worktree and keeps
 //!     a changed one, saying which.
 //!   - `dispatch(order, place, child, tools)` -> ONE tool result: a `nibux_loop::run` on a NEW journal
 //!     (`<project>/.nibux/sessions/<child.name>.jsonl`) whose header is the parent's with `model`, `rules` and
-//!     `subagent` (name, file, prompt, tools, model, parent, call, isolation, worktree) — what `verify` needs to replay
+//!     `subagent` (name, file, prompt, tools, model, parent, call, isolation, worktree) - what `verify` needs to replay
 //!     it alone; instructions = the definition's prompt. `Done(answer)` -> the answer and a line naming the subagent,
 //!     `done` and the journal; any other outcome -> an error result with the outcome by name and the journal.
 //! - Refuses by name (an error result the model reads; nothing runs): arguments not `{"name", "task"}`; an unknown

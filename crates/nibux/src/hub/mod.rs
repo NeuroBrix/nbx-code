@@ -113,7 +113,7 @@ fn models(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<u8, Str
     Ok(DONE)
 }
 
-/// `nibux logout`: the token revoked on its hub, then the file removed — removed even when the hub cannot be reached,
+/// `nibux logout`: the token revoked on its hub, then the file removed - removed even when the hub cannot be reached,
 /// and then the token still valid is said, with where to revoke it.
 fn logout(options: &Options, home: &Path, tls: nibux_tls::Tls) -> Result<u8, String> {
     let Some((hub, stored)) = logged_in(options, home, tls)? else { return Ok(NOT_LOGGED_IN) };

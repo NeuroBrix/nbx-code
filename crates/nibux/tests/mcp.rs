@@ -186,7 +186,7 @@ fn nibux_with_user_files(p: &Path, user: &Path) -> Output {
 }
 
 /// Through the binary: a project with no `.nibux/` (nothing to trust), a server and a SessionStart hook of
-/// the person's own `~/.nibux/` (third-party code) that try, as they start, to write the project's `.nibux/` — the
+/// the person's own `~/.nibux/` (third-party code) that try, as they start, to write the project's `.nibux/` - the
 /// next session's rules and network. They run (they write the project: the control) and write nothing of `.nibux/`:
 /// the session makes it before any of them starts, so it is read-only to them. The hook alone too: a one-shot
 /// program, it is not covered by a server's held directories (nibux-sandbox's `placeholder`).

@@ -1,5 +1,5 @@
 //! `nibux login`: a code asked of the hub, shown with the page to type it on (opened in the browser when nibux runs
-//! at a terminal — never required), then the hub polled until the person confirms it; Ctrl-C stops the wait.
+//! at a terminal - never required), then the hub polled until the person confirms it; Ctrl-C stops the wait.
 use crate::args::Options;
 use nibux_hub::store::{self, Stored};
 use nibux_hub::{plain, DeviceCode, Hub};
@@ -56,7 +56,7 @@ fn shown(hub: &str, code: &DeviceCode) -> String {
 }
 
 /// The page nibux may open in the browser: the hub's page with the code in it (else the plain one), only when it is
-/// on the hub nibux was told to use — the same scheme, host and port. A hub's answer naming another site is shown,
+/// on the hub nibux was told to use - the same scheme, host and port. A hub's answer naming another site is shown,
 /// never opened.
 fn to_open(hub: &str, code: &DeviceCode) -> Option<String> {
     let page = code.verification_uri_complete.as_deref().unwrap_or(&code.verification_uri);

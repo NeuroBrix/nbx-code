@@ -1,4 +1,4 @@
-//! The loop: one task, turn by turn — completion, tool calls, reinjection — until the model stops.
+//! The loop: one task, turn by turn - completion, tool calls, reinjection - until the model stops.
 //!
 //! CONTRACT (brick 7 of NBX Code; it ORDERS the other bricks and holds no format and no policy of its own).
 //! - `run(task, parts)`: writes the task to the journal, then each turn asks the context (brick 6) for the request,
@@ -7,19 +7,19 @@
 //! - The plan tool is the model's own: it writes a plan event, runs nothing, asks nobody. It exists only in a
 //!   session that keeps a plan (`Setup.keeps_plan`).
 //! - What the context decides, the loop does: a compaction it asks for is one more request (no tool, no forced
-//!   call) whose answer is recorded as the compaction event — not a turn of the task; a summary cut or empty ends
+//!   call) whose answer is recorded as the compaction event - not a turn of the task; a summary cut or empty ends
 //!   the task by name. After each call the repeat rule is asked: a task that is stuck ends as `Stuck`.
 //! - `Calls::Required`: every request forces one call and declares an `answer` tool; the task ends when the model
 //!   calls it. A turn that is not a call is then a failure, never taken for the answer.
 //! - A call whose arguments are not JSON, a call that is refused: an error RESULT the model reads; nothing runs.
-//! - A turn cut by the token bound executes NOTHING — a call cut short is not a call — and ends the task by name.
+//! - A turn cut by the token bound executes NOTHING - a call cut short is not a call - and ends the task by name.
 //! - It stops by name: the model's answer (`Done`), a cut turn (`Cut`), the turn limit (`TurnLimit`), a refusal of
 //!   the server or a journal that cannot be continued (`Failed`), a cancel (`Cancelled`), the same call with the
 //!   same result three times in a row (`Stuck`).
 //! - Every request carries the setup's sampling; its event records it only when it is not the reproducible one, so a
 //!   journal from an older version replays unchanged.
 //! - Calls of one turn run in the order the model wrote them. (Each tool states its effect as data; running the
-//!   independent ones together is for the set that has some — the minimal set has none.)
+//!   independent ones together is for the set that has some - the minimal set has none.)
 //! - `verify` (in `replay`): the recorded answers fed back, the decisions compared with the journal's, nothing run; a
 //!   task a command made (`run_invoked`) is replayed with the rules and model its event records. Every result the
 //!   runner gave is fed back in its place: an allowed call's, and a call to a name no spec declares (§30). A task's
@@ -118,7 +118,7 @@ pub enum LoopEvent {
     Result { tool: String, is_error: bool, output: String },
     /// A turn ended: its number in the task, how long it took, how long the model was WRITING its answer (from the
     /// first streamed byte to the end: the speed is measured on this, not on the wait before it), the tokens it
-    /// generated, and whether the server's grammar shaped its call (calls required) — design page §19.
+    /// generated, and whether the server's grammar shaped its call (calls required) - design page §19.
     Turn { number: u32, seconds: f64, writing: f64, generated: u64, shaped: bool },
     /// The conversation was compacted; the summary's size as the server counted it (0 when it said nothing).
     Compacted { summary_tokens: u64 },

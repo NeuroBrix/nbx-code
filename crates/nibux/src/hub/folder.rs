@@ -1,7 +1,7 @@
 //! Where `nibux models get` writes a model's file. The person's folder when they name one (`--download-folder`, the
 //! setting `download_folder`, theirs only); else the engine's store, the folder where `neurobrix import` keeps the
 //! containers it downloads itself: `neurobrix list` then shows the file and `neurobrix clean --store` frees it, and
-//! `neurobrix import --container` installs it from there without a copy — one copy of a file of many gigabytes, in the
+//! `neurobrix import --container` installs it from there without a copy - one copy of a file of many gigabytes, in the
 //! place the engine already looks after, never in a project.
 //!
 //! The store is found in the order the engine documents (its `core/paths.py`): `NEUROBRIX_STORE`; else

@@ -1,5 +1,5 @@
 //! `nibux engine setup`: the latest NeuroBrix installed with the newest libraries it allows (`python -m pip install
-//! --upgrade --upgrade-strategy eager neurobrix`, with the Python of the environment `neurobrix` belongs to), then NeuroBrix's own `neurobrix setup`, run and reported — never done again
+//! --upgrade --upgrade-strategy eager neurobrix`, with the Python of the environment `neurobrix` belongs to), then NeuroBrix's own `neurobrix setup`, run and reported - never done again
 //! here: the engine knows which torch build each driver needs, nibux does not. What follows `--` on nibux's line is passed to it as typed
 //! (`nibux engine setup -- --help`). `nibux models get` hands the file it fetched to `neurobrix import` the same way
 //! (`run`).

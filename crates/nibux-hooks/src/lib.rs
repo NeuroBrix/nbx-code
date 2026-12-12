@@ -1,6 +1,6 @@
 //! Hooks: shell commands a person or a plugin attaches to the loop's moments (design page §28).
 //!
-//! CONTRACT (brick 17 of NBX Code; it EXECUTES hook commands through the sandbox and reports what they said — the
+//! CONTRACT (brick 17 of NBX Code; it EXECUTES hook commands through the sandbox and reports what they said - the
 //! decision is the hook's own exit code, read here as data; it decides nothing else).
 //! - Takes: hook files of the shape `{"hooks": {"PreToolUse": [{"matcher", "command", "timeout"}], "PostToolUse": […],
 //!   "UserPromptSubmit": […], "SessionStart": […], "Stop": […]}}` (`parse`, with the plugin's folder when a plugin brought the file), the session's

@@ -2,7 +2,7 @@
 //! person's token kept in `~/.nibux/hub.json`, who is logged in, the agent-capable models, a licence accepted, a
 //! model's file fetched.
 //!
-//! CONTRACT (a brick of NBX Code; it SPEAKS to the hub and keeps the token — what to do with the answers is the
+//! CONTRACT (a brick of NBX Code; it SPEAKS to the hub and keeps the token - what to do with the answers is the
 //! caller's).
 //! - Takes: the hub's address (`https://neurobrix.org` by default, the person's setting `hub_url`), a `Tls` (the
 //!   anchors and proxies of nibux's own connections), the person's home.

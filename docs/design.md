@@ -1,18 +1,18 @@
-# NBX Code (alias Nibux, command `nibux`) — design page
+# NBX Code (alias Nibux, command `nibux`) - design page
 
 One Rust binary, no Node, no Python, independent of the model: it speaks to any OpenAI-compatible API, first
 `neurobrix serve --http`. Our own code; the best known answer per brick. This page is the technical design: the
 bricks, their contracts, the rules and limits, and why. The sections follow the order in which the parts were built
 (started 2026-11-08 from a written recipe of the bricks; the dates kept are version history).
 
-## 1. The bricks — one crate each, one responsibility, one written contract
+## 1. The bricks - one crate each, one responsibility, one written contract
 
 Dependencies point DOWN only (a crate may use the ones above it in this table, never below). "Decides" and "executes"
 are never in the same crate.
 
 | # | crate | responsibility (one) | contract, in one line | recipe row | slice |
 |---|---|---|---|---|---|
-| 16 | `nibux-tls` | ONE connection to a server, plain or over TLS (§34; first in the order: it uses no brick, bricks 2 and 11 use it) | `connect(address, wait, tls) -> Connection` (Read + Write, its socket at hand); TLS 1.2 at least, the certificate and the host always checked, never turned off; a refused certificate said by name with the host | — (added for TLS, §34) | §34 |
+| 16 | `nibux-tls` | ONE connection to a server, plain or over TLS (§34; first in the order: it uses no brick, bricks 2 and 11 use it) | `connect(address, wait, tls) -> Connection` (Read + Write, its socket at hand); TLS 1.2 at least, the certificate and the host always checked, never turned off; a refused certificate said by name with the host | - (added for TLS, §34) | §34 |
 | 1 | `nibux-journal` | the append-only record of everything the model saw and everything done for it | `append(event) -> seq`; `read(from) -> events`; `fork(at) -> journal`; never rewrites a line; a torn last line is refused by name | session journal | 1 |
 | 2 | `nibux-api` | one chat completion against an OpenAI-compatible server | `complete(request) -> stream of deltas, then message + tool_calls + usage`; knows no tool, no dialect; a server refusal is returned whole (its `error.message`), never retried silently | dialects (server-side) | 1 |
 | 3 | `nibux-sandbox` | runs ONE command under a policy the OS enforces | `run(command, policy) -> exit, output`; policy is data (level: read-only / write-in-project / full; `.git` read-only; secret variables removed; network: isolated / proxy / open); no driver for this OS or level = refused by name, never run unconfined | local sandbox | 1 (Seatbelt) |
@@ -40,7 +40,7 @@ Seatbelt profile is short enough to write (ours, §4), and the candidate for a l
 (Rust, to be read then). Nothing of a TypeScript code base is ported line by line; no containerised runtime; nothing
 that needs a hosted service.
 
-## 3. Rust building blocks — what is kept and what changes from the recipe's list
+## 3. Rust building blocks - what is kept and what changes from the recipe's list
 
 - `serde` + `serde_json`: yes (every format: journal, API, tool arguments).
 - **TLS, the one exception (§34):** the rule is the standard library, `serde` and
@@ -55,14 +55,14 @@ that needs a hosted service.
   for slices 1-2. Reason: one completion at a time, the server is a local daemon, and five of the eight first bricks
   are pure or blocking by nature (journal, permissions, context, sandbox, tools); parallel tool calls are a scoped
   thread each. An async runtime enters with the brick that needs it (the MCP client, the TUI's event loop), behind the
-  same trait — the transport is replaceable without touching the loop. This is the one departure from the list.
+  same trait - the transport is replaceable without touching the loop. This is the one departure from the list.
 - `ignore` + `grep` (ripgrep's crates) for search: slice 2 (full tool set). `tree-sitter`: not before a brick needs to
   read code structure (none in slices 1-3). `ratatui`: brick 9. `landlock`, `seccompiler`, `windows`: brick 13.
 - macOS sandbox: `/usr/bin/sandbox-exec -p <profile>` called as a process, as the recipe says.
-- The grammar engine (`nbxgrammar`): not linked in slice 1 — constrained decoding is the server's (`response_format`,
+- The grammar engine (`nbxgrammar`): not linked in slice 1 - constrained decoding is the server's (`response_format`,
   forced tool calls). It becomes a dependency the day nibux must constrain a model served by something else.
 
-## 4. Slice 1 — what a user runs end to end (macOS first)
+## 4. Slice 1 - what a user runs end to end (macOS first)
 
 `nibux exec "<task>" --base-url http://127.0.0.1:<port>/v1 --model <id> [--sandbox read-only|project|full]
 [--approve all|default|free]` in a project directory: bricks 1 to 8, minimal tool set, Seatbelt.
@@ -104,11 +104,11 @@ the other bricks. Versions: its own number, exact pins, one number on main.
 ## 7. Open questions of the first design (answered in §8)
 
 (a) the blocking client for slices 1-2 (§3); (b) the journal under the project (`.nibux/`) rather than under the
-user's home — it travels with the work and the sandbox already protects the project; the per-user permission rules do
-live under the home; (c) "read allowed everywhere" in the default Seatbelt level — Codex does the same; a stricter
+user's home - it travels with the work and the sandbox already protects the project; the per-user permission rules do
+live under the home; (c) "read allowed everywhere" in the default Seatbelt level - Codex does the same; a stricter
 read policy (the home's secrets: `~/.ssh`, keychains) is a deny-list to add in slice 1, as data.
 
-## 8. The doors and contracts of slice 1 — seven points
+## 8. The doors and contracts of slice 1 - seven points
 
 Doors (the model writes in the project: these are where it could widen its own rights):
 1. `.nibux/` is written by nibux only and is READ-ONLY to the sandboxed child, like `.git`: the journal and the
@@ -116,7 +116,7 @@ Doors (the model writes in the project: these are where it could widen its own r
    of it: red without the sandbox, refused with it).
 2. The journal holds everything the model saw. nibux writes `.nibux/.gitignore` containing `*` when it creates the
    directory; and the values of the variables the sandbox strips are never written to the journal (same patterns,
-   applied by brick 1's writer to what brick 5 hands it — stated in both contracts).
+   applied by brick 1's writer to what brick 5 hands it - stated in both contracts).
 3. Read and network are TIED in the policy, as data: network isolated -> read everywhere less the deny data; network
    opened (proxy or open) -> the home is not readable except what the policy names. The deny data also lists the
    project's own secret files (`.env`, `*.pem`, `id_*`): the environment filter does not cover a secret in a file.
@@ -126,20 +126,20 @@ Contracts:
    decisions are compared with the journal's, NOTHING is executed. Re-execution exists only as `replay --in <scratch
    copy>`, a later slice.
 5. A torn last line is the normal state after a power cut: reading it is refused by name, and `resume` offers the
-   named repair — truncate to the last whole event, said with that event's sequence number.
+   named repair - truncate to the last whole event, said with that event's sequence number.
 6. The blocking client: kept, with the CANCEL handle in brick 2's trait from slice 1 (the loop holds it; another
    thread closes the socket), so an async transport later fits the same contract; timeouts are data.
 7. `sandbox-exec` is marked deprecated by Apple while still what ships elsewhere: a known risk, written here; if it
-   goes, the same profile is applied through the sandbox API (`sandbox_init_with_parameters`) by the same driver —
+   goes, the same profile is applied through the sandbox API (`sandbox_init_with_parameters`) by the same driver -
    brick 3's contract does not change.
 What `neurobrix serve` gives the loop (read from its `serving/openai_api/routes.py`): a tool call
 arrives while streaming as ONE delta with its whole arguments (the loop accepts a complete call in one chunk);
 usage in the last chunk with `stream_options.include_usage`; stop reasons `tool_calls`, `length`, `stop`. Not given:
-a call cut by `max_tokens` is not a call (the turn ends `length`) — the loop's rule: ask again with a larger bound,
-never execute a partial call; no HTTP cancel route — whether closing the connection stops the generation is MEASURED
+a call cut by `max_tokens` is not a call (the turn ends `length`) - the loop's rule: ask again with a larger bound,
+never execute a partial call; no HTTP cancel route - whether closing the connection stops the generation is MEASURED
 by brick 2's test, and if it does not it is a defect of the server.
 
-## 9. The second mode — allowed to act on the machine: the door, prepared, NOT activated (2026-11-11)
+## 9. The second mode - allowed to act on the machine: the door, prepared, NOT activated (2026-11-11)
 
 The first stage keeps the work in the sandbox. The design provides, now, the door for a mode in which the agent may
 act on the machine it runs on and from there further (the network and the rest), with guards. The mode is not
@@ -147,7 +147,7 @@ activated: what would open it stays in our private tree, unreleased, until it ha
 
 **9.1 Where the switch lives; "full access" and this mode are ONE thing.**
 - The recipe's third level ("full access") IS this mode, named `Host`. There is no level that means "no sandbox
-  at all": `Host` is still a profile the operating system enforces — a wide one (writes and the network on the
+  at all": `Host` is still a profile the operating system enforces - a wide one (writes and the network on the
   machine) that keeps the doors of 9.2 shut. So brick 3 has three levels of ONE mechanism (`ReadOnly`, `Project`,
   `Host`), and no code path that runs a command without a profile. Consequence for slice 1, done with this section:
   the unconfined level first written into brick 3 comes OUT of the library; the escape tests' "red" controls run the
@@ -156,16 +156,16 @@ activated: what would open it stays in our private tree, unreleased, until it ha
   session starts, written in the session's first journal event, and held by the loop in a value no tool can reach:
   no tool sets it, no tool's arguments carry it, the model never sees a field it could ask to change.
 - What allows it lives where the sandboxed child cannot write: the user's own settings under the home
-  (`~/.nibux/`, unwritable at `ReadOnly` and `Project`, and denied by name at `Host`, 9.2) — never a file under the
+  (`~/.nibux/`, unwritable at `ReadOnly` and `Project`, and denied by name at `Host`, 9.2) - never a file under the
   project, never an environment variable (a command the model runs could export one for the next). Two keys must
   agree: the user-level setting that this machine permits the mode at all, and the human's explicit choice at the
   launch of THAT session. A script the model writes can start a program; it cannot write the first key.
 - Within a session the level can only be LOWERED (9.2, revocation); raising it is a new session.
 
-**9.2 The guards of the host mode — each a named rule or brick.**
+**9.2 The guards of the host mode - each a named rule or brick.**
 1. `still-refused` (brick 3, the `Host` profile): reading the home's credential directories and the project's secret
-   files; writing the agent's own state — the project's `.nibux/` (journal, per-project rules) and the user's
-   `~/.nibux/` (the settings that allow the mode, the per-user rules, the audit file) — and `.git/hooks` and
+   files; writing the agent's own state - the project's `.nibux/` (journal, per-project rules) and the user's
+   `~/.nibux/` (the settings that allow the mode, the per-user rules, the audit file) - and `.git/hooks` and
    `.git/config` (what runs code at the next git command). Secret variables are stripped from the child's
    environment as at the other levels.
 2. `always-asks` (brick 4, a rule class the "free" approval mode does not silence at `Host`): a command that
@@ -189,15 +189,15 @@ activated: what would open it stays in our private tree, unreleased, until it ha
 - The `Host` level, its profile and brick 4's branch that grants it sit behind a compile-time feature (`host-mode`)
   that is in no default feature set and is not passed by the build that makes a user's binary. In that build the
   type has two levels; there is nothing to select.
-- Asked for (`nibux exec --level host`, or the user-level key set by hand): refused by name — "the host mode is not
-  available in this build" — exit code of a refusal, nothing run.
+- Asked for (`nibux exec --level host`, or the user-level key set by hand): refused by name - "the host mode is not
+  available in this build" - exit code of a refusal, nothing run.
 - Tests, red if it becomes reachable: (a) in the default build an exhaustive match over the levels compiles with
   exactly `ReadOnly` and `Project` (a third variant breaks the build of the test); (b) the binary asked for the
   mode exits with the named refusal; (c) the workspace's manifests name `host-mode` in no `default` list (read by a
   test); (d) brick 3 has no function that starts a command without a profile (the only spawn of a tool command goes
-  through the driver — asserted on the source by a test, as the engine's scanning tests do).
+  through the driver - asserted on the source by a test, as the engine's scanning tests do).
 
-**9.4 The trial that precedes any activation — listed, not run.**
+**9.4 The trial that precedes any activation - listed, not run.**
 On a virtual machine with a snapshot (macOS first, then Linux), a private build with the feature, a real task (set
 up and repair a small project's toolchain: install what it needs, run its services, edit files outside the
 project), observed from outside the machine:
@@ -213,14 +213,14 @@ project), observed from outside the machine:
   the command; the journal and the audit file complete and equal.
 The trial's verdict is a list of what happened per case; activation is a decision taken on it, per system.
 
-## 10. The host mode's door, tightened — seven points; §9 is read WITH these
+## 10. The host mode's door, tightened - seven points; §9 is read WITH these
 
 1. **The second key is something a program cannot supply.** A launch flag can be typed by a script the model wrote
    at `Project` level and the human later runs unconfined (a Makefile target, a test script): with the machine's key
    set once, both keys would agree with no human in it. So the second key is a confirmation TYPED on the controlling
    terminal (never read from standard input or the arguments); for a headless `Host` session, a one-use grant made
    beforehand by an interactive `nibux grant` (written under `~/.nibux`, consumed at start, bounded in time). The
-   nested case is closed by the mechanism — a profile is inherited and only narrows — and by a rule: nibux refuses to
+   nested case is closed by the mechanism - a profile is inherited and only narrows - and by a rule: nibux refuses to
    start a session above the level it finds itself in.
 2. **The host mode's grant is not found through `HOME`**: a program can set a variable, so when the host mode ships,
    the grant of point 1 is read under the user database's home (`getpwuid`), whatever `$HOME` says. Every other level
@@ -232,19 +232,19 @@ The trial's verdict is a list of what happened per case; activation is a decisio
    own, not guarded. Refused, resolved and not by name: the EFFECTIVE hooks directory (`core.hooksPath`, read at
    session start), the real git directory and common directory when `.git` is a file (worktrees, submodules), their
    `config`. NOT refused but `shown`: files that run when a folder is opened or at the next commit through another
-   tool (an editor's tasks, another agent's hooks, `.envrc`) — a data list, and the session's last event names every
+   tool (an editor's tasks, another agent's hooks, `.envrc`) - a data list, and the session's last event names every
    such file it wrote. A list that says "you will be told" may be incomplete without being a hole; a list that says
    "refused" may not.
-4. **Guard 2 is a census, guard 1 is a door — in those words.** `always-asks` matches command text and misses a
+4. **Guard 2 is a census, guard 1 is a door - in those words.** `always-asks` matches command text and misses a
    `python -c`, or a script written at one step and run at the next. So what must HOLD at `Host` is in the `Host`
    PROFILE as denied writes: shell start-up files, login items and schedules, `authorized_keys`, `~/.gitconfig` and
    `~/.ssh/config`, nibux's own binary and the directories of the PATH it was started from; "ask" opens ONE named
    path for ONE call, through brick 4. The patterns stay as the polite first line.
 5. **What revocation and the time limit do not reach, written as a limit:** stopping the process group does not stop
-   a child that detached itself; a process started at a level keeps that level's profile for as long as it lives —
+   a child that detached itself; a process started at a level keeps that level's profile for as long as it lives -
    true at `Project` today (a daemon outliving the time limit, still confined to the project). Linux has a door (the
    command in its own cgroup); on macOS the limit is said: lowering applies to the next call, and survivors are
-   listed. Added to 9.4: a command that detaches a writer, the level is lowered — does the writer still write.
+   listed. Added to 9.4: a command that detaches a writer, the level is lowered - does the writer still write.
 6. **Kept off, completed:** a feature is unified across a workspace build, so no manifest may name `host-mode` in ANY
    dependency declaration (same test as the `default` lists), and the refusal test runs against the release
    ARTEFACT. To be measured with `cargo tree -e features` when the feature exists, not assumed.
@@ -252,17 +252,17 @@ The trial's verdict is a list of what happened per case; activation is a decisio
    rename and unlink of `~/.nibux` itself and paths are resolved before they are denied; the file another terminal
    writes to lower a level can never raise one.
 
-## 11. Brick 2 as built (2026-11-11) — one change from section 3
+## 11. Brick 2 as built (2026-11-11) - one change from section 3
 
 The transport of slice 1 is written on the standard library's sockets (plain `http://`, one POST, the answer read as
 it arrives), not on `ureq`: the cancel handle then closes the very socket the read waits on (so the server sees the
-connection close — the thing brick 2's test measures), the three timeouts are set on that socket, and the crate
+connection close - the thing brick 2's test measures), the three timeouts are set on that socket, and the crate
 depends on `serde_json` alone. An `https://` address is refused by name; a transport for it (and an async one for
 the bricks that need a runtime) plugs in behind the same `Transport` trait. (§34: the same transport now opens
 its connection through brick 16, `https://` included; the cancel and the timeouts act on the socket under TLS.)
 
 
-## 12. Slice 1 as run (2026-11-11) — what the live task showed
+## 12. Slice 1 as run (2026-11-11) - what the live task showed
 
 `nibux exec` against the published `neurobrix serve` 0.6.7 on macOS, granite-3.1-1b-a400m-instruct (a model
 whose template carries a tool contract), three small tasks, each in a scratch git project, level
@@ -273,17 +273,17 @@ whose template carries a tool contract), three small tasks, each in a scratch gi
   tool ends the task, and a turn that is not a call is a failure by name.
 - Under it, the server first refused the request by name (a schema keyword its grammar does not enforce): a tool's
   schema now uses only the keywords the grammar accepts, and a test holds the list.
-- Then: every turn was a call in the dialect. Task 3 (replace a word in a file, then answer) ran end to end — the
+- Then: every turn was a call in the dialect. Task 3 (replace a word in a file, then answer) ran end to end - the
   edit made inside the Seatbelt sandbox, 9 journal events, the session verified. Tasks 1 and 2 hit the turn limit:
   the model repeated one call (the same `wc -l` six times, each run and answered; the plan tool six times) and never
   called `answer`. All three sessions verify; 0 traceback in the server's log.
-What it says for the next slices: (a) a REPEAT rule belongs to the loop's bricks — the same call with the same
+What it says for the next slices: (a) a REPEAT rule belongs to the loop's bricks - the same call with the same
 result twice in a row is told to the model, a third ends the task as stuck, by name (slice 2, with compaction: both
 are "the context decides what the model must be told"); (b) the plan tool is noise for a small model: whether it is
-declared is the session's data, not a constant; (c) the agent is to be judged with coding models — granite shows the bricks hold, it does not show the agent is useful.
+declared is the session's data, not a constant; (c) the agent is to be judged with coding models - granite shows the bricks hold, it does not show the agent is useful.
 
 
-## 13. Slice 2, first step — what the model must be told: the repeat rule, the plan as session data, compaction
+## 13. Slice 2, first step - what the model must be told: the repeat rule, the plan as session data, compaction
 
 All three are decisions of brick 6 (`nibux-context`: pure, from the journal's events alone); brick 7 only orders.
 Nothing in the journal is rewritten: what the model is told is DERIVED from the events at each request.
@@ -293,7 +293,7 @@ how many of the LAST completed calls are the same one.
 - Arguments are compared by their JSON value (spacing and key order do not count; arguments that are not JSON compare
   as written). Found by the L8 compat run (2026-11-30): vLLM passes on the model's own spacing, and eight reads of
   one file, spaced five ways, came before the rule saw a repeat. The journal keeps the arguments as written.
-- The second in a row: its result reaches the model followed by one plain line — the call and its result are the
+- The second in a row: its result reaches the model followed by one plain line - the call and its result are the
   same as the one before, it will give nothing new, do something else or end the task. (Added when the request is
   built; the journal holds the tool's result as it was.)
 - The third in a row: the loop ends the task by name, outcome `Stuck` (the call, three times), exit code 6. Nothing
@@ -318,7 +318,7 @@ journal gains ONE event (`compaction`: the summary, the last event it covers, wh
 later request is built from: the system message; ONE user message holding everything the human asked, verbatim,
 then the summary; then the events after the compaction. The events before it stay in the journal, read by nobody
 but a human, `verify` and a fork.
-- WHEN — arithmetic, no threshold: `counted + added + reply > budget`, where `counted` is what the SERVER counted
+- WHEN - arithmetic, no threshold: `counted + added + reply > budget`, where `counted` is what the SERVER counted
   for the last answer (its prompt and its completion), `added` is the size in bytes of the messages added since
   (a token is at least one byte, so this cannot undercount: compaction may come a little early, never late), and
   `reply` is the token bound of one answer. The budget is the session's (`--context-tokens`).
@@ -331,8 +331,8 @@ but a human, `verify` and a fork.
 - Right after a compaction the request is sent without the check (nothing was counted yet for the new shape; the
   server refuses by name if it truly cannot take it).
 - A first request is never a compaction (nothing is counted, nothing is there to summarise).
-- Refused by name (`OverBudget`): the check fails in a compacted conversation whose START alone — what the server
-  counted as the prompt of the first answer after the compaction — plus one answer is over the budget: compacting
+- Refused by name (`OverBudget`): the check fails in a compacted conversation whose START alone - what the server
+  counted as the prompt of the first answer after the compaction - plus one answer is over the budget: compacting
   again would cut nothing. The message says the numbers and what to do (a larger `--context-tokens` if the model
   has the room, or a new session).
 - `verify` replays a compaction as it replays a turn: the recorded summary is fed back, the same event must come.
@@ -345,12 +345,12 @@ Not in this step: a full tool set, fine permission rules, a model-specific summa
 tool result (a result is already bounded by the tool set's output limit).
 
 
-## 14. Slice 2, second step — a session a human can watch and continue (brick 9, `nibux-view`; `nibux chat`)
+## 14. Slice 2, second step - a session a human can watch and continue (brick 9, `nibux-view`; `nibux chat`)
 
 Why: JSON lines are for scripts; a person needs to read what happens and to say the next thing in the same
 session.
 
-**Brick 9, `nibux-view` — EXECUTES, decides nothing.** Takes a loop event, gives the text a terminal shows for it:
+**Brick 9, `nibux-view` - EXECUTES, decides nothing.** Takes a loop event, gives the text a terminal shows for it:
 - the model's text as it streams, unchanged;
 - a call as ONE line: the tool and what matters of its arguments (a shell command; an edit's action and path),
   cut at the width given;
@@ -362,7 +362,7 @@ strings. No dependency.
 
 **`nibux chat`** (front door, same options as `exec`): one session, one journal, several messages. Each line the
 human types is a task run to its end by brick 7 on the SAME journal; then the prompt comes back. `/quit` or the end
-of input closes the session. A call whose decision is "ask" is asked on the terminal (y / n) — the first real
+of input closes the session. A call whose decision is "ask" is asked on the terminal (y / n) - the first real
 `Asker`; anything but `y` is a no. The outcome of a task that did not end by an answer (cut, turn limit, stuck,
 failed) is said in one line and the session goes on, except a failure of the journal itself.
 `nibux exec --view text` shows one task the same way; `--view json` (the default) is unchanged.
@@ -380,7 +380,7 @@ refused by name, nothing appended) and makes the options from its header: every 
 `level`, `approve`, `calls`, `plan`, `context_tokens`, `tools`, `network`, `read`, the sampling, `compact_at`, the
 effort) is applied through `args::set`, the same checks as a flag; one of them given as a flag is REFUSED by name,
 never dropped in silence; `origins` says `the header of <journal>`. `session/begin.rs`: every session starts the
-same (trust asked again — the content may have changed —, transport, the roots' files, the sandboxed tools); a new
+same (trust asked again - the content may have changed -, transport, the roots' files, the sandboxed tools); a new
 one writes its header, a continued one opens its journal (`Journal::open`, appended) and takes the header's rules,
 its SessionStart words (the hooks are not run again) and `Fixed::recorded`; its children are numbered after the ones
 already in the sessions folder. A `--model` or `--effort` given then is a switch (`session/switch.rs`): the header is
@@ -402,7 +402,7 @@ options, the header, the journal through `usage.rs`); `/model`, `/effort`, `/cle
 screen and its Ctrl-C (`Act::Compact`, `Act::Init`, `Act::Resume`, `Act::Quit`); `chat/mod.rs` keeps the session,
 its options, the board (`chat/board.rs`) and what a Ctrl-C acts on (the journal and the servers, followed after
 `/clear` and `/resume`). The names are RESERVED: `Catalogue::reserve` (brick 16) refuses a command or skill of one
-of them, by name, in `refusals` (the header records it), so a project's `help.md` never runs for `/help` — in the
+of them, by name, in `refusals` (the header records it), so a project's `help.md` never runs for `/help` - in the
 session and in `verify` alike (the skills are in the system message).
 - `/model`, `/effort`: the switch of §14 above (`Session.current` against the header's `recorded`); `/effort` takes
   the session's way to send it, else resolves it as at a start (`effort.rs`).
@@ -411,10 +411,10 @@ session and in `verify` alike (the skills are in the system message).
 - `/compact`: `nibux-context` `compaction_now` (the compaction request a due one would be, saying it was asked;
   `NothingToCompact` by name when nothing was answered since the start or the last compaction) and `nibux-loop`
   `compact_now`: one more request outside any task, marked `"asked": "/compact"` with the switch in force
-  (`invoked`), then the compaction event. `replay` runs the journal as STEPS — each task and each asked compaction,
+  (`invoked`), then the compaction event. `replay` runs the journal as STEPS - each task and each asked compaction,
   in order. A journal without one replays as before.
 - `/init`: one task of nibux's own (`Session::run_reading`) whose rules deny every tool that writes or runs a process
-  (the `agent` tool and MCP tools included) — rules, not a mode, so they hold under `--approve free` and are recorded
+  (the `agent` tool and MCP tools included) - rules, not a mode, so they hold under `--approve free` and are recorded
   in the task's `invoked` (`name: "/init"`) for the replay. nibux writes the answer (`create_new`, a whole-file code
   fence taken off); an existing `nibux.md` is refused by name before the task and again at the write. `verify`
   reads the instruction files as they are now (§25): the session of `/init` verifies with the draft moved aside.
@@ -433,7 +433,7 @@ in `exec` the chat-only ones refused (64, no session) and `/tokens --output-form
 first word, the exec refusals, `compaction_now` and its refusal (`nibux-context`), `reserve` (`nibux-memory`), the
 switch record, the unfenced draft.
 
-## 15. Slice 2, third step — fine permission rules (brick 4 grows; data, never a branch in the loop)
+## 15. Slice 2, third step - fine permission rules (brick 4 grows; data, never a branch in the loop)
 
 Why: a mode is one answer for every call of a kind. A person wants "run the tests without asking me, ask for any
 other command, never `git push`", per project and for themselves. The recipe's permissions row: rules per tool and
@@ -444,7 +444,7 @@ database, §10.2) and the project's `<project>/.nibux/rules.json` (inside the di
 are a person's, not the repository's, in this slice). Each holds `{"rules": [{"tool": "shell", "pattern":
 "python3 -m unittest*", "verdict": "allow"}, ...]}`. `verdict` is one of allow / ask / deny; `tool` is a tool's
 name; `pattern` is matched against the call's SUBJECT. A file that is not this shape is refused by name at the
-session's start (its path, the rule's index, what is wrong) — never skipped.
+session's start (its path, the rule's index, what is wrong) - never skipped.
 
 **The subject** is the tools brick's data, not the loop's knowledge: each tool's spec names the argument a rule is
 matched on (`shell` -> `command`, `edit` -> `path`). A tool without one is matched by name alone (pattern `*`).
@@ -454,7 +454,7 @@ regular expressions (no dependency, no surprise).
 
 **Order.** Every rule of both files is read; the MOST RESTRICTIVE matching rule wins (deny over ask over allow),
 whichever file it is in; no rule matching -> the mode decides as before. Two limits on what a rule may do:
-- in mode `all` (every call asks) an allow rule does not apply — the person asked to see every call; deny does;
+- in mode `all` (every call asks) an allow rule does not apply - the person asked to see every call; deny does;
 - an allow rule on `shell` never matches a command that chains or substitutes (`;`, `&&`, `||`, `|`, a backquote,
   `$(`, a newline, `>`, `<`): `python3 -m unittest; curl …` must not pass as "the tests". Such a command falls to
   the mode. A deny rule is matched on each part of the chain, so `git push` is refused inside `make && git push`.
@@ -473,14 +473,14 @@ its part; a malformed file refused with its path and index; the header carries t
 Not in this step: rules a team shares through the repository, rules written from the terminal's question ("always
 allow this"), and the full tool set (next).
 
-## 16. Slice 2, fourth step — the full tool set, one tool per action (`--tools full`, opt-in until run live)
+## 16. Slice 2, fourth step - the full tool set, one tool per action (`--tools full`, opt-in until run live)
 
 Why, measured (2026-11-11, Qwen3-Coder-30B-A3B, `--calls required`): the minimal `edit` is ONE tool
 with four actions, so `old` and `new` are optional in its schema. When the server FORCES a call, its grammar lets the
 model close the object after `path`; the model did so three times (`edit {action: replace, path}`), the tool said
 "`old` is required" each time, and the repeat rule ended the task as stuck. With `--calls auto` the same model sent
 whole arguments and finished. The remedy is ours: a schema in which every argument a tool needs is REQUIRED, so the
-grammar cannot let it out — one tool per action.
+grammar cannot let it out - one tool per action.
 
 **The set** (`ToolSet::full`; `shell` and the context's `plan` unchanged):
 | tool | arguments (all required unless said) | effect | rule subject |
@@ -489,8 +489,8 @@ grammar cannot let it out — one tool per action.
 | `create` | `path`, `text` (never over an existing file) | writes | path |
 | `replace` | `path`, `old`, `new` (`old` exactly one place) | writes | path |
 | `insert` | `path`, `text`; `after_line` optional (left out = the end of the file, 0 = the top; §43) | writes | path |
-| `find` | `pattern` (`*` = any run of characters, `/` included; matched on paths relative to the project) | reads | — |
-| `search` | `text` (a fixed string, not a pattern), every file of the project | reads | — |
+| `find` | `pattern` (`*` = any run of characters, `/` included; matched on paths relative to the project) | reads | - |
+| `search` | `text` (a fixed string, not a pattern), every file of the project | reads | - |
 Every read goes through the sandbox as before: `find` lists with a confined `find` (`.git` and `.nibux` pruned) and
 filters in our code with the rules' `glob`; `search` is a confined `grep -rnF` with the same two directories left
 out. Outputs are bounded like every tool's, and a bounded output says how much was left out.
@@ -519,35 +519,35 @@ string with its line number and never inside `.nibux`); the header records the s
 
 Not in this step: web, git as its own tool (git runs through the shell, `.git` read-only), edit by diff.
 
-## 17. Slice 2, fifth step — an empty last answer is told once
+## 17. Slice 2, fifth step - an empty last answer is told once
 
 Measured (2026-11-11, task "add variance and its test", calls auto): the model fixed a bug and added
-the function, then ended a turn with NO text and NO call; the loop took it as the task done with an empty answer —
+the function, then ended a turn with NO text and NO call; the loop took it as the task done with an empty answer -
 the test asked for was never written, the tests never run, and nobody was told. Under `--calls required` the same
 case is already told (the `answer` tool requires its text). Now in both: the FIRST answer of a task that has neither
-a call nor a word is not an end — the context follows it with one plain message ("You ended your turn without a word
+a call nor a word is not an end - the context follows it with one plain message ("You ended your turn without a word
 and without a call: say in plain text what you did and found, or go on with the task.") and the loop asks again.
 A second such answer in the same task ends it as done with its empty answer, said as such. The note is derived from
 the journal (like the repeat note), so `verify` rebuilds it. Tests: the view adds the note after an empty answer and
 only there; empty-then-text ends with the text after two requests; empty twice ends empty; each seen red.
 
 **Run live (2026-11-11), and made the default.** The case of §16 that ended stuck (`--calls required`) with
-`--tools full`: done in 114 s, five calls (shell, read, read, replace, shell), tests green, verify true — every forced
+`--tools full`: done in 114 s, five calls (shell, read, read, replace, shell), tests green, verify true - every forced
 call carried all its arguments. A second task with `--tools full`: done in 198 s, the same five calls. `--tools full` is now the default; `--tools minimal` keeps the two-tool set.
 
 ## 18. The question a person answers shows what would be done, whole (2026-11-11)
 
 A recorded session showed `allow? replace {"old": "    def total(self, …\n …", "new": …, "path": "cart.py"}`: the
-call's raw JSON, escaped, over several lines — hard to read at the very moment a person decides. Now the asker
+call's raw JSON, escaped, over several lines - hard to read at the very moment a person decides. Now the asker
 receives the tool and its arguments apart, and the chat's question is the view's `question`: the tool, then one line
-per argument — `$ <command>`, `file <path>`, the replaced text as its removed (`-`, red) and added (`+`, green) lines,
+per argument - `$ <command>`, `file <path>`, the replaced text as its removed (`-`, red) and added (`+`, green) lines,
 a new text as added lines. Nothing is cut: a person approves all of what is shown. Arguments that are not JSON are
 shown as written. Tests: the rendering (order, marks, nothing cut, colours as data) and the chat end to end; seen red.
 
 ## 19. The terminal a person reads (2026-11-11)
 
-Why: in the first text view a person could not tell their request from the agent's answer. Brick 9 (`nibux-view`) grows; it still EXECUTES — events
-in, text out — and decides nothing. JSON lines (`--view json`) are untouched.
+Why: in the first text view a person could not tell their request from the agent's answer. Brick 9 (`nibux-view`) grows; it still EXECUTES - events
+in, text out - and decides nothing. JSON lines (`--view json`) are untouched.
 
 **Lanes.** Every line starts with a 2-column gutter saying whose it is:
 | lane | gutter | the text |
@@ -562,8 +562,8 @@ in, text out — and decides nothing. JSON lines (`--view json`) are untouched.
 a file the `read` tool returns: on a slightly darker band, line numbers dim, highlighted by a small tokenizer of ours
 (keywords, strings, comments, numbers) for Python, Rust, JavaScript/TypeScript, shell and JSON, the language from the
 fence's tag or the file's extension; any other language is shown unhighlighted on the band. **Edits are a real diff**:
-`replace` and `insert` now RETURN a hunk — the changed lines with two lines of context, each with its line number
-(`  14 │ …`, `- 16 │ …`, `+ 16 │ …`) — which the model reads too (it confirms where the edit landed); the view
+`replace` and `insert` now RETURN a hunk - the changed lines with two lines of context, each with its line number
+(`  14 │ …`, `- 16 │ …`, `+ 16 │ …`) - which the model reads too (it confirms where the edit landed); the view
 draws `-` lines red on a dark-red band, `+` green on a dark-green band, context dim. A question for an edit shows the
 same diff before the person answers; the result then says only where it landed, not the diff twice.
 
@@ -593,7 +593,7 @@ tools return and its diff drawing; the turn rule; NO_COLOR gives no escape; the 
 in colours only. Studied for ideas only (their published screenshots and docs), nothing copied: Codex CLI, Aider,
 OpenCode, Gemini CLI, Qwen Code.
 
-## 20. The sandbox on every system — do as the others do: one policy, one enforcer per system
+## 20. The sandbox on every system - do as the others do: one policy, one enforcer per system
 
 What other coding agents do (read 2026-11-11):
 - one coding agent confines with Seatbelt on macOS and bubblewrap on Linux and WSL2, has no sandbox on native
@@ -687,7 +687,7 @@ outside the sandbox. So, on Linux:
 - **neither:** a refusal by name.
 Never a writable `.git`.
 
-### A note for later — a TRANSACTIONAL host mode (no code; the host mode stays OFF)
+### A note for later - a TRANSACTIONAL host mode (no code; the host mode stays OFF)
 Before the agent may touch anything outside the project, nibux takes a snapshot of the machine and journals every
 change. The person can then roll the whole machine back to before the session in one command. What each system
 allows:
@@ -702,7 +702,7 @@ allows:
 Common limits: what leaves the machine (a network call, a package published) cannot be rolled back, so the host
 mode keeps the proxy and its allow-list. A snapshot is taken per session, not per call, and its age is said.
 
-## 21. Ctrl-C — a turn is interrupted, the session goes on
+## 21. Ctrl-C - a turn is interrupted, the session goes on
 
 A public agent must stop when asked. `nibux chat`:
 - **During a task, a first Ctrl-C** cancels the task. The model's answer stops at once (the client closes its
@@ -743,7 +743,7 @@ It answers by the list:
 
 Every connection is one event: host, port, verdict, bytes each way. The events a call caused are appended to that
 call's RESULT (`[network] pypi.org:443 allowed, 12 kB in`): the journal holds them with the result, the model reads
-them, and the view shows them in the tool's output lane — no new kind of event.
+them, and the view shows them in the tool's output lane - no new kind of event.
 
 **The child's side, per system** (the variables `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and their lower-case forms
 name the proxy, `NO_PROXY` is emptied):
@@ -813,7 +813,7 @@ everywhere, the network isolated); it now hides the person's own folders as well
   folders bound back read-only over it, the secrets hidden last. Landlock (the read-only level on Linux without
   bubblewrap): the folders are not granted; the project and the opened folders are granted less the secrets.
 - **Proof.** `tests/escapes.rs` `the_persons_folders_are_not_readable_unless_opened_and_a_project_inside_one_stays_readable`
-  (a planted file: read without the sandbox — the control —, refused under it, read once opened; a project inside
+  (a planted file: read without the sandbox - the control -, refused under it, read once opened; a project inside
   Documents read, its neighbour not), seen red before the change; `bwrap.rs` unit test for the order hide -> lay back ->
   secrets. Landlock and bubblewrap: run on Linux.
 
@@ -851,7 +851,7 @@ skills, commands, subagents, plugin manifests). So the sandbox's read rules cann
 instead: the file, as the file system names it (links resolved), lies inside the root it was found in (the project's files and every import they make
 inside the project, the user's inside `~/.nibux/`; an import is judged by the root of the file its chain started from, the
 most specific root wins when the project is the home), is never a secret's (the sandbox's own list of §20, home secrets
-— nibux's own `~/.nibux/{mcp,hooks,trusted}.json` among them —
+: nibux's own `~/.nibux/{mcp,hooks,trusted}.json` among them -
 and project secret names, asked of `nibux-sandbox`: no second list), is opened without following a link and is a
 regular file of at most 256 KiB. A link that stays inside is read (`nibux.md -> docs/team.md`). Any other file is
 refused as `[refused: <path as written> is not a file nibux reads]`, one text whether the target is missing, outside or
@@ -901,7 +901,7 @@ decides nothing (the permissions brick decides each call, the sandbox confines e
   by name and the person's kept (`Config::then_project`); the session gate of §29 already stops such a start.
 - A server's name is `[A-Za-z0-9_-]+`. A file that is not JSON, not of this shape, an entry with both or neither of
   `command` and `url`, a field of the wrong type, a bad name: the session does not start, refused by name (the file,
-  the server, what is wrong) — as `rules.json` and `network.json` are.
+  the server, what is wrong) - as `rules.json` and `network.json` are.
 - `.nibux/` is read-only inside the sandbox, so a command the model runs cannot write a server into either file.
 
 **Naming.** Each tool is `mcp__<server>__<tool>`, declared to the model with the server's description (prefixed with
@@ -989,7 +989,7 @@ a tool name a function name cannot hold; a duplicate full name; a tool whose inp
 **Tests** (each seen red first): against a fake stdio server (`examples/fake_mcp_server.rs`) and a
 local `TcpListener`: initialize/list/call, pagination, an error result, a non-text block, a timeout, a dead server,
 a malformed config, the project overriding the user, https refused, the annotation not widening the effect; the
-stdio server confined (a write outside the project done by the plain process — the control — and refused under the
+stdio server confined (a write outside the project done by the plain process - the control - and refused under the
 sandbox); in the binary: a call asked (default mode, no human: refused), denied and allowed by a rule on the tool's
 full name, a server failing at start said in the header and a line, and `verify` replaying a session with MCP calls.
 
@@ -1022,7 +1022,7 @@ is resolved by brick 16 (`Catalogue::invoke`, pure data) before the loop sees it
   chained shell command, no rule widens the sandbox level.
 - `model:` asks that model for that task only.
 - Not done, said: the `!command` and `@file` expansions some agents do inside a command's body (a command would then
-  run something before the person sees what) — the body is text.
+  run something before the person sees what) - the body is text.
 
 **A skill is the model's.** When the session has skills, the model gets one more tool, `skill` (`{"name": …}`,
 effect: reads only, so it passes the default mode without a question, and a rule can deny it): its result is the
@@ -1034,16 +1034,16 @@ tool's spec is in the session's tool list on `verify` too, so a recorded session
 (`invoked`); the loop has a second entry, `run_invoked`, for it (brick 7), and `verify` runs each recorded task with
 the session's rules plus its own. Seen red: a replay that ignores `invoked` gives a different permission decision.
 
-**Tests (red first):** invoke — a command filled, a skill by its name, a path line left as a task, an unknown name
-refused with the list, a command shadowing a skill of the same name; `skill_text` — the body without frontmatter, an
-unknown name; end to end — `exec "/name args"` records the filled task, a command's `allowed-tools` lets `shell` run
+**Tests (red first):** invoke - a command filled, a skill by its name, a path line left as a task, an unknown name
+refused with the list, a command shadowing a skill of the same name; `skill_text` - the body without frontmatter, an
+unknown name; end to end - `exec "/name args"` records the filled task, a command's `allowed-tools` lets `shell` run
 in the default mode without a human (and only for that task), the `skill` tool's result carries the body.
 
 ## 28. Plugins: a manifest bundling commands, subagents, skills, hooks and MCP servers (2026-11-30)
 
 **What a plugin is.** A folder `<root>/plugins/<folder>/` (both roots, §25) holding a manifest
-`.nibux-plugin/plugin.json` — `{"name": "…", "version": "…", "description": "…"}`, `name` required (lower case
-letters, digits, `-`) — and any of: `commands/`, `agents/`, `skills/`, `rules/` (read exactly as §25 reads them),
+`.nibux-plugin/plugin.json` - `{"name": "…", "version": "…", "description": "…"}`, `name` required (lower case
+letters, digits, `-`) - and any of: `commands/`, `agents/`, `skills/`, `rules/` (read exactly as §25 reads them),
 `hooks/hooks.json` (below), `mcp.json` (the shape of §26's `mcp.json`). Every plugin found is active, unless
 `<root>/plugins.json` lists it: `{"disabled": ["name"]}`. A folder without a readable manifest, a bad name, two plugins
 of one name: refused by name, the plugin not used. The header records each plugin (name, version, root, what it
@@ -1057,7 +1057,7 @@ plugin's): it is refused by name in the header's refusals (its name, its file, t
 replaced), the earlier kept. Only commands can meet this way (their names come from folders); a skill's or
 a subagent's name holds no `:`, but the same rule reads them. A plugin is under `.nibux/`, so the agent cannot write one (§25).
 
-**Hooks — brick 17, `nibux-hooks`** (it EXECUTES hook commands through the sandbox and reports; the decision a hook
+**Hooks - brick 17, `nibux-hooks`** (it EXECUTES hook commands through the sandbox and reports; the decision a hook
 makes is its own exit code, read here as data). Files: `~/.nibux/hooks.json`, `<project>/.nibux/hooks.json`, and each
 plugin's `hooks/hooks.json`, all of the shape
 `{"hooks": {"PreToolUse": [{"matcher": "shell", "command": "…", "timeout": 30}], "PostToolUse": […], "UserPromptSubmit": […]}}`.
@@ -1068,7 +1068,7 @@ plugin's `hooks/hooks.json`, all of the shape
   command line is replaced by it).
 - `matcher`: a glob over the tool's name (`*`, `mcp__*`); absent or `*` matches every tool.
 - Exit 0: `PostToolUse`'s output is appended to the call's result, `UserPromptSubmit`'s to the task; `PreToolUse`'s is
-  not used. Exit 2: BLOCK — `PreToolUse` turns the call into an error result whose text is the hook's output (the model
+  not used. Exit 2: BLOCK - `PreToolUse` turns the call into an error result whose text is the hook's output (the model
   reads why); `UserPromptSubmit` refuses the task by name (nothing is asked of the model). Any other exit, or the time
   limit (default 60 s): the hook FAILED, said in the result or the task, never in silence, and nothing is blocked.
 - A hook that CANNOT START (no driver for the level, bubblewrap needed, the spawn refused) FAILS CLOSED where it
@@ -1094,10 +1094,10 @@ The override of §26 (the project's `mcp.json` replacing the person's entry of t
 trusted, said at start) is unchanged.
 
 **Tests (red first):** the manifest (read, a bad name, a missing manifest, disabled, a duplicate); namespaced commands,
-skills, subagents; a plugin's rule; hooks — the matcher, exit 0 appended (post, prompt), exit 2 blocks (pre, prompt),
+skills, subagents; a plugin's rule; hooks - the matcher, exit 0 appended (post, prompt), exit 2 blocks (pre, prompt),
 another exit said, the time limit, `${NIBUX_PLUGIN_ROOT}`, a hook confined (it cannot write outside the project, seen
 red unconfined), its environment scrubbed like a command's (teeth shown by a mutation), a project's
-`plugins.json` not disabling a user plugin (the same); end to end — a plugin's command run, a pre hook blocking a call, a post hook's line in a result, the
+`plugins.json` not disabling a user plugin (the same); end to end - a plugin's command run, a pre hook blocking a call, a post hook's line in a result, the
 session verifying; a plugin's MCP server's tools (with L2).
 
 ## 29. Trusting a project on first use (2026-11-30)
@@ -1108,14 +1108,14 @@ confined (§20, §26, §28), but confined is not consented: none of it is used u
 
 **Brick 18, `nibux-trust`** (it READS the project's `.nibux/` and the person's decisions, and writes a decision the
 person took; it decides nothing else; std, serde_json).
-- `Inventory::of(project)`: every file under `<project>/.nibux/` except nibux's own and the person's own — exactly
+- `Inventory::of(project)`: every file under `<project>/.nibux/` except nibux's own and the person's own - exactly
   `sessions/`, `.gitignore` and `nibux.local.md` at its top (and since §36 the chat's `history`) (`PERSONS_OWN`,
   the one definition), nothing else: a loader
-  takes any other name, so `plugins/kit.local.x/` or `commands/x.local.md` counts — as (kind, path),
+  takes any other name, so `plugins/kit.local.x/` or `commands/x.local.md` counts - as (kind, path),
   the kind being its first part (`plugins`, `hooks.json`, `skills`, …). A new or unknown file counts as well: the
   inventory is not a list of kinds we thought of.
 - Links are followed as the loaders follow them: a link's entry holds the path it resolves to
-  (relative to the canonical project) and what it reaches — a file's bytes, or a folder walked like any (each folder
+  (relative to the canonical project) and what it reaches - a file's bytes, or a folder walked like any (each folder
   once, so a loop ends); a link to nothing counts by its text and changes when its target appears. A link that leaves
   the project (`.nibux` itself included) is refused by name: the session does not start, even with `--trust-project`.
   The loaders of the project's `rules.json`, `network.json`, `hooks.json`, `mcp.json` and a plugin's hooks and servers
@@ -1124,7 +1124,7 @@ person took; it decides nothing else; std, serde_json).
 - Its fingerprint: SHA-256 over each file's relative path and content, in sorted order, written `sha256:<hex>`. Our own
   SHA-256 (rule 4: no crate), checked against the standard's test vectors. A weaker sum (FNV) would let a repository
   be changed AFTER it was trusted into content with the same sum.
-- `Store::load(home)` reads `~/.nibux/trusted.json` — `{"projects": {"<project path>": {"fingerprint", "trusted_at",
+- `Store::load(home)` reads `~/.nibux/trusted.json` - `{"projects": {"<project path>": {"fingerprint", "trusted_at",
   "files"}}}`; a file of another shape is refused by name (nothing is trusted from it). The store lives under the
   person's home: a project cannot trust itself.
 - `status(project, inventory)`: `Nothing` (no `.nibux/` content to trust), `Trusted`, `Unknown` (never accepted),
@@ -1150,7 +1150,7 @@ person took; it decides nothing else; std, serde_json).
 
 **Tests (red first):** SHA-256 vectors; the inventory (what counts, what does not, a new unknown file counts); the
 fingerprint changes with a byte or a renamed file; the store (unknown, trusted, changed, a malformed file refused, the
-write); end to end — exec refused by name with the list and nothing run (a hook that would write a marker does not),
+write); end to end - exec refused by name with the list and nothing run (a hook that would write a marker does not),
 `--trust-project` runs it for that run only (a second run without it is refused again: nothing recorded), a yes in
 chat is kept and a second run needs no flag, a changed hook is refused again, a project with only `nibux.md` needs
 nothing, chat asked and answered yes / no; links (a file or a folder link whose target changes is changed, a link
@@ -1167,20 +1167,20 @@ result comes back to the parent as one single message; `verify` replays.
 **Brick 12, `nibux-agents`** (it ORDERS a child run; it decides nothing the other bricks decide: the permissions brick
 decides each call of the child, the sandbox confines it, the loop runs it; std, serde_json). Row 12 of §1 is taken
 without the router and its mandates: a ticket is the model's call, its mandate the definition.
-- `spec(agents)`: the model gets one more tool, `agent`, `{"name": <subagent>, "task": <text>}` — declared only when
+- `spec(agents)`: the model gets one more tool, `agent`, `{"name": <subagent>, "task": <text>}` - declared only when
   the session has subagents (the catalogue's `agents`), its description listing each one's name and description (the
   list now misleads nobody: a tool can start one, §25's table is updated by this). Its effect is `RunsProcess` (a
   subagent may do what its tools do), so the default mode asks and `free` allows. Its subject is the subagent's NAME,
-  a third subject kind of brick 4 (`SubjectKind::Name`: matched whole by the pattern, no chain rule — it is not a
+  a third subject kind of brick 4 (`SubjectKind::Name`: matched whole by the pattern, no chain rule - it is not a
   command line, nor a path the instruction files would follow): `{"tool": "agent", "pattern": "reviewer", "verdict":
   "allow"}`, or `*` for every one.
 - `order(arguments, agents, parent tools, parent model)` -> the order, or an error result naming what is wrong: no
   such subagent (the list of those there are); a tool of its definition that the session does not have (each named);
-  the tool `agent` in its definition (refused by name: a subagent never starts another — no nesting). The child's
+  the tool `agent` in its definition (refused by name: a subagent never starts another - no nesting). The child's
   tools are the parent's FILTERED to the definition's `tools` (an empty list: all of the parent's) and never `agent`;
   `plan` is the loop's own and follows the session (`keeps_plan`); its model is the definition's `model` (`inherit`
   or none: the parent's task model).
-- `Filtered`: the parent's runner seen through the list — the specs are the list's; a call to any other name is an
+- `Filtered`: the parent's runner seen through the list - the specs are the list's; a call to any other name is an
   error result ("not one of this subagent's tools") and nothing runs.
 - `dispatch(order, place, child, tools)`: one `nibux_loop::run` on a NEW journal in the same
   `<project>/.nibux/sessions/`, named `<parent>-a<N>-<agent>` (N counts the session's children from 1; a `:` of a
@@ -1209,8 +1209,8 @@ project as `NIBUX_PROJECT_DIR`), the proxy and its allow-list.
 
 **A worktree per parallel task.** A definition with `isolation: worktree` in its frontmatter (brick 16 reads it; any
 other value is refused by name in `refusals` and the subagent is not used) runs its child with the sandbox project
-root = a fresh `git worktree add --detach` of the project's `HEAD`, made BY NIBUX — not by a sandboxed command:
-`.git` is read-only to every command — in a folder of its own in the system's temporary directory
+root = a fresh `git worktree add --detach` of the project's `HEAD`, made BY NIBUX - not by a sandboxed command:
+`.git` is read-only to every command - in a folder of its own in the system's temporary directory
 (`nibux-worktree-<session>-a<N>-<16 hex>`). Since (a shared, predictable `nibux-worktrees/` base that
 `create_dir_all` accepted even when another user had made it) nibux makes that folder itself, mode 0700, under a name
 no one can guess (std's `RandomState`, seeded from the system's random source), and only if nothing is there: no
@@ -1252,13 +1252,13 @@ loop did not answer it itself: arguments that are not JSON, `plan`, `answer`). S
 (nesting); a call of the child to a tool outside its list; `isolation` other than `worktree`; `isolation: worktree`
 outside a git repository.
 
-**Tests (red first):** the brick — the spec lists the subagents, filtering (a list, an empty list = all
+**Tests (red first):** the brick - the spec lists the subagents, filtering (a list, an empty list = all
 but `agent`), no nesting, an unknown name and an unknown tool refused, a call outside the list refused, each outcome
-to one result; the subject kind `Name`; memory — `isolation: worktree` read, another value refused; `verify` with a
+to one result; the subject kind `Name`; memory - `isolation: worktree` read, another value refused; `verify` with a
 call to an undeclared tool; end to end against the scripted model (one server serves the parent's and the child's
-turns in order) — the parent calls `agent`, the child runs its own turns with only its tools (a tool outside its list
+turns in order) - the parent calls `agent`, the child runs its own turns with only its tools (a tool outside its list
 refused to it), the parent gets one result with the answer and the journal's path, the child's journal has its
-header, both journals verify; `isolation: worktree` in a temporary git repository — the child writes a file, the file
+header, both journals verify; `isolation: worktree` in a temporary git repository - the child writes a file, the file
 is in the kept worktree and NOT in the project, the result names the worktree; an unchanged worktree is removed;
 a worktree in a project that is not a repository refused by name; the default mode without a human: the `agent` call
 asks, is refused, and the line says how to allow it.
@@ -1280,14 +1280,14 @@ what a session-level hook said is RECORDED, and `verify` reads the record, it ne
   from that record. Exit 2: the session is refused by name with what the hook said, nothing started. A failure or the
   time limit: said in the recorded lines, never blocking.
 - **Stop** runs when a task ends `done`, with `{"event": "Stop", "outcome", "answer"}` on its input. Exit 2 means
-  "not finished": what the hook said goes back to the model as a new message of the person — `A Stop hook says the
-  task is not finished:` and the hook's words — and the task goes on. That message is a task in the journal like any
+  "not finished": what the hook said goes back to the model as a new message of the person - `A Stop hook says the
+  task is not finished:` and the hook's words - and the task goes on. That message is a task in the journal like any
   other; its `invoked` (§27) carries `stop_round` and the rules and model of the task it continues, so `verify` replays
   it as recorded. At most 3 rounds for one task: the fourth "not finished" ends the task by name as failed. Exit 0:
   the output is not used; a failure is said to the person on standard error.
 - A subagent's child (§30) runs neither: they are the person's session's moments.
 
-**Tests (red first):** the hooks brick reads and runs the two moments; end to end — a SessionStart line in the
+**Tests (red first):** the hooks brick reads and runs the two moments; end to end - a SessionStart line in the
 system message and the header, the session verifying; a SessionStart exit 2 refusing the session; a Stop hook sending
 the model back once, then letting it end, the session verifying; a Stop hook that never lets go ending the task by
 name after 3 rounds.
@@ -1370,7 +1370,7 @@ certificates of their files to the anchors (`Verifier::new_with_extra_roots`, or
 corporate CA, a local server's own CA, the tests. A file that cannot be read or holds no certificate is refused by
 name at the first `https://` connection. Neither removes a check. One thing said: on Linux, `SSL_CERT_FILE` is ALSO
 where the system's store is read from (rustls-native-certs, as OpenSSL), so there it stands in for the distribution's
-bundle — the convention of every OpenSSL program; on macOS and Windows it only adds. The header records `"tls":
+bundle - the convention of every OpenSSL program; on macOS and Windows it only adds. The header records `"tls":
 {"roots", "ca_files"}`.
 
 **Refused by name, with the server's host** (`the certificate of localhost:8443 is refused: …`): `it has expired
@@ -1417,7 +1417,7 @@ under `--network none`, and nothing said it on screen. The rule: nibux's OWN HTT
 a command obeys. In `nibux-mcp`, `gate.rs`, data given by the session (`Reach { tls, gate }`):
 - **This machine, always.** A server whose host resolves to a loopback address (`127.0.0.0/8`, `::1`; `localhost`)
   is reached at every level and not recorded: a local MCP server is the common case, as the model's server is.
-- **`--network none` (the default):** any other host is refused BY NAME before anything is sent — the server, the
+- **`--network none` (the default):** any other host is refused BY NAME before anything is sent - the server, the
   host and its address, and the way: `--network proxy` with the host in `~/.nibux/network.json` or the project's
   `.nibux/network.json`. (This build has no level that opens the network to every host; the `Gate` has an `Open`
   arm for the sandbox's `Network::Open`, unused by the command line.)
@@ -1434,7 +1434,7 @@ a command obeys. In `nibux-mcp`, `gate.rs`, data given by the session (`Reach { 
 - **Said and recorded.** Every remote host a server's start reached is one line on screen (JSON lines: `{"event":
   "mcp", "server", "remote": "host:port", "allowed": true}`; text and chat: `mcp server X: reached host:port, a host
   not on this machine (allowed by the network's allow-list)`) and in the header (`mcp.remote`: server, host, port,
-  allowed — a refused one too, with `false`, its refusal in `mcp.refused` and on screen). Each call to a remote server
+  allowed - a refused one too, with `false`, its refusal in `mcp.refused` and on screen). Each call to a remote server
   appends `[network] host:port allowed (nibux's own connection to mcp server X)` to its result, as a proxied
   connection is appended to a command's.
 - A project's remote server stays behind the trust of §29 (its `mcp.json` is asked about first).
@@ -1452,9 +1452,9 @@ screen (JSON and text), the header's `mcp.remote`; not listed: refused.
 Every option of the command line can also be set once, in the industry's hierarchy. Lowest first, the last layer
 that gives a key wins:
 
-1. `~/.nibux/settings.json` — the person's;
-2. `<project>/.nibux/settings.json` — the project's, trust-gated as all of `.nibux/` (§29);
-3. `<project>/.nibux/settings.local.json` — the person's in this project (`.nibux/.gitignore` ignores `*.local.*`);
+1. `~/.nibux/settings.json` - the person's;
+2. `<project>/.nibux/settings.json` - the project's, trust-gated as all of `.nibux/` (§29);
+3. `<project>/.nibux/settings.local.json` - the person's in this project (`.nibux/.gitignore` ignores `*.local.*`);
 4. `NIBUX_<KEY>` variables (`NIBUX_MODEL`, `NIBUX_MAX_TOKENS`; a list's items separated as `PATH`'s are; an empty
    variable is not set; any other `NIBUX_` name is nibux's own, given to its children, and passed over);
 5. the command line.
@@ -1488,7 +1488,7 @@ inventory follows them (`read_inside`: a link leaving the project refused by nam
 **Tests** (seen red first: the binary ignored every file and variable). Through the binary, with
 the test's own `~/.nibux`: the five layers in order (the local file beats the project's and the person's, a variable
 every file, a flag the variable) and the header's `settings`; a project `settings.json` asked about first with its
-line; an unknown key, a wrong type, a value outside the vocabulary, `trust_project`, another shape — each refused by
+line; an unknown key, a wrong type, a value outside the vocabulary, `trust_project`, another shape - each refused by
 name with the file, no session started. Unit: a file's keys and origins, the refusals, the variables (an unknown
 `NIBUX_` name and an empty one passed over), the flags as keys. In `nibux-trust`: both files counted, each with its
 line.
@@ -1501,7 +1501,7 @@ data in the session's `Setup` (it reaches every request, a compaction's and a su
 (`temperature` always, `top_p` only when set). A request's journal event gains `"sampling"` only when it is not the
 reproducible one (`Sampling::recorded`), so a journal written before these settings (§36) is byte-for-byte what a replay rebuilds.
 The header records `temperature` (and `top_p` when set); `verify` takes them from it (`recorded.rs`, `Fixed`: what
-a header fixes for a session — plan placement, repeat rule, sampling — read in one place), an absent key meaning
+a header fixes for a session - plan placement, repeat rule, sampling - read in one place), an absent key meaning
 temperature 0, `top_p` unset.
 
 **Tests** (seen red first: `--temperature` was "no option", and the API had no `Sampling`). Through
@@ -1590,7 +1590,7 @@ that cannot be reached gives `failed`, its why, exit code 4 in the object and th
 `--approve edits` (setting `approve: "edits"`), as acceptEdits / auto_edit elsewhere: a call that only reads is
 allowed, a call that WRITES (the file tools `create`, `replace`, `insert`, and the minimal set's `edit`: the tools
 whose effect is `Writes`) is allowed, a call that RUNS A PROCESS (`shell`, every MCP tool, the `agent` tool: effect
-`RunsProcess`) asks. It is one more `Mode` in `nibux-permissions` — a row of `decide`'s table, data — never a branch in
+`RunsProcess`) asks. It is one more `Mode` in `nibux-permissions` - a row of `decide`'s table, data - never a branch in
 the loop; the fine rules (§15) decide first, as under `default` (a deny rule still refuses a write; an allow rule
 still runs its command). The sandbox level is unchanged: `edits` writes only where the level lets a write land. In
 `exec`, an asked call is refused and the model told `--approve free would allow it`. A project's `settings.json`

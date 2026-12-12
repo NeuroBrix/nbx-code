@@ -54,7 +54,7 @@ pub(crate) fn run(context: &mut Context, arguments: &Value) -> ToolResult {
     ToolResult { output, is_error: outcome.exit != 0 || outcome.timed_out, stripped: outcome.stripped }
 }
 
-/// (the command's own output, the directory the wrapper reported) — the LAST mark is the wrapper's.
+/// (the command's own output, the directory the wrapper reported) - the LAST mark is the wrapper's.
 fn split_mark(output: &str) -> (String, Option<PathBuf>) {
     let Some(end) = output.rfind(MARK) else {
         return (output.to_string(), None);

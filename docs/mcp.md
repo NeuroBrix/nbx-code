@@ -27,7 +27,7 @@ each server of the project as ignored.
   Headers are sent, and only their names are recorded. An HTTP server is reached directly by NBX Code, not through the
   sandbox, but it obeys the session's network: a server on this machine (`localhost`, `127.0.0.1`, `::1`) is always
   reached; any other host is refused by name under `--network none` (the default), and reached under `--network
-  proxy` only when it is in `~/.nibux/network.json` or the project's `.nibux/network.json` — the same list, matched
+  proxy` only when it is in `~/.nibux/network.json` or the project's `.nibux/network.json` - the same list, matched
   the same way, as the commands' proxy. A host name the network does not open is refused from its name alone: NBX
   Code does not even look it up (a DNS query is itself a message out). Each remote host a server reaches at start is shown on screen, one line each,
   and recorded in the session's header (`mcp.remote`); each call to it adds `[network] host:port allowed` to its

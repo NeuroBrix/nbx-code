@@ -1,6 +1,6 @@
 //! One connection to a server, plain or over TLS: what the model's client and the MCP client both open.
 //!
-//! CONTRACT (brick 16 of NBX Code; it EXECUTES one connection — what is said over it is the caller's).
+//! CONTRACT (brick 16 of NBX Code; it EXECUTES one connection - what is said over it is the caller's).
 //! - Takes: an `Address` (`http://` or `https://`, host, port, path), a bound on the wait, and a `Tls` (the trust
 //!   anchors: the system's store, or the bundled Mozilla set when asked, plus the person's `--ca-file` and
 //!   `SSL_CERT_FILE`, which ADD anchors and never remove one).
@@ -16,7 +16,7 @@
 //!   There is no way to turn the verification off: no option, no variable, no setting.
 //! - Refuses by name: an address that is not `http://` or `https://`; a host that resolves to nothing or cannot be
 //!   reached in time; a certificate refused (expired, not valid yet, not for this host, an issuer not trusted,
-//!   revoked, a bad signature, ... — said with the server's host); a `--ca-file` that cannot be read or holds no
+//!   revoked, a bad signature, ... - said with the server's host); a `--ca-file` that cannot be read or holds no
 //!   certificate; a system with no trust anchor at all (and what to pass instead).
 
 mod address;

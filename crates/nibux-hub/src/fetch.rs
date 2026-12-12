@@ -1,5 +1,5 @@
 //! A model's file fetched from the link the hub signed, into a folder the caller chose: over https only (each
-//! redirection too), through the person's proxy and TLS settings (`nibux-tls`), with NO token — the link is on another
+//! redirection too), through the person's proxy and TLS settings (`nibux-tls`), with NO token - the link is on another
 //! host than the hub's, and this module is never given one. The file is written as a new file beside its name, its
 //! sha256 computed as it comes (`ring`, rustls's own provider) and always checked against the hub's, then given its
 //! name, never over a file already there (`named`); on any failure the new file is removed, and a file already at the
@@ -223,7 +223,7 @@ fn follow(mut address: Address, tls: &Tls, limits: &Limits, out: &mut dyn Write,
 
 /// A connection read within the transfer's deadline and until the caller's stop: each read waits for the host at most
 /// `WAIT` (then the usual timeout), looking every `GLANCE` (the connection's own read timeout) at the stop
-/// (`Halt::Stopped`) and at the clock (`Halt::Late` once the deadline is past) — also while the host keeps sending, a
+/// (`Halt::Stopped`) and at the clock (`Halt::Late` once the deadline is past) - also while the host keeps sending, a
 /// byte at a time.
 struct Watched<'a, R> {
     from: R,

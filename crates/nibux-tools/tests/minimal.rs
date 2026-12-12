@@ -216,7 +216,7 @@ fn a_long_output_is_cut_and_says_so() {
 }
 
 /// The keywords the server's grammar engine accepts in a tool's schema (nbxgrammar's documented subset, with the
-/// annotations it ignores): a tool whose schema uses another one cannot be FORCED by the server — the request is
+/// annotations it ignores): a tool whose schema uses another one cannot be FORCED by the server - the request is
 /// refused by name (seen live 2026-11-11: "tools: unsupported: the keyword \"minimum\"").
 const FORCEABLE: [&str; 13] = ["type", "properties", "required", "additionalProperties", "items", "minItems", "maxItems", "enum", "const",
                                "anyOf", "$ref", "$defs", "description"];

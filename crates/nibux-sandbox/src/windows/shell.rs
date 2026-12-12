@@ -72,7 +72,7 @@ pub(crate) fn variable<'a>(env: &'a [(String, String)], name: &str) -> Option<&'
 }
 
 /// Where `program` is, as the CHILD would find it: a path is taken as given (a relative one from `cwd`), a bare name
-/// is looked for in the folders of the child's own PATH — never in the project by default, where a command could
+/// is looked for in the folders of the child's own PATH - never in the project by default, where a command could
 /// have planted a program of that name. A name without an extension tries the child's PATHEXT. A batch file is
 /// refused by name: Windows runs it through `cmd.exe`, whose own quoting rules the arguments would have to survive.
 pub(crate) fn resolved(program: &str, env: &[(String, String)], cwd: &str, is_file: &dyn Fn(&str) -> bool) -> Result<String, String> {

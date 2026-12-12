@@ -1,4 +1,4 @@
-//! `nibux` — the command: arguments in, events out.
+//! `nibux` - the command: arguments in, events out.
 //!
 //! CONTRACT (brick 8 of NBX Code; the front door: it assembles the bricks and decides nothing they decide).
 //! - `nibux exec "<task>" --base-url <http://host:port/v1 or https://host/v1> --model <id>` runs one task headless in the current

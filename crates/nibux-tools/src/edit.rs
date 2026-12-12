@@ -1,4 +1,4 @@
-//! The editor tool: view, create, replace, insert — every read and write done by a confined command.
+//! The editor tool: view, create, replace, insert - every read and write done by a confined command.
 use crate::bound::bounded;
 use crate::{text, Context, Effect, ToolResult, ToolSpec};
 use serde_json::{json, Value};

@@ -265,8 +265,8 @@ fn a_long_description_is_cut_and_a_schema_over_the_bound_refuses_its_tool_by_nam
     assert_eq!(s.tools().len(), 8, "the server's other tools kept");
 }
 
-/// What one server may declare is bounded — at most 256 tools and 1 MiB of declared tools in all (each
-/// schema already at most 16 KiB) — or the server is refused by name; a tool or server name holds at most 64 characters.
+/// What one server may declare is bounded - at most 256 tools and 1 MiB of declared tools in all (each
+/// schema already at most 16 KiB) - or the server is refused by name; a tool or server name holds at most 64 characters.
 #[test]
 fn a_server_declaring_too_many_tools_or_too_many_bytes_is_refused_by_name() {
     let w = world("bounds");

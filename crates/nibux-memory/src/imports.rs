@@ -1,7 +1,7 @@
 //! `@path` imports in a memory file (design page §25). An import is a word that starts with `@` at the start of a line
 //! or after a space, outside a fenced code block. It is read by nibux, not by a sandboxed command, so through the guard
-//! (`guard.rs`: inside the root of the memory file the chain started from — a project's imports never reach `~/.nibux/`,
-//! —, links resolved, never a secret's, a regular file of at most 256 KiB),
+//! (`guard.rs`: inside the root of the memory file the chain started from - a project's imports never reach `~/.nibux/`,
+//! -, links resolved, never a secret's, a regular file of at most 256 KiB),
 //! at most 5 levels deep, never a cycle, each file once per memory file (read again it says it is already included),
 //! at most `MOST_IMPORTS` reads in all. Where it points: relative to the importing
 //! file, `~/` for the home, or absolute. A word shaped as a path (a `/` or a `.` in it) that is not read is refused in

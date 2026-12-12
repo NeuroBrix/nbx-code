@@ -98,7 +98,7 @@ impl<'h> Edit<'h> {
 }
 
 /// A character as it is drawn: a control character (from a recalled or pasted line) never reaches the terminal, it is
-/// drawn as one visible character — its picture (`␛` for ESC), `␡` for DEL, `�` for the others.
+/// drawn as one visible character - its picture (`␛` for ESC), `␡` for DEL, `�` for the others.
 fn visible(c: char) -> char {
     match c {
         '\0'..='\x1f' => char::from_u32(0x2400 + c as u32).unwrap_or('\u{fffd}'),

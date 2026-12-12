@@ -183,12 +183,12 @@ project back: no profile is left in your registry.
 To give its container the project, NBX Code changes access lists:
 
 - first, `.git`, `.nibux` and each secret file are cut out of the project: their access lists stop inheriting from
-  it (a copy of every inherited entry is kept, so your own rights do not change), without any container's entry —
+  it (a copy of every inherited entry is kept, so your own rights do not change), without any container's entry -
   `.git` and `.nibux` keep one for reading, for the project's own containers only. (A "deny" entry does not do this:
   Windows ignores one that names an AppContainer.) This comes before the project is given, so there is no instant at
   which they inherit the container's access;
 - then the project (and each folder opened with `--read`) gets an entry for the container, which Windows carries to
-  every file in it — between one and two seconds for a project of 10 000 files on the CI's Windows machines, once, at
+  every file in it - between one and two seconds for a project of 10 000 files on the CI's Windows machines, once, at
   the first command (and about as long to take back at the end).
 
 Links: a secret file that is a link (a symbolic link, a junction) is followed to where it leads, and cut there only
@@ -236,7 +236,7 @@ shows the entry while NBX Code runs: a line naming an identifier that starts wit
   - on Windows Server 2025, Git for Windows does not start in the container (it "could not open '/dev/null'");
     on Windows 11 it does;
   - a long-running MCP server is started directly (found on the `PATH` given to it), without what is set up for a
-    command (`Project:`, the modules); one that is a batch file (`npx.cmd`) is refused by name — start the program
+    command (`Project:`, the modules); one that is a batch file (`npx.cmd`) is refused by name - start the program
     it calls (`node …\npx-cli.js`), or `cmd.exe /d /c npx …`;
   - a command longer than about 32 000 characters is refused by name (its text is one command line for Windows);
   - a project on a volume that keeps no permissions (FAT, exFAT) is refused by name;

@@ -114,7 +114,7 @@ pub(crate) struct Session {
     setup: Setup,
     rules: Rules,
     pub(crate) level: &'static str,
-    /// What was refused of the MCP servers at start: (server, why) — said by the front door, kept in the header.
+    /// What was refused of the MCP servers at start: (server, why) - said by the front door, kept in the header.
     pub(crate) mcp_refused: Vec<(String, String)>,
     /// The hosts not on this machine the MCP servers reached at start, one line each on the screen.
     pub(crate) mcp_remote: Vec<nibux_mcp::Contact>,
@@ -140,7 +140,7 @@ pub(crate) struct Session {
 
 impl Session {
     /// A new session, or the one `options.resume` names continued on its journal (`resume::resumed` made the options
-    /// from its header). `consent`: asks the person whether to trust the project's `.nibux/` (design page §29) —
+    /// from its header). `consent`: asks the person whether to trust the project's `.nibux/` (design page §29) -
     /// asked again on a continued session, the content may have changed; `exec` has nobody to ask.
     pub(crate) fn open(options: &Options, consent: &mut dyn FnMut(&str) -> bool) -> Result<Session, String> {
         let base = begin::Base::start(options, consent)?;

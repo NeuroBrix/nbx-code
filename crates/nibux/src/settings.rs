@@ -177,7 +177,7 @@ pub(crate) fn from_env(env: &[(String, String)]) -> Vec<Given> {
     }).collect()
 }
 
-/// The command line after the command: each flag one `Given`, and what is never a setting — `--trust-project` (a
+/// The command line after the command: each flag one `Given`, and what is never a setting - `--trust-project` (a
 /// file cannot trust its own project), `--continue` and `--resume <journal>` (which session), the words that are no
 /// flag (the task, the journal). `--accept-slow` takes no value: it is `accept_slow` set to true.
 #[derive(Debug, Default, PartialEq)]

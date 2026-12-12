@@ -1,7 +1,7 @@
 //! Trusting a project on first use (design page §29).
 //!
 //! CONTRACT (brick 18 of NBX Code; it READS the project's `.nibux/` and the person's decisions, and WRITES a decision
-//! the person took — it decides nothing else; std, serde_json).
+//! the person took - it decides nothing else; std, serde_json).
 //! - `Inventory::of(project)`: every file under `<project>/.nibux/` but nibux's own and the person's own (`sessions/`,
 //!   `.gitignore`, `nibux.local.md`, the chat's `history`, at its top: `PERSONS_OWN`, nothing else), as (kind, relative path); its
 //!   `fingerprint`: SHA-256 over each path and content in sorted order, `sha256:<hex>`. A link is followed as the

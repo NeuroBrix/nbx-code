@@ -39,8 +39,8 @@ fn last_generated(parts: &Parts) -> u64 {
         .and_then(|e| e.data["usage"]["completion"].as_u64())).unwrap_or(0)
 }
 
-/// What is declared to the model: each tool, the plan tool when the session keeps a plan, and — when calls are
-/// required — the answer tool.
+/// What is declared to the model: each tool, the plan tool when the session keeps a plan, and - when calls are
+/// required - the answer tool.
 fn declarations(specs: &[ToolSpecView], calls: Calls, keeps_plan: bool) -> Vec<Value> {
     let mut tools: Vec<Value> = specs.iter().map(|s| json!({"type": "function", "function": {
         "name": s.name, "description": s.description, "parameters": s.parameters}})).collect();

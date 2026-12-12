@@ -1,13 +1,13 @@
 //! The instruction files: every kind of Markdown file a coding agent reads, each with its own logic (design page §25).
 //!
-//! CONTRACT (brick 16 of NBX Code; it READS files and gives data — it decides nothing about a session; std, serde_json,
+//! CONTRACT (brick 16 of NBX Code; it READS files and gives data - it decides nothing about a session; std, serde_json,
 //! nibux-sandbox for its secret list; libc / windows-sys to open a file without following a link and name its handle).
 //! - Takes: the user's home and the project's directory (both as the file system names them). Two roots, the same
 //!   layout in both: `~/.nibux/` (user) and `<project>/.nibux/` (project).
 //! - `Catalogue::load(home, project)` reads, at a session's start:
 //!   - memory: `~/.nibux/nibux.md` (user), `<project>/nibux.md` (project),
 //!     `<project>/.nibux/nibux.local.md` (local), in that order, their `@imports` expanded;
-//!   - rules: `<root>/rules/**/*.md`, frontmatter `paths:` (globs) — without it a rule applies from the start;
+//!   - rules: `<root>/rules/**/*.md`, frontmatter `paths:` (globs) - without it a rule applies from the start;
 //!   - skills: `<root>/skills/<name>/SKILL.md`, frontmatter `name` (= the folder) and `description` required;
 //!   - commands: `<root>/commands/**/*.md`, a sub-folder is a namespace (`git/commit.md` -> `git:commit`);
 //!   - subagents: `<root>/agents/*.md`, frontmatter `name`, `description` required, `tools`, `model`, `isolation`
@@ -19,7 +19,7 @@
 //!   (the person's) and subagents (the `agent` tool's description lists them, design page §30) are not in it.
 //! - `on_path(path)` -> the text to append to the result of a file tool that touched `path` (`unseen()`: a copy
 //!   for a subagent, nothing given yet): the nested
-//!   `nibux.md` of every folder from the project's root down to it, and the rules whose globs match it — each
+//!   `nibux.md` of every folder from the project's root down to it, and the rules whose globs match it - each
 //!   given ONCE per session. A path outside the project gives nothing.
 //! - `reserve(names)`: a command or skill named as one of the front door's own commands is refused by name and
 //!   not used (a built-in is never replaced).
@@ -28,8 +28,8 @@
 //! - `record()` -> what was read, shadowed and refused, for the session's header.
 //! - Every file (memory, nested memory, imports, rules, skills, commands, subagents, plugin manifests) is read by
 //!   nibux, not by a sandboxed command, so through ONE guard (`guard.rs`): as the file system names it (links
-//!   resolved) inside the root it was found in — the project's files (memory, nested, local, rules, skills, commands,
-//!   subagents, plugins, and every import they make) inside the project, the person's inside `~/.nibux/` —, never a
+//!   resolved) inside the root it was found in - the project's files (memory, nested, local, rules, skills, commands,
+//!   subagents, plugins, and every import they make) inside the project, the person's inside `~/.nibux/` -, never a
 //!   secret's (the sandbox's list, which holds nibux's own `~/.nibux/{mcp,hooks,trusted}.json`), a regular file, at most
 //!   256 KiB. Otherwise, in `refusals`: `[refused: <path as written> is not a file nibux reads]` (one text whether the
 //!   target is missing or a secret's), or `... is larger than 256 KiB`.
@@ -232,7 +232,7 @@ impl Catalogue {
     }
 
     /// The names the front door keeps for its own commands (`/help`, `/model`…): a command or a skill of one of these
-    /// names is refused by name (in `refusals`) and not used — a built-in is never replaced.
+    /// names is refused by name (in `refusals`) and not used - a built-in is never replaced.
     pub fn reserve(&mut self, names: &[&str]) {
         let taken = |name: &str| names.contains(&name);
         let refused: Vec<String> = self.commands.iter().filter(|x| taken(&x.name)).map(|x| (x.name.clone(), &x.file))

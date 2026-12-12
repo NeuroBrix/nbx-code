@@ -673,8 +673,8 @@ fn a_model_going_round_two_calls_is_stuck_at_the_sixth_result_and_the_header_rec
     assert!(lines(&old).last().unwrap()["first_difference"].as_str().unwrap().contains("Request"), "{}", String::from_utf8_lossy(&old.stdout));
 }
 
-/// `verify` takes `repeat_cycle` only as a build writes it (absent: 1; or 1 to 3); any other value — 0
-/// (the rule off), larger, huge, not a number — is refused by name, before anything is replayed.
+/// `verify` takes `repeat_cycle` only as a build writes it (absent: 1; or 1 to 3); any other value - 0
+/// (the rule off), larger, huge, not a number - is refused by name, before anything is replayed.
 #[test]
 fn verify_refuses_a_repeat_cycle_no_build_writes_by_name() {
     if !common::test_home("verify_refuses_a_repeat_cycle_no_build_writes_by_name") {

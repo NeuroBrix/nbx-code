@@ -1,7 +1,7 @@
 //! The update check: whether a newer `nbx-code` is on the package index (`nibux_hub::index`).
 //! - Before a command (`before`): what a check made earlier found is said in one line on standard error, when it is a
 //!   newer version (never under `exec`'s JSON outputs); then, once a day at most, a new check is started in the
-//!   background: nibux starts itself as `nibux __update-check`, detached, its output nowhere, and never waits for it —
+//!   background: nibux starts itself as `nibux __update-check`, detached, its output nowhere, and never waits for it -
 //!   the command runs at once, whatever the index does. The day's attempt is kept before it starts, so the next run of
 //!   the day asks nothing, whether the index answered or not.
 //! - `nibux update` (`run`): the index asked now, in the foreground; both versions said, and the pip line that upgrades.
