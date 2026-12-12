@@ -1,5 +1,7 @@
 # NBX Code
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/NeuroBrix)
+
 ![nibux chat with Devstral-Small-2-24B served by neurobrix: the request "Add a median function to stats.py", the agent's work ending in "Task completed", then the git diff of the new median function](https://raw.githubusercontent.com/NeuroBrix/nbx-code/main/docs/nbx-code-demo.gif)
 
 **A coding agent for your terminal, for open models served on your own hardware.**
@@ -541,6 +543,11 @@ The design, part by part, is in [docs/design.md](docs/design.md).
 Contributions are welcome. Before your first pull request is merged you sign the
 [NeuroBrix Contributor Assignment Agreement](https://github.com/NeuroBrix/neurobrix/blob/main/docs/legal/contributor-assignment-agreement.md),
 once for every NeuroBrix project; see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
+
+## Support NeuroBrix
+
+NeuroBrix is open source and built in the open. If it saves you time or runs your models on the GPU you already own, you can help it grow through [GitHub Sponsors](https://github.com/sponsors/NeuroBrix).
+Questions about supporting the project: contact@neurobrix.org
 
 ## License
 
