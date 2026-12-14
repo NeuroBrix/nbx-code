@@ -85,7 +85,11 @@ mod driver {
             }
             Asked::Program(argv) => {
                 let cwd = crate::named::windows_named(&policy.project);
-                let program = shell::resolved(&argv[0], env, &cwd.to_string_lossy(), &|path| Path::new(path).is_file()).map_err(SandboxError::Spawn)?;
+                // a Store app alias is a link the file system will not open from here: found by its own entry, so that
+                // it is refused by name (`shell::store_alias_refusal`) rather than said missing
+                let present = |path: &str| Path::new(path).is_file()
+                    || path.rsplit_once('\\').is_some_and(|(folder, _)| shell::is_store_alias_folder(folder)) && std::fs::symlink_metadata(path).is_ok();
+                let program = shell::resolved(&argv[0], env, &cwd.to_string_lossy(), &present).map_err(SandboxError::Spawn)?;
                 std::iter::once(program).chain(argv[1..].iter().cloned()).collect()
             }
         };

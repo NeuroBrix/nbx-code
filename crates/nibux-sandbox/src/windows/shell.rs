@@ -71,6 +71,39 @@ pub(crate) fn variable<'a>(env: &'a [(String, String)], name: &str) -> Option<&'
     env.iter().rev().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
 }
 
+/// The variable that tells a command's prologue which names on its PATH are Microsoft Store app aliases
+/// (`store_aliases`): `;`-separated, lower case, without `.exe`.
+pub(crate) const STORE_ALIASES: &str = "NIBUX_STORE_ALIASES";
+
+/// Whether `folder` is where Windows keeps a person's App Execution Aliases, `%LOCALAPPDATA%\Microsoft\WindowsApps`:
+/// the `python.exe`, `python3.exe`, `winget.exe`... a Microsoft Store install places there are links to a program
+/// under `C:\Program Files\WindowsApps`, a folder only its package may give, which no sandboxed command reads (the
+/// alias folder itself lies under the profile, closed as well). Any case, a trailing `\` or none.
+pub(crate) fn is_store_alias_folder(folder: &str) -> bool {
+    let folder = folder.trim_matches('"').trim_end_matches(['\\', '/']).to_ascii_lowercase().replace('/', "\\");
+    folder.ends_with("\\microsoft\\windowsapps")
+}
+
+/// The names (lower case, without `.exe`) of the Store app aliases in the alias folders on the PATH of `env`, as
+/// `listed(folder)` gives a folder's file names, read OUTSIDE the container (inside it the folder cannot be listed).
+pub(crate) fn store_aliases(env: &[(String, String)], listed: &dyn Fn(&str) -> Vec<String>) -> Vec<String> {
+    let mut names: Vec<String> = variable(env, "PATH").unwrap_or("").split(';').filter(|f| is_store_alias_folder(f))
+        .flat_map(|folder| listed(folder.trim_matches('"').trim_end_matches(['\\', '/'])))
+        .filter_map(|file| file.to_ascii_lowercase().strip_suffix(".exe").map(str::to_string))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Why a Store app alias `path` does not start in the sandbox, and the way out.
+pub(crate) fn store_alias_refusal(path: &str) -> String {
+    format!("{path} is a Microsoft Store app alias: the program it leads to, under C:\\Program Files\\WindowsApps, is \
+             given only to its own package, and a sandboxed command cannot start it. Install the program for all users \
+             (Python from python.org: \"Install for all users\", in C:\\Program Files), or for yourself and open its \
+             folder: --read %LOCALAPPDATA%\\Programs\\Python")
+}
+
 /// Where `program` is, as the CHILD would find it: a path is taken as given (a relative one from `cwd`), a bare name
 /// is looked for in the folders of the child's own PATH - never in the project by default, where a command could
 /// have planted a program of that name. A name without an extension tries the child's PATHEXT. A batch file is
@@ -98,6 +131,7 @@ pub(crate) fn resolved(program: &str, env: &[(String, String)], cwd: &str, is_fi
         Some(path) if [".bat", ".cmd"].iter().any(|e| path.to_ascii_lowercase().ends_with(e)) => Err(format!(
             "{path} is a batch file: Windows runs it through cmd.exe, which nibux does not do for it; start it as \
              cmd.exe /d /c … or start the program it calls")),
+        Some(path) if path.rsplit_once('\\').is_some_and(|(folder, _)| is_store_alias_folder(folder)) => Err(store_alias_refusal(&path)),
         Some(path) => Ok(path),
     }
 }
@@ -211,6 +245,37 @@ mod tests {
         let block = environment_block(&pairs(&[("=C:", r"C:\Users\me"), ("=::", r"::\"), ("=ExitCode", "00000000"), ("A", "1")])).unwrap();
         assert_eq!(String::from_utf16(&block).unwrap(), "A=1\0\0");
         assert!(environment_block(&pairs(&[("A=B", "x")])).is_err(), "a name with = inside it is still refused");
+    }
+
+    #[test]
+    fn a_store_alias_folder_is_known_in_any_case_and_its_aliases_are_named_from_the_path() {
+        for folder in [r"C:\Users\me\AppData\Local\Microsoft\WindowsApps", r"c:\users\me\appdata\local\microsoft\windowsapps\",
+                       r#""C:\Users\me\AppData\Local\Microsoft\WindowsApps""#, "C:/Users/me/AppData/Local/Microsoft/WindowsApps"] {
+            assert!(is_store_alias_folder(folder), "{folder}");
+        }
+        for folder in [r"C:\Program Files\WindowsApps", r"C:\Users\me\Microsoft\WindowsAppsX", r"C:\Python312", ""] {
+            assert!(!is_store_alias_folder(folder), "{folder}");
+        }
+        let store = r"C:\Users\me\AppData\Local\Microsoft\WindowsApps";
+        let listed = |folder: &str| if folder == store {
+            vec!["python.exe".to_string(), "Python3.EXE".to_string(), "winget.exe".to_string(), "Backup".to_string()]
+        } else {
+            vec!["node.exe".to_string()]
+        };
+        let env = pairs(&[("Path", &format!(r"C:\tools;{store}\;C:\more;{store}"))]);
+        assert_eq!(store_aliases(&env, &listed), ["python", "python3", "winget"], "lower case, no .exe, once each, files only");
+        assert!(store_aliases(&pairs(&[("Path", r"C:\tools")]), &listed).is_empty(), "no alias folder on the PATH: none");
+    }
+
+    #[test]
+    fn a_program_found_as_a_store_alias_is_refused_by_name_with_the_way_out() {
+        let store = r"C:\Users\me\AppData\Local\Microsoft\WindowsApps";
+        let files = [format!(r"{store}\python.exe"), r"C:\Python312\python.exe".to_string()];
+        let is_file = |p: &str| files.iter().any(|f| f.eq_ignore_ascii_case(p));
+        let said = resolved("python", &pairs(&[("Path", store), ("PATHEXT", ".EXE")]), r"C:\proj", &is_file).unwrap_err();
+        assert!(said.contains("Microsoft Store app alias") && said.contains("--read") && said.contains(r"WindowsApps\python.EXE"), "{said}");
+        let ahead = pairs(&[("Path", &format!(r"C:\Python312;{store}")), ("PATHEXT", ".EXE")]);
+        assert_eq!(resolved("python", &ahead, r"C:\proj", &is_file).unwrap(), r"C:\Python312\python.EXE", "a real program ahead of the alias runs");
     }
 
     #[test]

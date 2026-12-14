@@ -973,3 +973,28 @@ fn a_project_that_holds_the_home_gives_no_command_the_folder_of_the_ledgers() {
     assert!(w.root.join("made").exists(), "control: the project, which holds the home, is written ({code:#x}): {text}");
     assert!(!wrote, "a command wrote a ledger in the home's .nibux, which the next nibux would put back ({code:#x}): {text}");
 }
+
+/// A Microsoft Store app alias (`%LOCALAPPDATA%\Microsoft\WindowsApps\python.exe`) cannot start in the container: its
+/// folder lies under the profile and the program it leads to under `C:\Program Files\WindowsApps`. Here a folder of
+/// that name under the test's own temporary directory (under the profile, closed to the container as the real one
+/// is) holds a `python.exe` and is on the PATH: a command naming `python` is refused with the reason and the way out
+/// (`--read`), not with PowerShell's "not recognized"; a program started directly is refused by name before it runs.
+#[test]
+fn a_store_app_alias_on_the_path_is_refused_with_the_reason_and_the_way_out() {
+    let w = world("store-alias");
+    let store = w.root.join("Microsoft").join("WindowsApps");
+    fs::create_dir_all(&store).unwrap();
+    fs::copy(powershell(), store.join("python.exe")).unwrap();
+    let mut with_alias = env();
+    with_alias[0].1 = format!("{};{}", with_alias[0].1, store.display());
+    let p = policy(&w, Level::ReadOnly);
+    let out = run(&format!("{RAN}python --version"), &p, &with_alias, Duration::from_secs(180)).unwrap();
+    assert!(RAN_SAID.iter().all(|said| out.output.contains(said)), "control: the script runs in the container: {}", out.output);
+    assert!(out.exit != 0 && out.output.contains("python is a Microsoft Store app alias") && out.output.contains("--read"),
+            "the alias is named with the way out (exit {:#x}): {}", out.exit, out.output);
+    let plain = run(&format!("{RAN}python --version"), &p, &env(), Duration::from_secs(180)).unwrap();
+    assert!(!plain.output.contains("Microsoft Store app alias"), "without an alias folder on the PATH nothing is said of one: {}", plain.output);
+    let refused = start(&["python".to_string(), "--version".to_string()], &p, &with_alias).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(refused.contains("Microsoft Store app alias") && refused.contains("--read"), "a program started directly: {refused}");
+    release(&p.project);
+}
