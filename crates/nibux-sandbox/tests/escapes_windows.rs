@@ -998,3 +998,39 @@ fn a_store_app_alias_on_the_path_is_refused_with_the_reason_and_the_way_out() {
     assert!(refused.contains("Microsoft Store app alias") && refused.contains("--read"), "a program started directly: {refused}");
     release(&p.project);
 }
+
+/// A real Store app alias, as Windows makes one: an App Execution Alias reparse point in the runner's own
+/// `%LOCALAPPDATA%\Microsoft\WindowsApps` (`winget.exe`, `python.exe`...), which `Path::is_file` cannot follow. Started
+/// directly it is refused by name (found by its own entry, not said missing), and named in a command it is refused
+/// with the reason and the way out. Skipped, by name in the job's log, only where that folder holds no alias.
+#[test]
+fn a_real_store_app_alias_is_refused_by_name_when_started_and_when_named_in_a_command() {
+    let Ok(local) = std::env::var("LOCALAPPDATA") else {
+        logged("SKIPPED a_real_store_app_alias: LOCALAPPDATA is not set");
+        return;
+    };
+    let store = PathBuf::from(local).join("Microsoft").join("WindowsApps");
+    let mut aliases: Vec<PathBuf> = fs::read_dir(&store).map(|entries| entries.filter_map(Result::ok).map(|e| e.path()).collect())
+        .unwrap_or_default();
+    aliases.retain(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) && !p.is_file() && fs::symlink_metadata(p).is_ok());
+    aliases.sort();
+    let Some(alias) = aliases.first() else {
+        logged(&format!("SKIPPED a_real_store_app_alias: no App Execution Alias in {}", store.display()));
+        return;
+    };
+    let name = alias.file_stem().unwrap().to_string_lossy().to_ascii_lowercase();
+    logged(&format!("a_real_store_app_alias: {} (is_file false, its own entry present)", alias.display()));
+    let w = world("real-store-alias");
+    let p = policy(&w, Level::ReadOnly);
+    let mut with_alias = env();
+    with_alias[0].1 = format!("{};{}", with_alias[0].1, store.display());
+    let refused = start(&[name.clone(), "--version".to_string()], &p, &with_alias).err().map(|e| e.to_string()).unwrap_or_default();
+    logged(&format!("a_real_store_app_alias started directly: {refused}"));
+    assert!(refused.contains("Microsoft Store app alias") && refused.contains("--read"), "refused by name, not said missing: {refused}");
+    let out = run(&format!("{RAN}{name} --version"), &p, &with_alias, Duration::from_secs(180)).unwrap();
+    logged(&format!("a_real_store_app_alias in a command: exit {:#x}: {}", out.exit, out.output.trim()));
+    assert!(RAN_SAID.iter().all(|said| out.output.contains(said)), "control: the script runs in the container: {}", out.output);
+    assert!(out.exit != 0 && out.output.contains(&format!("{name} is a Microsoft Store app alias")) && out.output.contains("--read"),
+            "the alias is named with the way out (exit {:#x}): {}", out.exit, out.output);
+    release(&p.project);
+}
