@@ -5,6 +5,23 @@
 # Progress records are off: with its outputs piped, PowerShell writes them on standard error.
 $ProgressPreference = 'SilentlyContinue'
 
+# A Microsoft Store app alias on the PATH (python.exe, py.exe... in %LOCALAPPDATA%\Microsoft\WindowsApps) leads to
+# a program under C:\Program Files\WindowsApps, which no command here can start, in a folder the container cannot even
+# list: NBX Code names those aliases in NIBUX_STORE_ALIASES (read outside the container), and a name not found that
+# is one of them is refused with the reason and the way out instead of "not recognized".
+if ($env:NIBUX_STORE_ALIASES) {
+    $ExecutionContext.InvokeCommand.CommandNotFoundAction = {
+        param($Name, $LookupArgs)
+        $bare = ($Name -replace '\.exe$', '').ToLowerInvariant()
+        if (($env:NIBUX_STORE_ALIASES -split ';') -contains $bare) {
+            $LookupArgs.StopSearch = $true
+            $said = $bare.Replace("'", "''")                # a name read from a folder: quoted as PowerShell text
+            $LookupArgs.CommandScriptBlock = [ScriptBlock]::Create(
+                "throw '$said is a Microsoft Store app alias (%LOCALAPPDATA%\Microsoft\WindowsApps): the program it leads to, under C:\Program Files\WindowsApps, is given only to its own package, and a sandboxed command cannot start it. Install it for all users (Python from python.org: Install for all users, in C:\Program Files), or for yourself and open its folder: --read %LOCALAPPDATA%\Programs\Python'")
+        }
+    }
+}
+
 # The module path is the system's own modules, and the two that hold the everyday commands (Get-Content,
 # Write-Output...) are loaded: with the path Windows composes, PowerShell finds none of its commands there.
 $env:PSModulePath = "$PSHOME\Modules"

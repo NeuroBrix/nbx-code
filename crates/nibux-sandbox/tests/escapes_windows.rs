@@ -973,3 +973,95 @@ fn a_project_that_holds_the_home_gives_no_command_the_folder_of_the_ledgers() {
     assert!(w.root.join("made").exists(), "control: the project, which holds the home, is written ({code:#x}): {text}");
     assert!(!wrote, "a command wrote a ledger in the home's .nibux, which the next nibux would put back ({code:#x}): {text}");
 }
+
+/// A Microsoft Store app alias (`%LOCALAPPDATA%\Microsoft\WindowsApps\python.exe`) cannot start in the container: its
+/// folder lies under the profile and the program it leads to under `C:\Program Files\WindowsApps`. Here a folder of
+/// that name under the test's own temporary directory (under the profile, closed to the container as the real one
+/// is) holds a `python.exe` and is on the PATH: a command naming `python` is refused with the reason and the way out
+/// (`--read`), not with PowerShell's "not recognized"; a program started directly is refused by name before it runs.
+#[test]
+fn a_store_app_alias_on_the_path_is_refused_with_the_reason_and_the_way_out() {
+    let w = world("store-alias");
+    let store = w.root.join("Microsoft").join("WindowsApps");
+    fs::create_dir_all(&store).unwrap();
+    fs::copy(powershell(), store.join("python.exe")).unwrap();
+    let mut with_alias = env();
+    with_alias[0].1 = format!("{};{}", with_alias[0].1, store.display());
+    let p = policy(&w, Level::ReadOnly);
+    let out = run(&format!("{RAN}python --version"), &p, &with_alias, Duration::from_secs(180)).unwrap();
+    assert!(RAN_SAID.iter().all(|said| out.output.contains(said)), "control: the script runs in the container: {}", out.output);
+    assert!(out.exit != 0 && out.output.contains("python is a Microsoft Store app alias") && out.output.contains("--read"),
+            "the alias is named with the way out (exit {:#x}): {}", out.exit, out.output);
+    let plain = run(&format!("{RAN}python --version"), &p, &env(), Duration::from_secs(180)).unwrap();
+    assert!(!plain.output.contains("Microsoft Store app alias"), "without an alias folder on the PATH nothing is said of one: {}", plain.output);
+    let refused = start(&["python".to_string(), "--version".to_string()], &p, &with_alias).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(refused.contains("Microsoft Store app alias") && refused.contains("--read"), "a program started directly: {refused}");
+    release(&p.project);
+}
+
+/// A real Store app alias, as Windows makes one: an App Execution Alias reparse point in the runner's own
+/// `%LOCALAPPDATA%\Microsoft\WindowsApps` (`winget.exe`, `python.exe`...), which `Path::is_file` cannot follow. Started
+/// directly it is refused by name (found by its own entry, not said missing), and named in a command it is refused
+/// with the reason and the way out. Skipped, by name in the job's log, only where that folder holds no alias.
+#[test]
+fn a_real_store_app_alias_is_refused_by_name_when_started_and_when_named_in_a_command() {
+    let Ok(local) = std::env::var("LOCALAPPDATA") else {
+        logged("SKIPPED a_real_store_app_alias: LOCALAPPDATA is not set");
+        return;
+    };
+    let store = PathBuf::from(local).join("Microsoft").join("WindowsApps");
+    let mut aliases: Vec<PathBuf> = fs::read_dir(&store).map(|entries| entries.filter_map(Result::ok).map(|e| e.path()).collect())
+        .unwrap_or_default();
+    aliases.retain(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")) && !p.is_file() && fs::symlink_metadata(p).is_ok());
+    aliases.sort();
+    let Some(alias) = aliases.first() else {
+        logged(&format!("SKIPPED a_real_store_app_alias: no App Execution Alias in {}", store.display()));
+        return;
+    };
+    let name = alias.file_stem().unwrap().to_string_lossy().to_ascii_lowercase();
+    logged(&format!("a_real_store_app_alias: {} (is_file false, its own entry present)", alias.display()));
+    let w = world("real-store-alias");
+    let p = policy(&w, Level::ReadOnly);
+    let mut with_alias = env();
+    with_alias[0].1 = format!("{};{}", with_alias[0].1, store.display());
+    let refused = start(&[name.clone(), "--version".to_string()], &p, &with_alias).err().map(|e| e.to_string()).unwrap_or_default();
+    logged(&format!("a_real_store_app_alias started directly: {refused}"));
+    assert!(refused.contains("Microsoft Store app alias") && refused.contains("--read"), "refused by name, not said missing: {refused}");
+    let out = run(&format!("{RAN}{name} --version"), &p, &with_alias, Duration::from_secs(180)).unwrap();
+    logged(&format!("a_real_store_app_alias in a command: exit {:#x}: {}", out.exit, out.output.trim()));
+    assert!(RAN_SAID.iter().all(|said| out.output.contains(said)), "control: the script runs in the container: {}", out.output);
+    assert!(out.exit != 0 && out.output.contains(&format!("{name} is a Microsoft Store app alias")) && out.output.contains("--read"),
+            "the alias is named with the way out (exit {:#x}): {}", out.exit, out.output);
+    release(&p.project);
+}
+
+/// A Store app alias as the file system sees it: an entry of `...\Microsoft\WindowsApps` that is a link no file check
+/// can follow (here a symbolic link to a program under `C:\Program Files\WindowsApps` that cannot be opened, as the
+/// real alias's target is closed to everyone but its package). `Path::is_file` is false on it: started directly it is
+/// still found by its own entry and refused by name, never said missing; named in a command it is refused with the
+/// reason. Skipped, by name in the job's log, only where this process may not make a symbolic link.
+#[test]
+fn a_store_app_alias_no_file_check_follows_is_refused_by_name_when_started_and_when_named_in_a_command() {
+    let w = world("linked-store-alias");
+    let store = w.root.join("Microsoft").join("WindowsApps");
+    fs::create_dir_all(&store).unwrap();
+    let alias = store.join("pythonlink.exe");
+    let target = format!(r"{}\..\Program Files\WindowsApps\PythonSoftwareFoundation.Python\python.exe", system_root());
+    if let Err(e) = std::os::windows::fs::symlink_file(&target, &alias) {
+        logged(&format!("SKIPPED a_store_app_alias_no_file_check_follows: no symbolic link made here: {e}"));
+        return;
+    }
+    assert!(!alias.is_file() && fs::symlink_metadata(&alias).is_ok(), "control: is_file cannot follow the alias, its entry is there");
+    let p = policy(&w, Level::ReadOnly);
+    let mut with_alias = env();
+    with_alias[0].1 = format!("{};{}", with_alias[0].1, store.display());
+    let refused = start(&["pythonlink".to_string(), "--version".to_string()], &p, &with_alias).err().map(|e| e.to_string()).unwrap_or_default();
+    logged(&format!("a_store_app_alias_no_file_check_follows started directly: {refused}"));
+    assert!(refused.contains("Microsoft Store app alias") && refused.contains("--read"), "refused by name, not said missing: {refused}");
+    let out = run(&format!("{RAN}pythonlink --version"), &p, &with_alias, Duration::from_secs(180)).unwrap();
+    logged(&format!("a_store_app_alias_no_file_check_follows in a command: exit {:#x}: {}", out.exit, out.output.trim()));
+    assert!(RAN_SAID.iter().all(|said| out.output.contains(said)), "control: the script runs in the container: {}", out.output);
+    assert!(out.exit != 0 && out.output.contains("pythonlink is a Microsoft Store app alias") && out.output.contains("--read"),
+            "the alias is named with the way out (exit {:#x}): {}", out.exit, out.output);
+    release(&p.project);
+}

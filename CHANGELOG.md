@@ -4,6 +4,16 @@ Each release has a section here; its text is the release's notes on GitHub (`.gi
 section of the tag's version and refuses one still marked unreleased). A release candidate takes the section of the
 release it comes before, which names it with its date.
 
+## Unreleased
+
+- **A Microsoft Store program is named on Windows.** Python from the Store (`python`, `python3`, `py`) and other Store
+  programs are app aliases in `%LOCALAPPDATA%\Microsoft\WindowsApps` that lead to `C:\Program Files\WindowsApps`,
+  a folder Windows gives only to the program's own package, so no sandboxed command starts them. A command calling
+  one is refused with that reason and the way out (Python installed for all users, or `--read
+  %LOCALAPPDATA%\Programs\Python`) instead of PowerShell's "not recognized", and a program started directly (an MCP
+  server) is refused by name before it runs. NBX Code lists the alias folders on the `PATH` before the command
+  starts; a program found earlier on the `PATH` runs as usual.
+
 ## 0.1.2 (2026-12-03)
 
 - **`exec` takes its task after `--`.** `nibux exec [options] -- <task>`: every word after the first `--` is the task,

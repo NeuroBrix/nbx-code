@@ -14,8 +14,13 @@ pub(crate) fn for_child(parent: &[(String, String)], policy: &Policy, scratch: &
     kept.retain(|(name, _)| name != "TMPDIR");
     kept.push(("TMPDIR".to_string(), scratch.display().to_string()));
     #[cfg(windows)]
-    let mut kept = with_system(kept, &crate::named::windows_named(scratch).display().to_string(),
-                               &crate::windows::container_name(&policy.project, policy.level), &|name| std::env::var(name).ok());
+    let kept = with_system(kept, &crate::named::windows_named(scratch).display().to_string(),
+                           &crate::windows::container_name(&policy.project, policy.level), &|name| std::env::var(name).ok());
+    #[cfg(windows)]
+    let mut kept = with_store_aliases(kept, &|folder| {
+        std::fs::read_dir(folder).map(|entries| entries.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default()
+    });
     // The person's own proxy settings never reach a command (they may carry credentials, and they name a way out the
     // sandbox does not grant): with the network isolated there is no way out; with the proxy, only nibux's local one.
     kept.retain(|(name, _)| !PROXY_VARS.contains(&name.as_str()) && name != "NO_PROXY" && name != "no_proxy");
@@ -24,6 +29,21 @@ pub(crate) fn for_child(parent: &[(String, String)], policy: &Policy, scratch: &
         kept.extend(PROXY_VARS.iter().map(|v| (v.to_string(), url.clone())));
     }
     (kept, stripped)
+}
+
+/// Windows: `kept` with the Store app aliases on its PATH named in `STORE_ALIASES` (`windows::shell::store_aliases`,
+/// the alias folders listed by `listed` here, outside the container, which cannot list them), for the prologue to say
+/// why such a name does not start and the way out. No alias on the PATH: the variable is not given; a value the
+/// parent had is never passed on.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn with_store_aliases(mut kept: Pairs, listed: &dyn Fn(&str) -> Vec<String>) -> Pairs {
+    use crate::windows::shell::{store_aliases, STORE_ALIASES};
+    kept.retain(|(name, _)| !name.eq_ignore_ascii_case(STORE_ALIASES));
+    let names = store_aliases(&kept, listed);
+    if !names.is_empty() {
+        kept.push((STORE_ALIASES.to_string(), names.join(";")));
+    }
+    kept
 }
 
 /// What a Windows program cannot start without, taken from nibux's own environment when the caller gave none:
@@ -81,5 +101,18 @@ mod tests {
         assert_eq!(value("SystemRoot"), ["given"], "what the caller gave is kept, whatever its case");
         assert_eq!(value("windir"), [r"C:\Windows"], "a missing one comes from nibux's own environment");
         assert!(value("ComSpec").is_empty() && value("Path") == ["p"], "nothing is invented: {got:?}");
+    }
+
+    #[test]
+    fn on_windows_the_store_aliases_on_the_path_are_named_for_the_prologue_and_a_parents_value_is_never_passed_on() {
+        let store = r"C:\Users\me\AppData\Local\Microsoft\WindowsApps";
+        let listed = |folder: &str| if folder == store { vec!["python.exe".to_string(), "py.exe".to_string()] } else { vec![] };
+        let value = |got: &Pairs| got.iter().filter(|(n, _)| n == "NIBUX_STORE_ALIASES").map(|(_, v)| v.clone()).collect::<Vec<_>>();
+        let given = vec![("Path".to_string(), format!(r"C:\tools;{store}")), ("nibux_store_aliases".to_string(), "planted".to_string())];
+        let got = with_store_aliases(given, &listed);
+        assert_eq!(value(&got), ["py;python"]);
+        assert!(!got.iter().any(|(n, _)| n == "nibux_store_aliases"), "the parent's value is dropped: {got:?}");
+        let none = with_store_aliases(vec![("Path".to_string(), r"C:\tools".to_string()), ("NIBUX_STORE_ALIASES".to_string(), "x".to_string())], &listed);
+        assert!(value(&none).is_empty(), "no alias folder on the PATH: no variable: {none:?}");
     }
 }

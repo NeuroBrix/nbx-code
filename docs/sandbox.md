@@ -138,6 +138,14 @@ Windows gives no network and no file to, except where a file's access list names
   installed under your profile (`%USERPROFILE%\.cargo`, `%LOCALAPPDATA%\Programs\Python`, `%APPDATA%\npm`, scoop,
   nvm) does not start until its folder is opened: `--read %USERPROFILE%\.cargo`. The project's secret files
   (`.env*`, `*.pem`, `id_*`) are not read, and a secret under an opened folder stays closed.
+- **A Microsoft Store program** (Python from the Store, `winget`...) is on the `PATH` as an app alias in
+  `%LOCALAPPDATA%\Microsoft\WindowsApps`, which leads to a program under `C:\Program Files\WindowsApps`: Windows gives
+  that folder only to the program's own package, so no command in the sandbox starts it, and `--read` cannot open
+  it. NBX Code reads the alias folder on the `PATH` before the command starts: a command that calls one of its names
+  (`python`, `python3`, `py`) is refused with that reason instead of PowerShell's "not recognized", and a program
+  started directly (an MCP server) is refused by name before it runs. The way out: Python from python.org installed
+  for all users (`C:\Program Files\Python3XX`, read by every command), or installed for yourself and opened:
+  `--read %LOCALAPPDATA%\Programs\Python`. A program found earlier on the `PATH` than the alias folder runs as usual.
 - **What it writes:** at the project level the project, never `.git` nor `.nibux` (a missing one is made empty
   while NBX Code runs, so that no command makes it; if either is a link, no command runs at this level, refused by
   name); at both levels its private temporary directory (`TEMP`, `TMP`), removed after the command.
