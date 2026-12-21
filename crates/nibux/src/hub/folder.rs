@@ -129,7 +129,8 @@ mod tests {
     #[test]
     fn the_paths_file_of_an_engine_not_started_since_its_upgrade_is_refused_by_name() {
         let home = dir("before-config");
-        let (before, file) = (home.join(".neurobrix/paths.json"), home.join(".neurobrix/config/paths.json"));
+        // joined part by part, as the code builds them: a path written with `/` displays with `/` on Windows
+        let (before, file) = (home.join(".neurobrix").join("paths.json"), home.join(".neurobrix").join("config").join("paths.json"));
         let mount = dir("before-config-mount");
         std::fs::create_dir_all(home.join(".neurobrix")).unwrap();
         std::fs::write(&before, serde_json::json!({"store": mount}).to_string()).unwrap();
