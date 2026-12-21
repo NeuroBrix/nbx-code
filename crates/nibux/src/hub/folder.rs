@@ -5,10 +5,13 @@
 //! place the engine already looks after, never in a project.
 //!
 //! The store is found in the order the engine documents (its `core/paths.py`): `NEUROBRIX_STORE`; else
-//! `NEUROBRIX_HOME`'s `store`; else `~/.neurobrix/paths.json`'s `store`, else its `home`'s `store`; else
+//! `NEUROBRIX_HOME`'s `store`; else `~/.neurobrix/config/paths.json`'s `store`, else its `home`'s `store`; else
 //! `~/.neurobrix/store`. A folder named or configured that does not exist is refused by name and never created (a mount
 //! that is not mounted must not fill the local disk); the store inside a home, and the default, are created, as the
-//! engine creates them. Nothing in this folder ever comes from the hub: the file's name is checked apart
+//! engine creates them. The engine kept its paths in `~/.neurobrix/paths.json` before it had a `config` folder, and
+//! moves that file into `config/` the first time it starts after its upgrade: while only the old file is there, the
+//! store is refused by name with that way out (the default would put a file of many gigabytes on the local disk, not
+//! on the folder the old file names); when both are there, `config/` is the engine's and the old file is ignored. Nothing in this folder ever comes from the hub: the file's name is checked apart
 //! (`nibux_hub::container::plain_file_name`).
 use crate::args::Options;
 use std::ffi::OsString;
@@ -35,7 +38,13 @@ fn store(variable: &dyn Fn(&str) -> Option<OsString>, home: &Path) -> Result<Pat
     if let Some(engine_home) = set("NEUROBRIX_HOME") {
         return created(&existing(&engine_home, "NEUROBRIX_HOME")?.join("store"));
     }
-    let file = home.join(".neurobrix").join("paths.json");
+    let file = home.join(".neurobrix").join("config").join("paths.json");
+    let before = home.join(".neurobrix").join("paths.json");
+    if !file.exists() && before.exists() {
+        return Err(format!("{} is where the engine kept its paths before its configuration folder; it now reads {}, and \
+                            moves the file there the first time it starts: run any neurobrix command once (for example \
+                            `neurobrix info`), then this one again", before.display(), file.display()));
+    }
     let configured = configured(&file)?;
     let said_by = |key: &str| format!("{}'s {key}", file.display());
     if let Some(store) = configured.get("store") {
@@ -47,7 +56,7 @@ fn store(variable: &dyn Fn(&str) -> Option<OsString>, home: &Path) -> Result<Pat
     created(&home.join(".neurobrix").join("store"))
 }
 
-/// `~/.neurobrix/paths.json`'s `store` and `home` (none when the file is absent); a file that is not a JSON object is
+/// `~/.neurobrix/config/paths.json`'s `store` and `home` (none when the file is absent); a file that is not a JSON object is
 /// refused by name, as the engine refuses it.
 fn configured(file: &Path) -> Result<std::collections::BTreeMap<&'static str, PathBuf>, String> {
     let text = match std::fs::metadata(file) {
@@ -109,11 +118,29 @@ mod tests {
         let (mine, engine_home) = (dir("mine"), dir("engine-home"));
         assert_eq!(store(&with(&[("NEUROBRIX_STORE", &mine), ("NEUROBRIX_HOME", &engine_home)]), &home).unwrap(), mine);
         assert_eq!(store(&with(&[("NEUROBRIX_HOME", &engine_home)]), &home).unwrap(), engine_home.join("store"));
-        std::fs::write(home.join(".neurobrix/paths.json"), serde_json::json!({"home": engine_home, "cache": "/x"}).to_string()).unwrap();
-        assert_eq!(store(&with(&[]), &home).unwrap(), engine_home.join("store"), "paths.json's home");
-        std::fs::write(home.join(".neurobrix/paths.json"), r#"{"store": "~/kept"}"#).unwrap();
+        std::fs::create_dir_all(home.join(".neurobrix/config")).unwrap();
+        std::fs::write(home.join(".neurobrix/config/paths.json"), serde_json::json!({"home": engine_home, "cache": "/x"}).to_string()).unwrap();
+        assert_eq!(store(&with(&[]), &home).unwrap(), engine_home.join("store"), "config/paths.json's home");
+        std::fs::write(home.join(".neurobrix/config/paths.json"), r#"{"store": "~/kept"}"#).unwrap();
         std::fs::create_dir_all(home.join("kept")).unwrap();
-        assert_eq!(store(&with(&[]), &home).unwrap(), home.join("kept"), "paths.json's store, ~ read as the home");
+        assert_eq!(store(&with(&[]), &home).unwrap(), home.join("kept"), "config/paths.json's store, ~ read as the home");
+    }
+
+    #[test]
+    fn the_paths_file_of_an_engine_not_started_since_its_upgrade_is_refused_by_name() {
+        let home = dir("before-config");
+        let (before, file) = (home.join(".neurobrix/paths.json"), home.join(".neurobrix/config/paths.json"));
+        let mount = dir("before-config-mount");
+        std::fs::create_dir_all(home.join(".neurobrix")).unwrap();
+        std::fs::write(&before, serde_json::json!({"store": mount}).to_string()).unwrap();
+        let e = store(&with(&[]), &home).unwrap_err();
+        assert!(e.contains(&before.display().to_string()) && e.contains(&file.display().to_string()), "{e}");
+        assert!(e.contains("neurobrix info"), "{e}");
+        assert!(!home.join(".neurobrix/store").exists(), "the default store is not created in its place");
+        let kept = dir("before-config-kept");
+        std::fs::create_dir_all(home.join(".neurobrix/config")).unwrap();
+        std::fs::write(&file, serde_json::json!({"store": kept}).to_string()).unwrap();
+        assert_eq!(store(&with(&[]), &home).unwrap(), kept, "both there: config/ is the engine's, the old file ignored");
     }
 
     #[test]
@@ -123,8 +150,8 @@ mod tests {
         let e = store(&with(&[("NEUROBRIX_STORE", &gone)]), &home).unwrap_err();
         assert!(e.starts_with("NEUROBRIX_STORE names") && e.contains("does not exist"), "{e}");
         assert!(!gone.exists(), "never created");
-        std::fs::create_dir_all(home.join(".neurobrix")).unwrap();
-        std::fs::write(home.join(".neurobrix/paths.json"), "[1]").unwrap();
+        std::fs::create_dir_all(home.join(".neurobrix/config")).unwrap();
+        std::fs::write(home.join(".neurobrix/config/paths.json"), "[1]").unwrap();
         assert!(store(&with(&[]), &home).unwrap_err().contains("not a JSON object"));
     }
 }
