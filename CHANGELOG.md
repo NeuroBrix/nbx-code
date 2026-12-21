@@ -13,6 +13,11 @@ release it comes before, which names it with its date.
   %LOCALAPPDATA%\Programs\Python`) instead of PowerShell's "not recognized", and a program started directly (an MCP
   server) is refused by name before it runs. NBX Code lists the alias folders on the `PATH` before the command
   starts; a program found earlier on the `PATH` runs as usual.
+- **The engine's paths are read from `~/.neurobrix/config/paths.json`**, where the engine keeps them from this release
+  on. `nibux models get` no longer reads `~/.neurobrix/paths.json`: while only that file is there (an engine not
+  started since its upgrade), the download is refused by name with the way out (run any `neurobrix` command once, for
+  example `neurobrix info`, and the engine moves it), never written to the default store instead of the folder the
+  file names. When both files are there, `config/paths.json` is used.
 
 ## 0.1.2 (2026-12-03)
 

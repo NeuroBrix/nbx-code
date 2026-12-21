@@ -173,9 +173,11 @@ itself. Why there:
 - it is never in your project, where a file of that size does not belong.
 
 nibux finds the store as the engine does: `NEUROBRIX_STORE`, else the `store` folder of `NEUROBRIX_HOME`, else what
-`~/.neurobrix/paths.json` says (`store`, else its `home`'s `store`), else `~/.neurobrix/store` (created when missing).
-A folder set there that does not exist is refused by name and never created: if it is a disk that is not mounted,
-nibux will not fill your home instead.
+`~/.neurobrix/config/paths.json` says (`store`, else its `home`'s `store`), else `~/.neurobrix/store` (created when
+missing). A folder set there that does not exist is refused by name and never created: if it is a disk that is not
+mounted, nibux will not fill your home instead. An engine installed before its `config` folder keeps the file at
+`~/.neurobrix/paths.json` until it next starts, when it moves it into `config/`; while only that old file is there,
+nibux refuses by name and asks you to run any `neurobrix` command once (for example `neurobrix info`).
 
 To put the file elsewhere, name a folder that exists: `--download-folder /data/models` on the command line, or
 `{"download_folder": "/data/models"}` in `~/.nibux/settings.json`, or `NIBUX_DOWNLOAD_FOLDER`. Like `hub_url`, it is
