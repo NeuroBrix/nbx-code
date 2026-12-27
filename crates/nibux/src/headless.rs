@@ -1,23 +1,56 @@
 //! `nibux exec`: one task, nobody to ask, shown in the format asked (design page §36): `stream-json` (one
 //! JSON object per step, the last the end: the default), `text` (the screen of `chat`), `json` (ONE object at the
 //! end: the outcome, the answer or why, the session, the usage the server counted, the exit code).
+//! A call that asks is refused, nobody being there; the model goes on and may well answer. That end is not `done`: the
+//! outcome is `refused`, with the answer, the calls refused and what would allow them, and an exit code of its own.
 use crate::args::{Format, Options};
 use crate::builtins::{self, Act, Builtin, Here};
 use crate::session::{overridden_line, remote_line, Session};
 use nibux_api::Cancel;
 use nibux_loop::{Asker, LoopEvent, Outcome};
-use nibux_permissions::Mode;
+use nibux_permissions::{Mode, WRITE_ASKS};
 use serde_json::{json, Value};
 
 /// The exit code of a task the server would run only with a very slow plan, and no consent was given (`--accept-slow`):
 /// the NeuroBrix engine's own (`EXIT_SLOW_PLAN_CONSENT_REQUIRED`), so a script reads one code for both.
 const SLOW_PLAN_NOT_CONSENTED: u8 = 75;
 
+/// The exit code of a task that ended with an answer, a call that needed a person's yes having been refused on the way.
+const REFUSED: u8 = 7;
+
 /// Nobody is there: a call that asks is answered no, and so is a very slow plan (`--accept-slow` consents before).
-struct NoHuman;
+#[derive(Default)]
+struct NoHuman {
+    /// The calls answered no, a subagent's among them: the tool, and the rule that asked.
+    refused: Vec<(String, String)>,
+}
+
+impl NoHuman {
+    /// What was refused and what would allow it, each said once; `None` when nothing was.
+    fn why(&self) -> Option<String> {
+        let mut said: Vec<String> = Vec::new();
+        for (tool, rule) in &self.refused {
+            let one = format!("{tool} was refused, no human is here to answer: {}", would_allow(rule));
+            if !said.contains(&one) {
+                said.push(one);
+            }
+        }
+        (!said.is_empty()).then(|| said.join("; "))
+    }
+}
+
+/// What lets a call run that `rule` asks about: the mode that allows it, or the person's own rule, which no mode lifts.
+fn would_allow(rule: &str) -> String {
+    match rule.strip_prefix("mode ") {
+        Some(mode) if mode.ends_with(WRITE_ASKS) => "--approve edits would allow it".to_string(),
+        Some(_) => "--approve free would allow it".to_string(),
+        None => format!("{rule} asks, whatever the mode"),
+    }
+}
 
 impl Asker for NoHuman {
-    fn ask(&mut self, _tool: &str, _arguments: &str, _rule: &str) -> bool {
+    fn ask(&mut self, tool: &str, _arguments: &str, rule: &str) -> bool {
+        self.refused.push((tool.to_string(), rule.to_string()));
         false
     }
     fn slow_plan(&mut self, _plan: &nibux_api::SlowPlan) -> bool {
@@ -34,21 +67,23 @@ pub(crate) fn exec(options: &Options) -> Result<u8, String> {
     let mut shown = Shown { format: options.format, level: session.level, mode: options.mode,
                             screen: nibux_view::Screen::new(crate::chat::theme(options), crate::chat::width()) };
     shown.start(options, &session);
+    let mut nobody = NoHuman::default();
     let mut on_event = |event: &LoopEvent| shown.event(event);
     let outcome = match builtin {
-        None => session.run(&options.subject, options, Cancel::new(), &mut NoHuman, &mut on_event),
-        Some((builtin, argument)) => run_builtin(builtin, argument, &mut session, options, &mut on_event),
+        None => session.run(&options.subject, options, Cancel::new(), &mut nobody, &mut on_event),
+        Some((builtin, argument)) => run_builtin(builtin, argument, &mut session, options, &mut nobody, &mut on_event),
     };
-    let code = shown.end(&session, &outcome);
+    let code = shown.end(&session, &outcome, nobody.why());
     Ok(code)
 }
 
 /// A built-in as exec's one task: what it says is the answer; a compaction or `/init`'s task runs as a task does.
-fn run_builtin(builtin: &Builtin, argument: &str, session: &mut Session, options: &Options, on_event: &mut dyn FnMut(&LoopEvent)) -> Outcome {
+fn run_builtin(builtin: &Builtin, argument: &str, session: &mut Session, options: &Options, nobody: &mut NoHuman,
+               on_event: &mut dyn FnMut(&LoopEvent)) -> Outcome {
     match builtin.run(&mut Here { session, options }, argument) {
         Ok(Act::Say(text)) => Outcome::Done(text),
         Ok(Act::Compact) => session.compact(options, Cancel::new(), on_event),
-        Ok(Act::Init) => builtins::init::run(session, options, Cancel::new(), &mut NoHuman, on_event),
+        Ok(Act::Init) => builtins::init::run(session, options, Cancel::new(), nobody, on_event),
         Ok(Act::Resume(_) | Act::Quit) => Outcome::Failed(format!("/{} is a command of `nibux chat`", builtin.name)),
         Err(why) => Outcome::Failed(why),
     }
@@ -109,15 +144,19 @@ impl Shown {
         }
     }
 
-    /// The end, as the format says it; the exit code.
-    fn end(&mut self, session: &Session, outcome: &Outcome) -> u8 {
-        let (code, mut end) = ending(outcome);
+    /// The end, as the format says it (`refused`: the calls nobody was there to allow); the exit code.
+    fn end(&mut self, session: &Session, outcome: &Outcome, refused: Option<String>) -> u8 {
+        let refused = refused.filter(|_| matches!(outcome, Outcome::Done(_)));      // another end says its own why
+        let (code, mut end) = match (outcome, &refused) {
+            (Outcome::Done(answer), Some(why)) => (REFUSED, json!({"outcome": "refused", "answer": answer, "why": why})),
+            _ => ending(outcome),
+        };
         if let Outcome::NeedsConsent(why) = outcome {
             eprintln!("nibux: {why}");                          // the warning on standard error, whatever the format
         }
         let journal = session.journal.path();
         if self.format == Format::Text {
-            print!("{}", self.screen.ended(outcome));
+            print!("{}{}", self.screen.ended(outcome), refused.map_or_else(String::new, |why| self.screen.refused(&why)));
             eprintln!("session: {}", journal.display());
             return code;
         }
@@ -142,7 +181,7 @@ fn line(event: &LoopEvent, level: &str, mode: Mode) -> Value {
         LoopEvent::Decided { tool, verdict, rule } => {
             let mut decided = json!({"event": "decision", "tool": tool, "verdict": verdict, "rule": rule});
             if *verdict == "ask" {
-                decided["note"] = json!(format!("no human is here to answer (mode {}): --approve free would allow it", mode.name()));
+                decided["note"] = json!(format!("no human is here to answer (mode {}): {}", mode.name(), would_allow(rule)));
             }
             decided
         }

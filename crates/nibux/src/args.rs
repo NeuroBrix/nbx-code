@@ -529,11 +529,11 @@ mod tests {
     /// `engine` takes `setup` and no option.
     #[test]
     fn engine_setup_passes_what_follows_the_double_dash_and_takes_no_option_before_it() {
-        let options = line(&["engine", "setup", "--", "--torch", "two words", "--", "-v"]).unwrap();
-        assert_eq!((options.subject.as_str(), options.passed.as_slice()), ("setup", &["--torch", "two words", "--", "-v"].map(String::from)[..]));
+        let options = line(&["engine", "setup", "--", "--branch", "two words", "--", "-v"]).unwrap();
+        assert_eq!((options.subject.as_str(), options.passed.as_slice()), ("setup", &["--branch", "two words", "--", "-v"].map(String::from)[..]));
         assert!(line(&["engine", "setup"]).unwrap().passed.is_empty());
-        let e = line(&["engine", "setup", "--torch", "cu128"]).unwrap_err();
-        assert!(e.starts_with("--torch is not an option of engine setup") && e.ends_with("nibux engine setup -- --torch"), "{e}");
+        let e = line(&["engine", "setup", "--branch", "pytorch"]).unwrap_err();
+        assert!(e.starts_with("--branch is not an option of engine setup") && e.ends_with("nibux engine setup -- --branch"), "{e}");
         assert!(line(&["engine", "setup", "-v", "--"]).unwrap_err().starts_with("-v is not an option"));
         assert_eq!(line(&["engine", "--", "setup"]).unwrap_err(), "engine: what to do is required: nibux engine setup");
     }

@@ -6,7 +6,8 @@
   the built-in commands below. When a call needs your approval, you are asked, with what exactly would be done.
   `/quit` ends it.
 - `nibux exec "<task>"`: one task, then exit, for scripts and CI. Nobody is asked anything: a call that would need
-  approval is refused, and the model is told which option would allow it. `--output-format` chooses what it writes:
+  approval is refused, and the task then ends `refused` (exit code 7), with the option that would allow it, whatever
+  the model answered. `--output-format` chooses what it writes:
   `stream-json` (the default) one JSON object per line, `json` one object at the end, `text` the same screen as
   `chat`. (`--view json|text`, from before, is the same as `stream-json|text`; the examples below use it.)
 
@@ -64,14 +65,13 @@ it (`--effort-param`, or the setting `effort_param`, always wins):
 - `reasoning_effort` (OpenAI-style servers): `"reasoning_effort": "high"`; `off` is sent as `"none"`.
 - `chat_template_kwargs` (vLLM, SGLang, llama.cpp with Qwen3, DeepSeek, GLM templates):
   `"chat_template_kwargs": {"enable_thinking": true}`. `off` sends nothing in this way, and nibux says so: a server
-  whose model's template does not declare the key refuses it by name (NeuroBrix serve), so the template's own default
-  applies.
+  may refuse the key when its model's template does not declare it, so the template's own default applies.
 - `none`: nothing is sent, and nibux says so on screen.
 
 Without `effort_param`, nibux reads the server's `/v1/models` once at the start: `owned_by` `vllm`, `sglang` or
-`llamacpp` gives `chat_template_kwargs`; `neurobrix` gives `none` (NeuroBrix serve takes `chat_template_kwargs` only
-for a model whose chat template declares `enable_thinking`, which nibux cannot see: for such a model, set
-`effort_param` to `chat_template_kwargs`); anything else `reasoning_effort`. A server that refuses the field says so, by name. The header records the effort,
+`llamacpp` gives `chat_template_kwargs`; anything else gives `reasoning_effort`, NeuroBrix serve among them: it passes
+the effort to the model's chat template, and ignores it, with a note, when the template does not read it. A server
+that refuses the field says so, by name. The header records the effort,
 the way and why it was chosen; `verify` replays them.
 
 ## An https server
@@ -307,7 +307,7 @@ every word after it is the task, joined by a space, even one that starts with `-
         --approve default -- "--verbose is ignored by the CLI: find out why"
 
 With `--output-format json`, nothing is written until the end, then ONE object: the outcome, the answer (or `why`
-when it did not end done), the journal, what the server counted over the session, and the exit code:
+when it did not end done; both when it ended `refused`), the journal, what the server counted over the session, and the exit code:
 
 ```
 {"answer":"It says alpha.","exit_code":0,"level":"project","outcome":"done","session":"/tmp/demo/.nibux/sessions/s1796100000-4242.jsonl","usage":{"completion_tokens":20,"prompt_tokens":100,"requests":2}}
@@ -317,7 +317,8 @@ What an MCP server's start said goes to standard error there, so standard output
 
 **Exit codes:** 0 done; 2 the answer was cut by the token bound; 3 the turn limit; 4 failed (a server refusal, a
 refused task, an unknown `/command`); 5 cancelled; 6 stuck (the same call with the same result three times in a row,
-or the same cycle of 2 or 3 calls three times); 64 refused before anything started (the command line, the sandbox
+or the same cycle of 2 or 3 calls three times); 7 the model answered, but a call that needed your approval was refused on
+the way (`why` names it and what would allow it); 64 refused before anything started (the command line, the sandbox
 level, an untrusted project); 75 a NeuroBrix server would run only a very slow plan and `--accept-slow` was not given
 ([above](#a-very-slow-plan)). `nibux verify`: 0 verified, 1 does not verify.
 
@@ -350,11 +351,12 @@ Qwen/Qwen2.5-Coder-7B-Instruct · server 127.0.0.1:8765 · sandbox project
 ── turn 3 · 7.1 s · grammar ✓ ──────────────────────────────────────────────────────────────────────
 ● I replaced all occurrences of text.split(" ") with text.split() in the file wc.py. The task is now
   complete.
+✗ stopped: replace was refused, no human is here to answer: --approve edits would allow it
 session: /tmp/demo/wordcount/.nibux/sessions/s1796076858-2422240.jsonl
 ```
 
-Read that last sentence carefully: the model says it made the change, but the refusal line above it, and the
-journal, say nothing was written. **The model's closing words are not proof.** The calls, their decisions and their
+Read the model's last sentence carefully: it says it made the change, but the refusal line above it, the last line,
+the exit code (7) and the journal say nothing was written. **The model's closing words are not proof.** The calls, their decisions and their
 results are.
 
 ## Permission rules

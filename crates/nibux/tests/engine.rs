@@ -217,7 +217,7 @@ fn engine_setup_passes_everything_after_the_double_dash_to_neurobrix_setup_uncha
     let record = dir.join("argv.txt");
     let next = recording_neurobrix(&dir.join("bin"), &record);
     fake_python(&dir.join("bin"), 0);
-    let passed = ["--torch", "cu128", "two words", "-v", "--", "--model"];
+    let passed = ["--branch", "pytorch", "two words", "-v", "--", "--model"];
     let mut command = common::nibux_exe_at_home(&exe, &dir.join("project"), &dir.join("user-nibux"));
     let out = command.env("PATH", dir.join("path")).args(["engine", "setup", "--"]).args(passed).output().unwrap();
     let shown = said(&out);
@@ -226,13 +226,13 @@ fn engine_setup_passes_everything_after_the_double_dash_to_neurobrix_setup_uncha
     #[cfg(unix)]
     assert_eq!(got.lines().collect::<Vec<_>>(), [&["setup"][..], &passed].concat(), "{shown}");
     #[cfg(windows)]
-    assert_eq!(got.trim_end(), r#"setup --torch cu128 "two words" -v -- --model"#, "{shown}");
+    assert_eq!(got.trim_end(), r#"setup --branch pytorch "two words" -v -- --model"#, "{shown}");
     let first = running(&out, &next);
     let program = next.display().to_string();
     #[cfg(unix)]
-    let exact = format!("{program} setup --torch cu128 'two words' -v -- --model");
+    let exact = format!("{program} setup --branch pytorch 'two words' -v -- --model");
     #[cfg(windows)]
-    let exact = format!("{program} setup --torch cu128 \"two words\" -v -- --model");
+    let exact = format!("{program} setup --branch pytorch \"two words\" -v -- --model");
     assert!(first.contains(&format!("running {exact}, outside the sandbox")), "the first line is the exact command: {first}");
 }
 
@@ -244,7 +244,7 @@ fn engine_setup_refuses_a_neurobrix_flag_given_before_the_double_dash() {
     let dir = project("before");
     let exe = copied(&dir);
     fake_neurobrix(&dir.join("bin"), "never run", 0);
-    for words in [&["engine", "setup", "--torch", "cu128"][..], &["engine", "setup", "-v"], &["engine", "--", "setup"],
+    for words in [&["engine", "setup", "--branch", "pytorch"][..], &["engine", "setup", "-v"], &["engine", "--", "setup"],
                   &["engine", "setup", "extra", "--", "-v"], &["whoami", "--", "x"]] {
         let mut command = common::nibux_exe_at_home(&exe, &dir.join("project"), &dir.join("user-nibux"));
         let out = command.args(words).output().unwrap();
@@ -252,8 +252,8 @@ fn engine_setup_refuses_a_neurobrix_flag_given_before_the_double_dash() {
         assert!(!said(&out).contains("never run"), "{words:?}: {}", said(&out));
     }
     let mut command = common::nibux_exe_at_home(&exe, &dir.join("project"), &dir.join("user-nibux"));
-    let out = command.args(["engine", "setup", "--torch", "cu128"]).output().unwrap();
-    assert!(said(&out).contains("nibux engine setup -- --torch"), "where a neurobrix flag goes is said: {}", said(&out));
+    let out = command.args(["engine", "setup", "--branch", "pytorch"]).output().unwrap();
+    assert!(said(&out).contains("nibux engine setup -- --branch"), "where a neurobrix flag goes is said: {}", said(&out));
 }
 
 #[test]
@@ -268,4 +268,75 @@ fn engine_takes_setup_and_nothing_else() {
         assert_eq!(out.status.code(), Some(64), "{words:?}: {}", said(&out));
         assert!(!said(&out).contains("never run"), "{words:?}: {}", said(&out));
     }
+}
+
+/// No `neurobrix` anywhere yet: the Python next to nibux installs it, then the one it installed is set up.
+#[cfg(unix)]
+#[test]
+fn engine_setup_with_no_engine_yet_installs_it_with_the_python_next_to_nibux_then_sets_it_up() {
+    if !common::test_home("engine_setup_with_no_engine_yet_installs_it_with_the_python_next_to_nibux_then_sets_it_up") { return; }
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project("first");
+    let exe = copied(&dir);
+    let python = dir.join("bin").join("python3");
+    let put = |body: &str| {
+        fs::write(&python, format!("#!/bin/sh\necho \"python: $*\"\n{body}")).unwrap();
+        fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    put("printf '#!/bin/sh\\necho \"installed: $*\"\\n' > neurobrix\n/bin/chmod 755 neurobrix\n");
+    let out = setup(&dir, &exe);
+    let shown = said(&out);
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    assert!(shown.contains("the Python environment nibux is installed in"), "{shown}");
+    assert!(shown.find("python: -m pip install").is_some_and(|pip| Some(pip) < shown.find("installed: ")), "pip first, then setup: {shown}");
+    assert!(!running(&out, &dir.join("bin").join("neurobrix")).is_empty(), "{shown}");
+    fs::remove_file(dir.join("bin").join("neurobrix")).unwrap();
+    put("");
+    let out = setup(&dir, &exe);
+    assert_eq!(out.status.code(), Some(4), "pip left no neurobrix: {}", said(&out));
+    assert!(said(&out).contains("neither next to nibux nor on PATH"), "{}", said(&out));
+}
+
+/// The engine may set up another environment than its own: the `neurobrix` its last line names is said and kept; a
+/// failed setup keeps nothing, and a later one that names none forgets it.
+#[test]
+fn engine_setup_keeps_the_engine_path_setup_names_and_forgets_it_when_a_later_one_names_none() {
+    if !common::test_home("engine_setup_keeps_the_engine_path_setup_names_and_forgets_it_when_a_later_one_names_none") { return; }
+    let dir = project("engine-path");
+    let exe = copied(&dir);
+    fake_python(&dir.join("bin"), 0);
+    fs::create_dir_all(dir.join("other env")).unwrap();
+    let other = fake_neurobrix(&dir.join("other env"), "the engine set up", 0);
+    let kept = dir.join("user-nibux").join("engine");
+    let naming = |path: &Path, code: u8| {
+        #[cfg(unix)]
+        {
+            let script = fake_neurobrix(&dir.join("bin"), "neurobrix", code);
+            fs::write(script, format!("#!/bin/sh\necho 'setting up'\necho 'NBX-ENGINE-PATH {}'\nexit {code}\n", path.display())).unwrap();
+        }
+        #[cfg(windows)]
+        fs::write(dir.join("bin").join("neurobrix.cmd"),
+                  format!("@echo setting up\r\n@echo NBX-ENGINE-PATH {}\r\n@exit /b {code}\r\n", path.display())).unwrap();
+    };
+    naming(&other, 5);
+    assert_eq!(setup(&dir, &exe).status.code(), Some(5));
+    assert!(!kept.exists(), "a setup that failed names no engine");
+    naming(&other, 0);
+    let out = setup(&dir, &exe);
+    let shown = said(&out);
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    assert!(shown.contains("setting up") && shown.contains(&format!("the engine now runs from {}", other.display())), "{shown}");
+    assert_eq!(fs::read_to_string(&kept).unwrap().trim(), other.display().to_string(), "{shown}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.trim_end().lines().last().unwrap_or_default().contains("exited with code 0"), "the exit code last: {shown}");
+    naming(&dir.join("nowhere"), 0);
+    let out = setup(&dir, &exe);
+    assert!(said(&out).contains("cannot be run, and is not kept"), "{}", said(&out));
+    assert_eq!(fs::read_to_string(&kept).unwrap().trim(), other.display().to_string(), "the one kept stays");
+    fake_neurobrix(&dir.join("bin"), "in place", 0);
+    let mut command = common::nibux_exe_at_home(&exe, &dir.join("project"), &dir.join("user-nibux"));
+    command.env("PATH", dir.join("path")).args(["engine", "setup", "--", "--plan-only"]).output().unwrap();
+    assert!(kept.exists(), "a plan sets nothing up");
+    let out = setup(&dir, &exe);
+    assert!(said(&out).contains("in place: setup") && !kept.exists(), "the usual engine again: {}", said(&out));
 }

@@ -44,10 +44,8 @@ pub(crate) fn resolve(options: &Options, entry: Option<&Entry>) -> Resolved {
 pub(crate) fn for_owner(owner: &str) -> EffortParam {
     match owner.to_ascii_lowercase().as_str() {
         "vllm" | "sglang" | "llamacpp" | "llama.cpp" | "llama-cpp" => EffortParam::ChatTemplateKwargs,
-        // NeuroBrix serve takes `chat_template_kwargs` only for a model whose template declares the key (refused by
-        // name otherwise, the first turn failing), and nibux cannot see the template: nothing sent, said once;
-        // `effort_param: chat_template_kwargs` asks it for a model that has the switch
-        "neurobrix" => EffortParam::None,
+        // NeuroBrix serve among them: it passes `reasoning_effort` to the model's template, and ignores it with a note
+        // when the template does not read it
         _ => EffortParam::ReasoningEffort,
     }
 }
@@ -59,7 +57,7 @@ mod tests {
     #[test]
     fn the_way_follows_the_owner_the_plan_names() {
         for (owner, way) in [("vllm", EffortParam::ChatTemplateKwargs), ("llamacpp", EffortParam::ChatTemplateKwargs),
-                             ("SGLang", EffortParam::ChatTemplateKwargs), ("neurobrix", EffortParam::None),
+                             ("SGLang", EffortParam::ChatTemplateKwargs), ("neurobrix", EffortParam::ReasoningEffort),
                              ("openai", EffortParam::ReasoningEffort), ("system", EffortParam::ReasoningEffort)] {
             assert_eq!(for_owner(owner), way, "{owner}");
         }

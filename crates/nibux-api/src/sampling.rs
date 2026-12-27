@@ -40,11 +40,10 @@ pub enum EffortParam {
     /// `reasoning_effort: low|medium|high` (OpenAI-style; off is said `none`, the OpenAI word for no reasoning).
     ReasoningEffort,
     /// `chat_template_kwargs: {"enable_thinking": true}` (vLLM, SGLang, llama.cpp with Qwen3, DeepSeek, GLM templates).
-    /// Off sends nothing: a server whose model's template does not declare the key refuses it by name (NeuroBrix
-    /// serve), so off is never worth a refused turn; the template's own default then applies.
+    /// Off sends nothing: a server may refuse the key when its model's template does not declare it, so off is never
+    /// worth a refused turn; the template's own default then applies.
     ChatTemplateKwargs,
-    /// Nothing is sent: the server has no switch it accepts, or one nibux cannot know the model takes (NeuroBrix
-    /// serve refuses `chat_template_kwargs` for a model whose template lacks the key).
+    /// Nothing is sent: the server has no switch it accepts.
     None,
 }
 

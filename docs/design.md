@@ -1521,16 +1521,13 @@ each replay now has its own.
 | way | what is sent |
 |---|---|
 | `reasoning_effort` | `"reasoning_effort": "low" / "medium" / "high"`; off is sent `"none"` (the OpenAI word for no reasoning: `off` is no server's) |
-| `chat_template_kwargs` | `"chat_template_kwargs": {"enable_thinking": true}`; off: nothing, said on screen (a template without the key is refused by name, so off is never worth a failed turn; the template's default applies) |
+| `chat_template_kwargs` | `"chat_template_kwargs": {"enable_thinking": true}`; off: nothing, said on screen (a server may refuse the key for a template without it, so off is never worth a failed turn; the template's default applies) |
 | `none` | nothing; said on screen: `effort high is not sent: effort_param none (…); the server decides how long the model thinks` |
 
 **Which way.** The setting always wins. Without it, the front door (`crates/nibux/src/effort.rs`, once at the
 session's start, and only when an effort is asked) reads the server's `/v1/models` (`HttpTransport::model_entry`
 through `listed`: the entry with the model's id, else the list's only entry, never another model's) and chooses from its `owned_by`: `vllm`, `sglang`, `llamacpp` →
-`chat_template_kwargs`; `neurobrix` → `none`, said on screen (serve takes `chat_template_kwargs` since 0.7.4, but
-only for a model whose template declares the key, and refuses it by name otherwise, the first turn failing: measured
-on macOS with a granite model; `/v1/models` does not say the template's keys, so nibux cannot choose per model:
-`effort_param: chat_template_kwargs` asks it for a model that has the switch); anyone else, or a list that names nobody or cannot be read → `reasoning_effort`. A server that
+`chat_template_kwargs`; anyone else, or a list that names nobody or cannot be read → `reasoning_effort`, NeuroBrix serve among them (§44). A server that
 refuses the field is said by name, as any refusal (brick 2).
 
 **Recorded and replayed.** The thinking is part of `Sampling`, so it reaches every request; the request's event
@@ -1540,8 +1537,8 @@ taken); `verify` takes the effort and its way from the header (`Fixed`), never a
 without them said nothing of the thinking. `/effort` in chat: §14.
 
 **Tests** (seen red first). Through the binary, against a scripted server whose `/v1/models` names
-`vllm`, `openai`, `neurobrix`: `chat_template_kwargs`, `reasoning_effort`, nothing (said on screen); `effort_param
-none` and off in `chat_template_kwargs`' way send nothing (said on screen); the header's three keys; each verifies, and stripped of the effort no longer does (when something was sent). The setting wins over the
+`vllm`, `openai`, `neurobrix`: `chat_template_kwargs`, `reasoning_effort`, `reasoning_effort`; `effort_param
+none` and off in `chat_template_kwargs`' way send nothing (said on screen); the header's three keys; each verifies, and stripped of the effort no longer does. The setting wins over the
 list (`effort: off`, `effort_param: reasoning_effort` against `vllm` sends `"none"`); `server` sends nothing; an old
 header verifies; `--effort max` refused. In `nibux-api`: each way's words, recorded as sent; the models list read
 (the model's entry, else the only one; a 404 is an error). Unit: the `owned_by` table.
@@ -1740,8 +1737,8 @@ signed one to be the same bytes, with a valid signature. The Apple secrets reach
 
 **`nibux engine setup`** (`engine.rs`) runs NeuroBrix's own `neurobrix setup` and never does it in its place: the
 engine knows which torch each driver needs. The program is the one next to `nibux` (`current_exe`'s folder: pip
-puts both in the environment's scripts folder), else the first on PATH (absolute entries only); none is refused by
-name with the pip line. It runs OUTSIDE the sandbox (it installs into the person's environment), said in its first
+puts both in the environment's scripts folder), else the first on PATH (absolute entries only); with none, the Python
+next to `nibux` installs it (§44), else it is refused by name with the pip line. It runs OUTSIDE the sandbox (it installs into the person's environment), said in its first
 line with the exact command (`command_line.rs`: each argument quoted only when needed, POSIX shell quoting or the C
 runtime's on Windows); output passed through, exit code passed on. What follows the first `--` is passed to it
 verbatim (`Options::passed`); before `--`, `engine` takes no option, and no other command takes `--`.
@@ -1830,7 +1827,7 @@ never re-implements it).
 
 **Which Python.** The one of the environment `neurobrix` belongs to: next to it (`python3`, `python`; `python.exe`
 on Windows), as in a virtual environment, else on Unix the absolute Python of its `#!` line (pip writes one; a
-`#!/bin/sh` wrapper is not taken). Not nibux's own folder: nibux from the release's `.tar.gz` has no Python beside it,
+`#!/bin/sh` wrapper is not taken). Not nibux's own folder, unless there is no `neurobrix` at all (§44): nibux from the release's `.tar.gz` has no Python beside it,
 while the `neurobrix` it finds always has one. pip runs from that Python's folder: `python -m` puts the current folder
 first on the import path, and a project's `pip/` must not run instead of pip.
 
@@ -1937,3 +1934,37 @@ replayed are refused with that text and nothing written, the fix it names lands 
 the block stays where asked, the block named stops before the next function, a `#!` python script counts; a C
 file's `#ifdef` at column 0 inside a function is written as asked. The proof that the two models now add at the end
 is a live run of each.
+
+## 44. What a full run against the engine showed (2026-12-27)
+
+Every command of nibux was run against NeuroBrix serve; four things did not hold.
+
+**The first setup, and the engine that moves.** `nibux engine setup` asked for a `neurobrix` already installed: with
+none, the Python next to `nibux` now installs it, then its setup runs; without that Python either, the refusal is the
+one of before. And `neurobrix setup` may prepare another environment than its own, when its Python has no torch build
+for the GPU: its last line, `NBX-ENGINE-PATH <path>`, names the `neurobrix` to use from then on, and nibux let it scroll
+by. Its standard output now goes through nibux, byte for byte as it comes (a question has no line end: nothing waits for
+one; `PYTHONUNBUFFERED`, or Python would hold its lines back from a pipe), and the path named is kept in
+`~/.nibux/engine` when the setup ended with 0 and the file can be run. `neurobrix()`, which `models get` asks, takes it
+first; one that is gone gives way to the usual search. The setup never starts from it: the engine decides again, from
+the environment nibux is installed in, whether another is needed, and an end without the line forgets the old path
+(not when options were passed: `--plan-only` sets nothing up).
+
+**The effort goes to our engine.** §36 sent nothing to NeuroBrix serve, which refused `chat_template_kwargs` for a
+template without the key. It takes `reasoning_effort` for every model, passes it to the template, and ignores it with a
+note when the template does not read it: `neurobrix` is now like anyone else in the `owned_by` table.
+
+**A refused call is not a task done.** In `exec` nobody answers, so a call that asks is refused; the model then says
+something, often that it did the work, and the task ended `done`, exit 0: a script could not tell. It now ends `refused`,
+exit 7, with the answer and a `why` that names each tool refused and what allows it: `--approve edits` for a file tool's
+write, `--approve free` for the rest, and for a person's own rule that asks, the rule (no mode lifts it). The refusals are
+counted where they are given, in `NoHuman`, the asker of `exec`: a subagent's reach it too. An end that is not an answer
+(cut, stuck, failed) keeps its own code. A `deny` rule does not count: the person decided it, and it was not a question.
+
+**The examples.** The help and the documentation showed options `neurobrix setup` does not have; they now show
+`--branch pytorch`, which it has.
+
+**Tests.** `tests/engine.rs`: no engine yet, installed then set up; pip that leaves none; the path named, kept, said
+before the exit code, kept through a failure and a plan, forgotten after. `tests/models_get.rs`: the engine named imports
+the file, the one on PATH when it is gone. `tests/request_shape.rs`: the effort to `neurobrix`. `tests/output_formats.rs`:
+a refused write in the three formats, and done with the option named.

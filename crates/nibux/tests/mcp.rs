@@ -119,7 +119,7 @@ fn an_mcp_tool_is_allowed_denied_and_asked_by_its_full_name_and_the_session_veri
                                                         {"tool": "mcp__fake__wipe", "pattern": "*", "verdict": "deny"}]}"#).unwrap();
     let url = model(vec![calls(&[("c1", "mcp__fake__echo"), ("c2", "mcp__fake__wipe"), ("c3", "mcp__fake__other")]), json!({"content": "Done."})]);
     let out = nibux(&p, &["exec", "Use the server.", "--base-url", &url, "--model", "m"]);
-    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(7), "the third asks: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let events = lines(&out);
     let decided: Vec<(String, String)> = events.iter().filter(|e| e["event"] == "decision")
         .map(|e| (e["verdict"].as_str().unwrap().to_string(), e["rule"].as_str().unwrap().to_string())).collect();

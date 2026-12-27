@@ -198,7 +198,7 @@ fn in_the_default_mode_without_a_human_the_agent_call_asks_is_refused_and_says_h
     let p = project("ask", READER);
     let url = model(vec![call("c1", "agent", json!({"name": "helper", "task": "Read."})), says("I could not ask the helper.")]);
     let out = run(&p, &url, "default");
-    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    assert_eq!(out.status.code(), Some(7), "{}", said(&out));
     let decision = lines(&out).into_iter().find(|e| e["event"] == "decision").unwrap();
     assert_eq!(decision["verdict"], "ask");
     assert!(decision["note"].as_str().unwrap().contains("--approve free would allow it"), "{decision}");
