@@ -223,6 +223,23 @@ fn init_drafts_nibux_md_with_the_read_tools_only_and_never_overwrites_it() {
     assert_eq!(fs::read_to_string(p.join("nibux.md")).unwrap(), draft, "never overwritten");
 }
 
+/// `/init` in exec is a task like another: a read the person's rule asks about, nobody there to answer, is not done.
+#[test]
+fn a_refusal_during_init_in_exec_ends_refused() {
+    if !common::test_home("a_refusal_during_init_in_exec_ends_refused") {
+        return;
+    }
+    let p = project("init-refused");
+    fs::create_dir_all(p.join(".nibux")).unwrap();
+    fs::write(p.join(".nibux/rules.json"), r#"{"rules": [{"tool": "read", "pattern": "*", "verdict": "ask"}]}"#).unwrap();
+    let (url, _bodies) = model(vec![call("c1", "read", json!({"path": "notes.txt"})), says("# Notes\n")]);
+    let out = exec(&p, &url, "/init", &["--output-format", "json"]);
+    assert_eq!(out.status.code(), Some(7), "{}", said(&out));
+    let end: Value = serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim()).unwrap();
+    assert_eq!((end["outcome"].as_str(), end["exit_code"].as_u64()), (Some("refused"), Some(7)), "{end}");
+    assert!(end["why"].as_str().unwrap().contains("read was refused, no human is here to answer"), "{end}");
+}
+
 #[test]
 fn resume_lists_the_projects_sessions_newest_first_and_continues_the_one_chosen() {
     if !common::test_home("resume_lists_the_projects_sessions_newest_first_and_continues_the_one_chosen") {

@@ -340,3 +340,31 @@ fn engine_setup_keeps_the_engine_path_setup_names_and_forgets_it_when_a_later_on
     let out = setup(&dir, &exe);
     assert!(said(&out).contains("in place: setup") && !kept.exists(), "the usual engine again: {}", said(&out));
 }
+
+/// A setup that names two engines keeps the last one, and reads a last line that has no line end.
+#[test]
+fn the_last_engine_path_line_wins_and_is_read_without_a_line_end() {
+    if !common::test_home("the_last_engine_path_line_wins_and_is_read_without_a_line_end") { return; }
+    let dir = project("engine-path-last");
+    let exe = copied(&dir);
+    fake_python(&dir.join("bin"), 0);
+    let [first, last] = ["first env", "last env"].map(|name| {
+        fs::create_dir_all(dir.join(name)).unwrap();
+        fake_neurobrix(&dir.join(name), name, 0)
+    });
+    let script = fake_neurobrix(&dir.join("bin"), "neurobrix", 0);
+    for ended in [true, false] {
+        #[cfg(unix)]
+        fs::write(&script, format!("#!/bin/sh\necho 'NBX-ENGINE-PATH {}'\nprintf '%s{}' 'NBX-ENGINE-PATH {}'\n",
+                                   first.display(), if ended { "\\n" } else { "" }, last.display())).unwrap();
+        #[cfg(windows)]
+        fs::write(&script, format!("@echo NBX-ENGINE-PATH {}\r\n{}\r\n@exit /b 0\r\n", first.display(),
+                                   if ended { format!("@echo NBX-ENGINE-PATH {}", last.display()) }
+                                   else { format!("@<nul set /p \"=NBX-ENGINE-PATH {}\"", last.display()) })).unwrap();
+        let _ = fs::remove_file(dir.join("user-nibux").join("engine"));
+        let out = setup(&dir, &exe);
+        assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+        let kept = fs::read_to_string(dir.join("user-nibux").join("engine")).unwrap_or_default();
+        assert_eq!(kept.trim(), last.display().to_string(), "line end: {ended}: {}", said(&out));
+    }
+}
