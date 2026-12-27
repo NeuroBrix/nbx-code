@@ -278,6 +278,37 @@ fn a_licence_accepted_before_this_run_is_never_accepted_for_the_person_by_the_en
     assert!(argv.contains("import") && !argv.contains("--accept-license"), "accepted for the person without a yes: {argv}");
 }
 
+/// The engine `neurobrix setup` named (`~/.nibux/engine`) imports the file, ahead of the one on PATH; when it is gone,
+/// the one on PATH does.
+#[test]
+fn the_engine_that_setup_named_imports_the_file_ahead_of_the_one_on_path() {
+    if !common::test_home("the_engine_that_setup_named_imports_the_file_ahead_of_the_one_on_path") { return; }
+    let pki = Pki::new("models-get-named");
+    let mut at = place("named", &pki);
+    let (path, record) = (at.path.clone(), at.record.clone());
+    fake_neurobrix(&at);
+    (at.path, at.record) = (path.with_file_name("set-up"), record.with_file_name("set-up.txt"));
+    fs::create_dir_all(&at.path).unwrap();
+    fake_neurobrix(&at);
+    let program = at.path.join(if cfg!(windows) { "neurobrix.cmd" } else { "neurobrix" });
+    fs::write(at.user.join("engine"), format!("{}\n", program.display())).unwrap();
+    let set_up = std::mem::replace(&mut at.record, record);
+    at.path = path;
+    for gone in [false, true] {
+        let (host, _) = file_host(&pki, vec![("/f/coder-7b.nbx", Hosted::File(CONTENT))]);
+        let (url, _) = hub_with(vec![list(), (DOWNLOAD, vec![ready(&format!("{host}/f/coder-7b.nbx"), SHA256)])]);
+        logged_in(&at, &url);
+        if gone {
+            fs::remove_file(&program).unwrap();
+            let _ = fs::remove_file(at.folder.join(FILE_NAME));
+        }
+        let out = get(&at);
+        assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+        assert!(set_up.exists(), "{}", said(&out));
+        assert_eq!(recorded(&at).is_some(), gone, "the one on PATH only when the other is gone: {}", said(&out));
+    }
+}
+
 /// Anything but `yes` refuses: nothing is posted, nothing fetched, exit 1 by name. A licence with no page on the hub
 /// is said so.
 #[test]

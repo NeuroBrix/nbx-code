@@ -85,3 +85,37 @@ fn stream_json_is_the_default_text_the_screen_and_view_an_alias() {
     assert_eq!(out.status.code(), Some(64), "{}", said(&out));
     assert!(said(&out).contains("--output-format") && said(&out).contains("stream-json"), "{}", said(&out));
 }
+
+/// A write nobody was there to allow: the model answered, the task is not done. Every format says it, with the option
+/// that allows it; with that option the same task is done.
+#[test]
+fn a_refused_write_does_not_end_done_in_any_format_and_the_option_named_allows_it() {
+    if !common::test_home("a_refused_write_does_not_end_done_in_any_format_and_the_option_named_allows_it") {
+        return;
+    }
+    let p = project("refused");
+    let write = || json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {
+        "name": "create", "arguments": "{\"path\": \"hello.txt\", \"text\": \"hello\\n\"}"}}]});
+    for format in ["text", "json", "stream-json"] {
+        let (url, _) = model(vec![write(), write(), says("I wrote it.")]);
+        let out = exec(&p, &url, &["--output-format", format]);
+        assert_eq!(out.status.code(), Some(7), "{format}: {}", said(&out));
+        assert!(!p.join("hello.txt").exists(), "{format}");
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(stdout.contains("I wrote it.") && stdout.contains("create was refused"), "{format}: {stdout}");
+        if format == "text" {
+            assert!(stdout.contains("--approve edits would allow it"), "{stdout}");
+            continue;
+        }
+        let end: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+        assert_eq!((end["outcome"].as_str(), end["answer"].as_str()), (Some("refused"), Some("I wrote it.")), "{end}");
+        assert_eq!(end["why"].as_str().unwrap().matches("--approve edits would allow it").count(), 1, "said once: {end}");
+        assert!(format != "json" || end["exit_code"] == 7, "{end}");
+    }
+    let (url, _) = model(vec![write(), says("I wrote it.")]);
+    let out = exec(&p, &url, &["--output-format", "json", "--approve", "edits"]);
+    assert_eq!(out.status.code(), Some(0), "{}", said(&out));
+    let end: Value = serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim()).unwrap();
+    assert!(end["outcome"] == "done" && end.get("why").is_none(), "{end}");
+    assert!(p.join("hello.txt").exists());
+}

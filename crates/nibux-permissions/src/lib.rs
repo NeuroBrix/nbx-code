@@ -79,12 +79,15 @@ pub struct Decision {
     pub rule: String,
 }
 
+/// Why the default mode asks for a call that writes: the one reason `Mode::Edits` lifts.
+pub const WRITE_ASKS: &str = "a call that writes asks";
+
 /// Decide a call from what it does and the session's mode.
 pub fn decide(effect: Effect, mode: Mode) -> Decision {
     let (verdict, why) = match (mode, effect) {
         (Mode::ValidateAll, _) => (Verdict::Ask, "every call asks"),
         (Mode::Default, Effect::ReadsOnly) => (Verdict::Allow, "a call that only reads is allowed"),
-        (Mode::Default, Effect::Writes) => (Verdict::Ask, "a call that writes asks"),
+        (Mode::Default, Effect::Writes) => (Verdict::Ask, WRITE_ASKS),
         (Mode::Default, Effect::RunsProcess) => (Verdict::Ask, "a call that runs a process asks"),
         (Mode::Edits, Effect::ReadsOnly) => (Verdict::Allow, "a call that only reads is allowed"),
         (Mode::Edits, Effect::Writes) => (Verdict::Allow, "a call that writes a file is allowed"),

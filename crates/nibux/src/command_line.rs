@@ -75,7 +75,7 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn an_argument_is_quoted_only_when_the_shell_would_read_it_otherwise() {
-        assert_eq!(line(&["setup", "--torch=cu128", "-v"]), "/opt/env/bin/neurobrix setup --torch=cu128 -v");
+        assert_eq!(line(&["setup", "--branch=pytorch", "-v"]), "/opt/env/bin/neurobrix setup --branch=pytorch -v");
         assert_eq!(line(&["two words", "", "it's", "$HOME", "a*"]), r#"/opt/env/bin/neurobrix 'two words' '' 'it'\''s' '$HOME' 'a*'"#);
         assert_eq!(line(&["x\u{1b}[2J", "a\u{202e}b", "c\\d"]), r"/opt/env/bin/neurobrix $'x\x1b[2J' $'a\u202eb' 'c\d'");
         assert_eq!(shown(Path::new("/my env/neurobrix"), &[]), "'/my env/neurobrix'");

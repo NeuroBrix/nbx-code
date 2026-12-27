@@ -26,7 +26,7 @@ fn under_edits_a_file_is_written_without_a_human_and_a_command_is_refused() {
                               call("c2", "shell", json!({"command": "echo ran > ran.txt"})), says("Done.")]);
     let out = common::nibux_at_home(&p, &user).args(["exec", "Change it.", "--base-url", &url, "--model", "m", "--approve", "edits"]).output().unwrap();
     let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert_eq!(out.status.code(), Some(0), "{said}");
+    assert_eq!(out.status.code(), Some(7), "the command was refused: {said}");
     assert_eq!(fs::read_to_string(p.join("notes.txt")).unwrap(), "beta\n", "the write ran without a human: {said}");
     assert!(!p.join("ran.txt").exists(), "the command was not run: {said}");
     let decisions: Vec<Value> = String::from_utf8_lossy(&out.stdout).lines().map(|l| serde_json::from_str::<Value>(l).unwrap())

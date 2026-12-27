@@ -134,8 +134,8 @@ the model answers with tool calls (read a file, edit a file, run a command), and
 There are two ways to run it:
 - `nibux chat`: a conversation. Each line you type is a task on the same session. Calls that need approval are
   asked on the terminal.
-- `nibux exec "<task>"`: one task, then exit. Nobody is asked; a call that would need approval is refused, and the
-  model is told which option would allow it.
+- `nibux exec "<task>"`: one task, then exit. Nobody is asked; a call that would need approval is refused, and
+  the task then ends `refused` (exit code 7), with the option that would allow it.
 
 ## Features
 
@@ -297,6 +297,7 @@ connection, never its content. A tool that ignores the proxy variables gets no n
 |---|---|
 | `all` | every call is asked |
 | `default` (default) | reading is allowed; writing, running commands and MCP calls are asked |
+| `edits` | reading and the file tools' writes are allowed; running commands and MCP calls are asked |
 | `free` | every call is allowed, still inside the sandbox |
 
 In `exec`, "asked" means refused. Rules refine the mode per tool and pattern, in `~/.nibux/rules.json` or
@@ -403,7 +404,7 @@ A task that starts with `/name` runs a command or asks for a skill. In `chat`, `
 | `--base-url` | `http://…/v1` or `https://…/v1` | the server's OpenAI-compatible API (required for `exec` and `chat`) |
 | `--model` | the server's model id | required for `exec` and `chat` |
 | `--level` (or `--sandbox`) | `project`, `read-only` | the sandbox level |
-| `--approve` | `default`, `all`, `free` | the approval mode |
+| `--approve` | `default`, `all`, `edits`, `free` | the approval mode |
 | `--calls` | `auto`, `required` | `required`: every turn must be a tool call |
 | `--plan` | `on`, `off` | whether the model keeps a plan (the `plan` tool) |
 | `--tools` | `full`, `minimal` | the full tool set, or the two-tool set |
@@ -436,6 +437,7 @@ Run `nibux exec` with no task to print the usage.
 | 4 | failed (a server refusal, a refused task, an unknown `/command`) |
 | 5 | cancelled |
 | 6 | stuck (a repeated call or cycle) |
+| 7 | the model answered, but a call that needed approval was refused on the way (`exec`) |
 | 64 | refused before anything started (the command line, the sandbox level, an untrusted project) |
 | 75 | a NeuroBrix server would run only a very slow plan and `--accept-slow` was not given |
 

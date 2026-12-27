@@ -121,8 +121,12 @@ fn without_a_human_a_call_that_asks_is_refused_and_the_model_is_told_how_it_woul
     let p = project("ask");
     let url = server(vec![call("c1", "shell", json!({"command": "echo made > made.txt"})), json!({"content": "I could not run it."})]);
     let out = nibux(&p, &["exec", "Write made.txt.", "--base-url", &url, "--model", "scripted"]);
-    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(out.status.code(), Some(7), "a refused call is not a task done");
     assert!(!p.join("made.txt").exists(), "the default mode asks for a process; nobody is there to say yes");
+    let end = lines(&out).pop().unwrap();
+    assert_eq!((end["outcome"].as_str(), end["answer"].as_str()), (Some("refused"), Some("I could not run it.")), "{end}");
+    let why = end["why"].as_str().unwrap();
+    assert!(why.contains("shell was refused") && why.contains("--approve free would allow it"), "{end}");
     let refused = lines(&out).into_iter().find(|e| e["event"] == "result").unwrap();
     assert!(refused["is_error"] == true && refused["output"].as_str().unwrap().contains("refused"), "{refused}");
 }
@@ -311,7 +315,7 @@ fn a_project_rule_lets_the_tests_run_without_a_human_and_a_malformed_rules_file_
     fs::write(p.join(".nibux/rules.json"), r#"{"rules": [{"tool": "shell", "pattern": "echo made*", "verdict": "allow"}]}"#).unwrap();
     let url = server(vec![call("c1", "shell", json!({"command": "echo made > made.txt"})), json!({"content": "Made."})]);
     let out = nibux(&p, &["exec", "Write made.txt.", "--base-url", &url, "--model", "scripted"]);
-    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(out.status.code(), Some(7));
     assert!(!p.join("made.txt").exists(), "a redirection is a chain: an allow rule never matches it, the mode asks, nobody answers");
     let url = server(vec![call("c1", "shell", json!({"command": "echo made"})), json!({"content": "Said."})]);
     let out = nibux(&p, &["exec", "Say made.", "--base-url", &url, "--model", "scripted"]);

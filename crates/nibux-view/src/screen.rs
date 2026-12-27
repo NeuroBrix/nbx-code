@@ -220,6 +220,11 @@ impl Screen {
         format!("{rest}{said}")
     }
 
+    /// Under the answer of a task that ended without a call that was refused: what was refused, and what allows it.
+    pub fn refused(&self, why: &str) -> String {
+        self.stopped(why)
+    }
+
     fn stopped(&self, why: &str) -> String {
         format!("{}{}\n", self.mark(Role::Error, "✗"), self.theme.paint(Role::Error, PLAIN, &format!("stopped: {why}")))
     }

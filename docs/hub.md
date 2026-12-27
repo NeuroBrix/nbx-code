@@ -153,8 +153,8 @@ What happens, step by step:
    A model the hub marks deprecated is said so, with why and since when; it is fetched all the same.
 4. **The engine installs it.** nibux never unpacks a model itself: it runs
    `neurobrix import --container <file> -- <org/name>` (the model after `--`, so nothing in its name is read as an
-   option), found as [`nibux engine setup`](engine-and-updates.md) finds `neurobrix` (next to `nibux` first, then on
-   your `PATH`), outside the sandbox, with the exact command shown first; nibux ends with its exit code. When your hub
+   option): the `neurobrix` that [`nibux engine setup`](engine-and-updates.md) last set up when it named one, else the
+   one next to `nibux`, then the one on your `PATH`; outside the sandbox, with the exact command shown first; nibux ends with its exit code. When your hub
    is not `https://neurobrix.org`, nibux adds `--registry <your hub>` so the engine checks the file against the same
    hub. `neurobrix import` keeps its own record of the licences accepted on this machine: when you typed `yes` to
    the licence in this same run, nibux adds `--accept-license`, so the engine records your answer instead of asking

@@ -86,29 +86,24 @@ fn the_effort_is_sent_in_the_words_of_the_server_its_models_list_names_and_repla
         return;
     }
     let p = project("effort");
-    for (owner, sent, param) in [("vllm", Some(("chat_template_kwargs", serde_json::json!({"enable_thinking": true}))), "chat_template_kwargs"),
-                                 ("openai", Some(("reasoning_effort", serde_json::json!("high"))), "reasoning_effort"),
-                                 ("neurobrix", None, "none")] {
+    for (owner, sent, param) in [("vllm", ("chat_template_kwargs", serde_json::json!({"enable_thinking": true})), "chat_template_kwargs"),
+                                 ("openai", ("reasoning_effort", serde_json::json!("high")), "reasoning_effort"),
+                                 ("neurobrix", ("reasoning_effort", serde_json::json!("high")), "reasoning_effort")] {
         let (url, bodies) = common::model_with(vec![says("Done.")], models(owner));
         let out = exec(&p, &url, &["--effort", "high"]);
         assert_eq!(out.status.code(), Some(0), "{owner}: {}", said(&out));
         let body = bodies.recv().unwrap();
-        match &sent {
-            Some((key, value)) => assert_eq!(&body[key], value, "{owner}: {body}"),
-            None => assert!(body.get("reasoning_effort").is_none() && body.get("chat_template_kwargs").is_none(), "{owner}: {body}"),
-        }
+        assert_eq!(body[sent.0], sent.1, "{owner}: {body}");
         let other = if param == "reasoning_effort" { "chat_template_kwargs" } else { "reasoning_effort" };
         assert!(body.get(other).is_none(), "{owner}: one way only: {body}");
         let journal = session_of(&out);
         let h = header_of(&journal);
         assert_eq!((h["effort"].as_str(), h["effort_param"].as_str()), (Some("high"), Some(param)), "{owner}: {h}");
         assert_eq!(h["effort_param_from"].as_str(), Some(format!("owned_by {owner}").as_str()), "{owner}: {h}");
-        if sent.is_none() {
-            assert!(said(&out).contains("effort high is not sent"), "{owner}: said on screen: {}", said(&out));
-        }
+        assert!(!said(&out).contains("is not sent"), "{owner}: {}", said(&out));
         assert_eq!(verified(nibux(&p), &journal), Ok(()), "{owner}");
         let without = with_header(&journal, "without", |h| { h.remove("effort"); h.remove("effort_param"); });
-        assert_eq!(verified(nibux(&p), &without).is_err(), sent.is_some(), "{owner}: verify takes the effort from the header");
+        assert!(verified(nibux(&p), &without).is_err(), "{owner}: verify takes the effort from the header");
     }
 }
 

@@ -26,7 +26,7 @@ The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.2`, t
 1. It installs the latest NeuroBrix, with the newest of each library its own requirements allow (nbxtensor and
    nbxgrammar among them): `python -m pip install --upgrade --upgrade-strategy eager neurobrix`, with the Python of
    the environment `neurobrix` belongs to. An engine installed before is brought up to date; one already the latest
-   stays as it is.
+   stays as it is. When there is no `neurobrix` yet, the Python next to `nibux` installs it there.
 2. It runs NeuroBrix's own `neurobrix setup`, which chooses the build of torch that matches your GPU's driver and
    installs it. nibux runs that command and reports what it did; it never does the setup in its place.
 
@@ -36,7 +36,7 @@ The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.2`, t
 nibux engine setup: running /tmp/nbx/bin/python3 -m pip install --upgrade --upgrade-strategy eager neurobrix, outside the sandbox, with your rights: it installs the latest NeuroBrix into the Python environment neurobrix belongs to
 Successfully installed neurobrix-0.7.10 (a stand-in for pip)
 nibux engine setup: pip install exited with code 0
-nibux engine setup: running /tmp/nbx/bin/neurobrix setup, outside the sandbox, with your rights: it installs into the Python environment it belongs to
+nibux engine setup: running /tmp/nbx/bin/neurobrix setup, outside the sandbox, with your rights: it installs the engine's libraries
 NeuroBrix setup: this is a stand-in for the real one
 nibux engine setup: neurobrix setup exited with code 0
 ```
@@ -68,14 +68,14 @@ reads none of it, so an argument starting with `-` (even another `--`) is passed
 argument.
 
     nibux engine setup -- --help
-    nibux engine setup -- --some-option "a value with spaces"
+    nibux engine setup -- --branch pytorch
 
 The line before `neurobrix setup`'s output shows the exact command that runs: the program and each argument, quoted only when it has to be (on
-Linux and macOS as a POSIX shell quotes, `'a value with spaces'`; on Windows with double quotes), so you can read
+Linux and macOS as a POSIX shell quotes, in single quotes; on Windows with double quotes), so you can read
 what runs, or type it again yourself:
 
 ```
-nibux engine setup: running /tmp/nbx/bin/neurobrix setup --some-option 'a value with spaces', outside the sandbox, with your rights: it installs into the Python environment it belongs to
+nibux engine setup: running /tmp/nbx/bin/neurobrix setup --branch pytorch, outside the sandbox, with your rights: it installs the engine's libraries
 ```
 
 Before `--`, `nibux engine setup` takes nothing of its own: an option given there (`nibux engine setup --help`) is
@@ -88,8 +88,15 @@ refused by name, with where it goes (`nibux engine setup -- --help`), and nothin
 - **Which Python.** The one next to that `neurobrix` (`python3`, then `python`; `python.exe` on Windows), as in a
   virtual environment; else, on Linux and macOS, the Python named on the first line of the `neurobrix` script, as pip
   writes it. pip runs from that Python's own folder, never from your project's: `python -m` reads modules from the
-  folder it starts in, and a project's files never choose the program.
-- **None found** is refused by name, with where it looked and the line that installs it (exit 64):
+  folder it starts in, and a project's files never choose the program. With no `neurobrix` anywhere, it is the Python
+  next to `nibux`: pip installs the engine into that environment, then its `neurobrix setup` runs.
+- **When the engine sets itself up elsewhere.** `neurobrix setup` may prepare another Python environment than its own
+  (one whose Python has a torch build for your GPU), and names the `neurobrix` to use from then on in its last line,
+  `NBX-ENGINE-PATH <path>`. nibux reads that line, says so and keeps the path in `~/.nibux/engine`:
+  [`nibux models get`](hub.md) then runs that `neurobrix` first, as long as it is there. A later `nibux engine setup`
+  that ends well without naming one forgets it. `nibux engine setup` itself always starts from the usual search above.
+- **None found**, and no Python next to `nibux` to install it with (the release's `.tar.gz`, for one), is refused by
+  name, with where it looked and the line that installs it (exit 64):
 
   ```
   nibux: neurobrix was found neither next to nibux (/tmp/nbx/bin) nor on PATH: install NeuroBrix in the Python environment nibux is installed in, with python -m pip install --upgrade --upgrade-strategy eager neurobrix, then run nibux engine setup again
