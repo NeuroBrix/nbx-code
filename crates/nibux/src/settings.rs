@@ -189,6 +189,11 @@ pub(crate) struct Line {
     pub(crate) words: Vec<String>,
 }
 
+/// Whether a flag is followed by its value (`from_flags` takes the next word for it, whatever it is).
+pub(crate) fn takes_a_value(flag: &str) -> bool {
+    flag != "--accept-slow" && (flag == "--resume" || flag == "--sandbox" || KEYS.iter().any(|(key, _)| self::flag(key) == flag))
+}
+
 pub(crate) fn from_flags(rest: &[String]) -> Result<Line, String> {
     let mut line = Line::default();
     let mut rest = rest.iter();

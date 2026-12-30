@@ -15,7 +15,8 @@
 //! - A turn cut by the token bound executes NOTHING - a call cut short is not a call - and ends the task by name.
 //! - It stops by name: the model's answer (`Done`), a cut turn (`Cut`), the turn limit (`TurnLimit`), a refusal of
 //!   the server or a journal that cannot be continued (`Failed`), a cancel (`Cancelled`), the same call with the
-//!   same result three times in a row (`Stuck`).
+//!   same result three times in a row, three turns in a row of refused calls, or two stops with the task's plan
+//!   unfinished (`Stuck`; the first such stop is told to the model and the task goes on).
 //! - Every request carries the setup's sampling; its event records it only when it is not the reproducible one, so a
 //!   journal from an older version replays unchanged.
 //! - Calls of one turn run in the order the model wrote them. (Each tool states its effect as data; running the
@@ -131,7 +132,8 @@ pub enum Outcome {
     /// The turn was cut by the token bound; nothing of it was executed.
     Cut(String),
     TurnLimit(u32),
-    /// The model repeated one call with one result until the repeat rule ended the task; the words say which.
+    /// The task does not advance: one call repeated with one result, calls refused turn after turn, or the model
+    /// stopping again with its plan unfinished; the words say which.
     Stuck(String),
     Failed(String),
     Cancelled,

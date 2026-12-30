@@ -1,6 +1,8 @@
 //! The editor tool: view, create, replace, insert - every read and write done by a confined command.
 use crate::bound::bounded;
 use crate::{text, Context, Effect, ToolResult, ToolSpec};
+use nibux_permissions::{refusal, sandbox_denied, READ_ONLY};
+use nibux_sandbox::Level;
 use serde_json::{json, Value};
 
 const ACTIONS: &str = "view, create, replace, insert";
@@ -230,6 +232,9 @@ fn write(context: &Context, path: &str, content: &str, fresh: bool, who: &str) -
     match outcome.exit {
         0 if !outcome.timed_out => Ok(()),
         EXISTS if fresh => Err(ToolResult::error(format!("{who}: {path} exists: `create` never writes over a file (use replace or insert)"))),
+        _ if context.policy.level == Level::ReadOnly && sandbox_denied(&outcome.output) => {
+            Err(ToolResult::error(refusal(who, &format!("{path}: {READ_ONLY}"))))
+        }
         _ => Err(failed(&outcome, path, who)),
     }
 }

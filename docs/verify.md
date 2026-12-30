@@ -40,7 +40,8 @@ Exit code 1. With the options it ran with, the same journal verifies:
 
 What `verify` takes from the header rather than from your options: the tool set, where the plan was shown, how the
 repeat rule compared calls and the longest cycle of calls it caught (`repeat_cycle`: 3 today; absent in an older
-journal, which caught only the same call in a row), the sampling (`temperature`, `top_p`), the reasoning effort and its
+journal, which caught only the same call in a row), whether refused calls and an unfinished plan end the task as stuck
+(`refusals_stop`, `plan_held`; absent in an older journal, where they did not), the sampling (`temperature`, `top_p`), the reasoning effort and its
 way, `compact_at`, the MCP tools, what the SessionStart hooks said, and each `/command`'s added rules and model. A key
 an older header lacks means what NBX Code did then (temperature 0, no `top_p`, nothing said of the thinking,
 compaction on overflow). So a session recorded by an older version of NBX Code still verifies. A header value no

@@ -1,6 +1,8 @@
 //! The shell tool: one command line in the project, confined; its working directory persists between calls.
 use crate::bound::bounded;
 use crate::{text, Context, Effect, ToolResult, ToolSpec};
+use nibux_permissions::{sandbox_denied, READ_ONLY_NOTE};
+use nibux_sandbox::Level;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -45,11 +47,15 @@ pub(crate) fn run(context: &mut Context, arguments: &Value) -> ToolResult {
     if let Some(dir) = stood {
         context.cwd = dir;
     }
+    let refused = context.policy.level == Level::ReadOnly && outcome.exit != 0 && !outcome.timed_out && sandbox_denied(&shown);
     let mut output = bounded(shown);
     if outcome.timed_out {
         output.push_str(&format!("\n[stopped: the command ran past its {} s limit]", context.limit.as_secs()));
     } else if outcome.exit != 0 {
         output.push_str(&format!("\n[exit code {}]", outcome.exit));
+    }
+    if refused {
+        output.push_str(READ_ONLY_NOTE);
     }
     ToolResult { output, is_error: outcome.exit != 0 || outcome.timed_out, stripped: outcome.stripped }
 }

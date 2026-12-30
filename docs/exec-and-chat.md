@@ -317,7 +317,8 @@ What an MCP server's start said goes to standard error there, so standard output
 
 **Exit codes:** 0 done; 2 the answer was cut by the token bound; 3 the turn limit; 4 failed (a server refusal, a
 refused task, an unknown `/command`); 5 cancelled; 6 stuck (the same call with the same result three times in a row,
-or the same cycle of 2 or 3 calls three times); 7 the model answered, but a call that needed your approval was refused on
+or the same cycle of 2 or 3 calls three times; three turns in a row of refused calls; the model stopping twice with its
+plan unfinished); 7 the model answered, but a call that needed your approval was refused on
 the way (`why` names it and what would allow it); 64 refused before anything started (the command line, the sandbox
 level, an untrusted project); 75 a NeuroBrix server would run only a very slow plan and `--accept-slow` was not given
 ([above](#a-very-slow-plan)). `nibux verify`: 0 verified, 1 does not verify.

@@ -1,11 +1,15 @@
 //! The repeat rule: the same call, or the same cycle of calls, giving the same results, several times in a row.
 use nibux_journal::{Event, Kind};
-use std::collections::HashMap;
+use nibux_permissions::is_refusal;
+use std::collections::{HashMap, HashSet};
 
 /// The rule itself: the second lap (the same call, or the same cycle of calls, again) is told to the model, the third
 /// ends the task.
 const TOLD_AT: usize = 2;
 const STUCK_AT: usize = 3;
+
+/// The turns in a row whose calls were refused, nothing new learned between them, that end the task.
+const REFUSED_AT: usize = 3;
 
 /// What follows a repeated result in the message the model reads (the journal keeps the result as it was).
 pub(crate) const NOTE: &str = "\n[The same call gave the same result just before: repeating it will give nothing new. \
@@ -26,17 +30,22 @@ pub enum RepeatBy {
 }
 
 /// The rule's settings, one value. A session records them in its header (`repeat_by`, `repeat_cycle`); a header
-/// without them is the rule as it ran before: `AsWritten`, and only the same call in a row (a cycle of 1).
+/// without them is the rule as it ran before: `AsWritten`, only the same call in a row (a cycle of 1), refusals not
+/// counted (`refusals_stop`), a plan left unfinished taken for a finished task (`plan_held`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RepeatRule {
     pub by: RepeatBy,
     /// The longest cycle of calls the rule catches (1: only the same call in a row).
     pub longest_cycle: usize,
+    /// Whether turns of refused calls end the task (`standing_refusals`).
+    pub refusals_stop: bool,
+    /// Whether a task may end while its plan is unfinished (`standing_stop`): `true`, it may not.
+    pub plan_held: bool,
 }
 
 impl RepeatRule {
     /// The rule a new session runs with.
-    pub const NEW: RepeatRule = RepeatRule { by: RepeatBy::Value, longest_cycle: 3 };
+    pub const NEW: RepeatRule = RepeatRule { by: RepeatBy::Value, longest_cycle: 3, refusals_stop: true, plan_held: true };
 }
 
 /// Where the task stands with respect to the rule.
@@ -140,6 +149,59 @@ pub fn standing_repeat(events: &[Event], rule: RepeatRule) -> Repeat {
         Some(cycle) if cycle.laps >= STUCK_AT => Repeat::Stuck(stuck_words(&done, cycle)),
         Some(_) => Repeat::Told,
         None => Repeat::No,
+    }
+}
+
+/// Why the task ends on its refusals, if it does: `REFUSED_AT` turns in a row asked for calls that were refused (by the
+/// permissions, or by the read-only level) and nothing new was learned meanwhile. A call that succeeds with a result
+/// not seen in the task starts the count again; reading the same thing again, updating the plan, or another error
+/// does not. Turns are counted, not calls: refusals of one turn are read by the model together.
+pub fn standing_refusals(events: &[Event], rule: RepeatRule) -> Option<String> {
+    if !rule.refusals_stop {
+        return None;
+    }
+    let mut asked: HashMap<String, (String, String)> = HashMap::new();
+    let mut seen: HashSet<(String, String, String)> = HashSet::new();
+    let (mut turns, mut counted, mut last) = (0, false, String::new());
+    for event in events {
+        match event.kind {
+            Kind::User => {
+                seen.clear();
+                turns = 0;
+            }
+            Kind::Response => {
+                counted = false;
+                for call in event.data["calls"].as_array().into_iter().flatten() {
+                    asked.insert(text(&call["id"]), (text(&call["name"]), compared(&text(&call["arguments"]), rule.by)));
+                }
+            }
+            Kind::ToolResult => {
+                let Some((name, arguments)) = asked.get(&text(&event.data["call"])).cloned() else { continue };
+                let output = text(&event.data["output"]);
+                if event.data["is_error"].as_bool().unwrap_or(false) {
+                    if is_refusal(&name, &output) {
+                        turns += usize::from(!counted);
+                        counted = true;
+                        last = format!("{name} {arguments}: {}", output.trim());
+                    }
+                } else if name != "plan" && seen.insert((name, arguments, output)) {
+                    turns = 0;
+                    counted = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    (turns >= REFUSED_AT).then(|| format!("the model asked {turns} turns in a row for calls this session refuses, the last one {}: \
+                                           the task needs what this session does not allow", cut(&last)))
+}
+
+/// The start of a text, for a line a person reads.
+pub(crate) fn cut(text: &str) -> String {
+    const MOST: usize = 400;
+    match text.char_indices().nth(MOST) {
+        Some((at, _)) => format!("{}...", &text[..at]),
+        None => text.to_string(),
     }
 }
 

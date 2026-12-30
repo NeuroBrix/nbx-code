@@ -40,8 +40,11 @@
 //!   on standard error (never under `exec`'s JSON outputs); once a day at most, a new check runs in the background and
 //!   never holds the command up. `nibux update` asks now and says the pip line; nothing is ever installed. Settings
 //!   `update_check` and `update_index`, the person's only.
+//! - `nibux --help`, `-h` or `help`, and `nibux <command> --help` or `-h` (`help.rs`): the usage on standard output,
+//!   exit 0, before any file is read.
 //! - Exit codes: 0 done (or verified), 1 a session that does not verify, 2 cut by the token bound, 3 the turn limit,
-//!   4 failed, 5 cancelled, 6 stuck (the same call, or the same cycle of 2 or 3 calls, with the same results three times in a row), 64 a refusal before anything started (usage, the level, the home).
+//!   4 failed, 5 cancelled, 6 stuck (the same call, or the same cycle of 2 or 3 calls, with the same results three times in a row;
+//!   three turns in a row of refused calls; two stops with the plan unfinished), 7 done with a call refused on the way, 64 a refusal before anything started (usage, the level, the home).
 
 mod args;
 mod builtins;
@@ -51,6 +54,7 @@ mod command_line;
 mod effort;
 mod engine;
 mod headless;
+mod help;
 mod home;
 mod hub;
 mod in_clear;
@@ -69,16 +73,6 @@ mod usage;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: nibux exec \"<task>\" --base-url http(s)://host:port/v1 --model <id> [--level read-only|project] \
-[--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--tools minimal|full] [--output-format stream-json|json|text] [--theme dark|light] [--network none|proxy] [--read FOLDER]... [--max-tokens N] [--max-turns N] [--context-tokens N] [--compact-at P] [--api-key-file F] [--wait-first S] [--wait-between S] [--temperature T] [--top-p P] [--effort off|low|medium|high|server] [--effort-param reasoning_effort|chat_template_kwargs|none] [--tls-roots system|bundled] [--ca-file F]... [--trust-project] [--continue | --resume <journal>]\n       \
-nibux exec [the options of exec] -- <task>     (every word after -- is the task, even one starting with -; --sandbox is another name of --level)\n       \
-nibux chat --base-url http(s)://host:port/v1 --model <id> [the options of exec]\n       nibux verify <journal> [--approve all|default|edits|free] [--calls auto|required] [--plan on|off] [--model <id>] [--max-tokens N] [--max-turns N] [--context-tokens N]\n       \
-nibux login | logout | whoami | models [--hub-url http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
-nibux models get <org/name> [--download-folder FOLDER] [the options of models]     (fetches the model's file, then runs neurobrix import)\n       \
-nibux update [--update-index http(s)://host] [--tls-roots system|bundled] [--ca-file F]... [--proxy URL|none]\n       \
-nibux engine setup [-- ARG...]     (runs NeuroBrix's neurobrix setup ARG..., outside the sandbox)\n       \
-every option but --trust-project, --continue and --resume may also be set in ~/.nibux/settings.json, <project>/.nibux/settings.json, <project>/.nibux/settings.local.json or NIBUX_<KEY>";
-
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(unix)]
@@ -92,6 +86,14 @@ fn main() -> ExitCode {
     if matches!(argv.as_slice(), [flag] if flag == "--version" || flag == "-V") {
         println!("nibux {}", nibux_hub::index::version());          // as the wheel spells it (PEP 440)
         return ExitCode::SUCCESS;
+    }
+    match help::asked(&argv) {
+        Ok(None) => {}
+        Ok(Some(help)) => {
+            help::print(&help);
+            return ExitCode::SUCCESS;
+        }
+        Err(refusal) => return refused(&refusal),
     }
     if let [cmd, flags @ ..] = argv.as_slice() {
         if cmd == update::CHILD {
@@ -146,6 +148,6 @@ fn not_started(why: &str) -> ExitCode {
 
 /// A command line that is not one: said on standard error, with the usage.
 fn refused(why: &str) -> ExitCode {
-    eprintln!("nibux: {why}\n{USAGE}");
+    eprintln!("nibux: {why}\n{}", help::usage());
     ExitCode::from(64)
 }

@@ -455,6 +455,47 @@ fn the_version_is_said_and_nothing_else_is_done() {
     assert!(!p.join(".nibux").exists(), "no session was opened");
 }
 
+/// Help is an answer, not a refusal: on standard output, exit 0, whatever the settings say.
+#[test]
+fn help_is_printed_on_standard_output_for_nibux_and_for_each_command() {
+    if !common::test_home("help_is_printed_on_standard_output_for_nibux_and_for_each_command") { return; }
+    let p = project("help");
+    fs::create_dir_all(p.join(".nibux")).unwrap();
+    fs::write(p.join(".nibux/settings.json"), "not json").unwrap();
+    let help = |argv: &[&str]| {
+        let out = nibux(&p, argv);
+        assert_eq!(out.status.code(), Some(0), "{argv:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(out.stderr.is_empty(), "{argv:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let whole = help(&["--help"]);
+    assert_eq!((help(&["-h"]), help(&["help"])), (whole.clone(), whole.clone()));
+    for command in ["exec", "chat", "verify", "login", "logout", "whoami", "models", "update", "engine"] {
+        assert!(whole.contains(command), "{command}: {whole}");
+        let own = help(&[command, "--help"]);
+        assert!(own.starts_with(&format!("usage: nibux {command}")) && own != whole, "{command}: {own}");
+        assert_eq!((help(&[command, "-h"]), help(&["help", command])), (own.clone(), own.clone()));
+    }
+    assert_eq!(help(&["exec", "--model", "m", "--help"]), help(&["exec", "--help"]));
+    assert_eq!(help(&["engine", "setup", "--help"]), help(&["engine", "--help"]));
+    assert!(help(&["chat", "--help"]).contains("--max-turns"), "chat's options are written out");
+}
+
+/// What only looks like a call for help: an option's value, a task after `--`, an unknown option or command.
+#[test]
+fn a_word_that_is_not_a_call_for_help_is_still_what_it_was() {
+    if !common::test_home("a_word_that_is_not_a_call_for_help_is_still_what_it_was") { return; }
+    let p = project("nohelp");
+    for (argv, named) in [(&["--helpme"][..], "--helpme"), (&["exec", "x", "--hlep"], "--hlep"), (&["dance", "--help"], "dance"),
+                          (&["help", "dance"], "dance"), (&["exec", "--level", "--help", "x"], "--help"),
+                          (&["exec", "--level", "nowhere", "--", "--help"], "nowhere")] {
+        let out = nibux(&p, argv);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(64), "{argv:?}: {said}");
+        assert!(out.stdout.is_empty() && said.lines().next().unwrap().contains(named), "{argv:?}: {said}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn with_network_proxy_an_allowed_host_is_reached_and_recorded_and_an_unlisted_one_refused() {
@@ -645,6 +686,57 @@ fn one_call_spelled_three_ways_is_stuck_at_the_third_and_the_header_records_the_
     let session = events.last().unwrap()["session"].as_str().unwrap().to_string();
     assert!(fs::read_to_string(&session).unwrap().lines().next().unwrap().contains("\"repeat_by\":\"value\""));
     let verified = nibux(&p, &["verify", &session, "--approve", "free", "--plan", "off"]);
+    assert_eq!(verified.status.code(), Some(0), "{}", String::from_utf8_lossy(&verified.stdout));
+}
+
+/// Design page §45: at the read-only level the sandbox refuses the writes, whatever the approval mode; a model that goes
+/// on asking for them, each time another way, reading the same file in between, is stopped at its third refused turn.
+#[test]
+fn writes_refused_by_the_read_only_level_end_the_task_long_before_the_turn_limit() {
+    if !common::test_home("writes_refused_by_the_read_only_level_end_the_task_long_before_the_turn_limit") { return; }
+    let p = project("readonly");
+    let url = server((0..30).map(|n| match n % 3 {
+        0 => call(&format!("c{n}"), "create", json!({"path": format!("new{n}.txt"), "text": "x\n"})),
+        1 => call(&format!("c{n}"), "read", json!({"path": "notes.txt"})),
+        _ => call(&format!("c{n}"), "replace", json!({"path": "notes.txt", "old": "alpha", "new": format!("beta{n}")})),
+    }).collect());
+    let out = nibux(&p, &["exec", "Change notes.txt.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--level", "read-only"]);
+    assert_eq!(out.status.code(), Some(6), "{}", String::from_utf8_lossy(&out.stdout));
+    let events = lines(&out);
+    let last = events.last().unwrap();
+    assert!(last["outcome"] == "stuck" && last["why"].as_str().unwrap().contains("read-only level"), "{last}");
+    assert!(events.iter().filter(|e| e["event"] == "result").count() <= 6, "refused turns are counted");
+    assert_eq!(fs::read_to_string(p.join("notes.txt")).unwrap(), "alpha\n");
+    let session = last["session"].as_str().unwrap();
+    assert!(fs::read_to_string(session).unwrap().lines().next().unwrap().contains("\"refusals_stop\":true"));
+    let verified = nibux(&p, &["verify", session, "--approve", "free"]);
+    assert_eq!(verified.status.code(), Some(0), "{}", String::from_utf8_lossy(&verified.stdout));
+}
+
+/// The same through the shell, its failure being the system's words.
+#[cfg(unix)]
+#[test]
+fn shell_writes_refused_by_the_read_only_level_end_the_task_too() {
+    if !common::test_home("shell_writes_refused_by_the_read_only_level_end_the_task_too") { return; }
+    let p = project("readonlyshell");
+    let url = server((0..30).map(|n| call(&format!("c{n}"), "shell", json!({"command": format!("echo {n} > made{n}.txt")}))).collect());
+    let out = nibux(&p, &["exec", "Write.", "--base-url", &url, "--model", "scripted", "--approve", "free", "--level", "read-only"]);
+    assert_eq!(out.status.code(), Some(6), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(lines(&out).iter().filter(|e| e["event"] == "result").count(), 3);
+}
+
+/// Design page §45: a repair announced and not made is not a task done.
+#[test]
+fn a_task_that_stops_with_its_plan_doing_ends_with_a_code_that_is_not_done() {
+    if !common::test_home("a_task_that_stops_with_its_plan_doing_ends_with_a_code_that_is_not_done") { return; }
+    let p = project("plandoing");
+    let plan = json!({"items": [{"text": "repair notes.txt", "status": "doing"}, {"text": "test", "status": "pending"}]});
+    let url = server(vec![call("c1", "plan", plan), json!({"content": "I will now repair notes.txt."}), json!({"content": "Repairing it now."})]);
+    let out = nibux(&p, &["exec", "Repair notes.txt.", "--base-url", &url, "--model", "scripted", "--approve", "free"]);
+    assert_eq!(out.status.code(), Some(6), "{}", String::from_utf8_lossy(&out.stdout));
+    let last = lines(&out).pop().unwrap();
+    assert!(last["outcome"] == "stuck" && last["why"].as_str().unwrap().contains("[doing] repair notes.txt"), "{last}");
+    let verified = nibux(&p, &["verify", last["session"].as_str().unwrap(), "--approve", "free"]);
     assert_eq!(verified.status.code(), Some(0), "{}", String::from_utf8_lossy(&verified.stdout));
 }
 
