@@ -1,6 +1,7 @@
 //! A switch of model or effort within a session (design page §36): `/model`, `/effort`, or a flag given
 //! when a session is continued. The header is never rewritten: each task's `user` event records what it ran with
 //! (`invoked`, as a command's `model:` already is), so `verify` replays each task with its own model and effort.
+use super::Session;
 use nibux_api::Thinking;
 use serde_json::{json, Value};
 
@@ -17,6 +18,19 @@ impl Current {
     /// The effort as a header or an event names it (`server`: nothing asked).
     pub(crate) fn effort_name(&self) -> &'static str {
         self.thinking.map_or("server", |t| t.effort.name())
+    }
+}
+
+impl Session {
+    /// Switch the model of the next tasks (`/model`): refused when the server says it takes no tool call
+    /// (`calls::refusal`), the model in force kept. A list that cannot be read refuses nothing, as at a start.
+    pub(crate) fn switch_model(&mut self, model: &str) -> Result<(), String> {
+        let entry = crate::listed::entry(&self.transport, model).ok().flatten();
+        if let Some(why) = crate::calls::refusal(model, entry.as_ref()) {
+            return Err(format!("{why}; the next tasks still run with {}", self.current.model));
+        }
+        self.current.model = model.to_string();
+        Ok(())
     }
 }
 

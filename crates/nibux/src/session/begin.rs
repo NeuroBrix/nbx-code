@@ -20,8 +20,8 @@ pub(super) struct Base {
     project: PathBuf,
     trust: Value,
     transport: HttpTransport,
-    /// The model's `/v1/models` entry, when the start needs it (`listed::at_start`): read before the first program.
-    entry: Option<crate::listed::Entry>,
+    /// The model's `/v1/models` entry (`listed::at_start`), read before the first program.
+    entry: crate::listed::Entry,
     allow_record: Option<Value>,
     /// The rules files' (a continued session keeps its header's).
     rules: Rules,
@@ -40,6 +40,9 @@ impl Base {
         let tls = tls_for(options)?;
         let transport = transport(options)?.with_tls(tls.clone());
         let entry = crate::listed::at_start(options, &transport);      // before the first program starts (`listed`)
+        if let Some(why) = entry.as_ref().ok().and_then(|e| crate::calls::refusal(options.model.as_deref().unwrap_or(""), e.as_ref())) {
+            return Err(why);                                           // no journal, no program, no task
+        }
         let allow = if options.network_proxy { Some(allow_list(&project, &home)?) } else { None };
         // nibux's own MCP connections obey the session's network as a command does (design page §35)
         let gate = allow.clone().map_or(nibux_mcp::Gate::Isolated, nibux_mcp::Gate::Proxy);
@@ -98,9 +101,9 @@ struct Begun {
 pub(super) fn new(base: Base, options: &Options) -> Result<Session, String> {
     let rules = base.rules.clone();
     let started = session_started(&base.tools.hooks)?;
-    let effort = crate::effort::resolve(options, base.entry.as_ref());
+    let effort = crate::effort::resolve(options, Some(&base.entry));
     effort.note.iter().for_each(|note| eprintln!("nibux: {note}"));
-    let calls = crate::calls::resolve(options, base.entry.as_ref());
+    let calls = crate::calls::resolve(options, &base.entry);
     let mut fixed = Fixed::new(options);
     fixed.sampling.thinking = effort.thinking;
     let setup = with_started(setup(options, &base.catalogue, fixed), &started);
@@ -162,7 +165,7 @@ fn switched_thinking(options: &Options, base: &Base, recorded: &Current) -> Opti
     if !crate::resume::flagged(options, "effort") && !crate::resume::flagged(options, "effort_param") {
         return recorded.thinking;
     }
-    let effort = crate::effort::resolve(options, base.entry.as_ref());
+    let effort = crate::effort::resolve(options, Some(&base.entry));
     effort.note.iter().for_each(|note| eprintln!("nibux: {note}"));
     effort.thinking
 }

@@ -833,3 +833,77 @@ fn a_key_over_plain_http_to_another_machine_is_warned_at_start() {
     assert!(!lines(&quiet).iter().any(|e| e["event"] == "warning"), "this machine: no warning");
     let _ = fs::remove_file(&key);
 }
+
+/// A models list holding `m`, whose entry says `said`, and `able`, which takes tool calls.
+fn listing(said: Value) -> Value {
+    let mut entry = json!({"id": "m", "object": "model", "owned_by": "x"});
+    entry.as_object_mut().unwrap().extend(said.as_object().unwrap().clone());
+    json!({"object": "list", "data": [entry, {"id": "able", "object": "model", "owned_by": "x", "tool_choice": ["auto", "none"]}]})
+}
+
+const NO_TOOLS: &str = "does not support tool calling (the server's /v1/models declares tool_choice: []";
+
+/// A model whose `/v1/models` entry lists no tool choice at all (`tool_choice: []`) takes no tool call: the session is
+/// refused at its start, before any journal and any request to the model, `--calls` set or not.
+#[test]
+fn a_model_the_server_says_takes_no_tool_call_is_refused_before_any_turn() {
+    if !common::test_home("a_model_the_server_says_takes_no_tool_call_is_refused_before_any_turn") { return; }
+    let p = project("no-tools");
+    let withheld = json!({"tool_choice": [], "tool_choice_withheld": {"auto": "no grammar engine here", "required": "no grammar engine here"}});
+    let cases: [(Value, &[&str], &str); 4] = [
+        (json!({"tool_choice": []}), &[], "[]); NBX Code requires a tool-capable language or multimodal model"),
+        (json!({"tool_choice": [], "tool_choice_withheld": {}}), &["--calls", "required"], "[]); NBX Code requires"),
+        (json!({"tool_choice": []}), &["--calls", "auto"], "[]); NBX Code requires"),
+        (withheld, &[], "[]: no grammar engine here); NBX Code requires"),
+    ];
+    for (said, more, why) in cases {
+        let (url, bodies) = common::model_with(vec![json!({"content": "Never asked."})], listing(said.clone()));
+        let out = nibux(&p, &[&["exec", "Say hello.", "--base-url", &url, "--model", "m"], more].concat());
+        let shown = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert_ne!(out.status.code(), Some(0), "{said} {more:?}: {shown}");
+        assert!(shown.contains(&format!("model 'm' {NO_TOOLS}")) && shown.contains(why), "{said} {more:?}: {shown}");
+        assert!(bodies.try_recv().is_err(), "{said} {more:?}: the model was asked");
+        assert!(!p.join(".nibux/sessions").exists(), "{said} {more:?}: a journal was made");
+    }
+}
+
+/// A server that says nothing of `tool_choice` (Ollama, vLLM, llama.cpp, OpenAI), or lists some, refuses nothing.
+#[test]
+fn a_server_silent_on_tool_choice_or_listing_some_runs_the_task() {
+    if !common::test_home("a_server_silent_on_tool_choice_or_listing_some_runs_the_task") { return; }
+    let p = project("tools-unsaid");
+    let answer = call("c1", "answer", json!({"text": "Hello."}));
+    let cases = [(json!({}), None), (json!({"tool_choice": null}), None), (json!({"tool_choice": "none"}), None),
+                 (json!({"tool_choice": ["auto"]}), None), (json!({"tool_choice": ["auto", "none", "required"]}), Some("required"))];
+    for (said, sent) in cases {
+        let first = if sent.is_some() { answer.clone() } else { json!({"content": "Hello."}) };
+        let (url, bodies) = common::model_with(vec![first], listing(said.clone()));
+        let out = nibux(&p, &["exec", "Say hello.", "--base-url", &url, "--model", "m"]);
+        assert_eq!(out.status.code(), Some(0), "{said}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let body = bodies.recv().unwrap();
+        assert_eq!(body["tool_choice"].as_str(), sent, "{said}: {body}");
+        assert!(body["tools"].as_array().is_some_and(|t| !t.is_empty()), "{said}: the tools are sent: {body}");
+    }
+}
+
+/// `/model` to a model that takes no tool call is refused and the model in force kept; a session continued on such a
+/// model is refused as a new one, and goes on with another.
+#[test]
+fn a_switch_or_a_continued_session_is_refused_on_a_model_that_takes_no_tool_call() {
+    if !common::test_home("a_switch_or_a_continued_session_is_refused_on_a_model_that_takes_no_tool_call") { return; }
+    let p = project("no-tools-switch");
+    let (url, bodies) = common::model_with(vec![json!({"content": "One."}), json!({"content": "Two."})], listing(json!({"tool_choice": []})));
+    let out = nibux_typing(&p, &["chat", "--base-url", &url, "--model", "able", "--trust-project"], "/model m\nOne.\n/quit\n");
+    let shown = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(0), "{shown}");
+    assert!(shown.contains(&format!("model 'm' {NO_TOOLS}")) && shown.contains("still run with able"), "{shown}");
+    assert_eq!(bodies.recv().unwrap()["model"], "able", "the model in force is kept");
+    let continued = |model: &str| nibux(&p, &["exec", "Two.", "--continue", "--base-url", &url, "--model", model]);
+    let out = continued("m");
+    let shown = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.code() != Some(0) && shown.contains(&format!("model 'm' {NO_TOOLS}")), "{shown}");
+    assert!(bodies.try_recv().is_err(), "the refused model was asked");
+    let out = continued("able");
+    assert_eq!(out.status.code(), Some(0), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(bodies.recv().unwrap()["model"], "able");
+}
