@@ -8,7 +8,7 @@ nibux never replaces its own binary.
 
 NBX Code is installed with pip, as one of two packages that give the same command:
 
-- `nbx-code`: the wheel that carries the `nibux` binary (no Python code). It depends on `neurobrix>=0.7.10`, so pip
+- `nbx-code`: the wheel that carries the `nibux` binary (no Python code). It depends on `neurobrix>=0.8.2`, so pip
   installs the engine with it.
 - `nibux`: another name for it. It holds nothing and depends on `nbx-code` at exactly its own version.
 
@@ -34,7 +34,7 @@ The version is spelled as pip spells it: `nibux --version` says `nibux 0.1.2`, t
 
 ```
 nibux engine setup: running /tmp/nbx/bin/python3 -m pip install --upgrade --upgrade-strategy eager neurobrix, outside the sandbox, with your rights: it installs the latest NeuroBrix into the Python environment neurobrix belongs to
-Successfully installed neurobrix-0.7.10 (a stand-in for pip)
+Successfully installed neurobrix-0.8.2 (a stand-in for pip)
 nibux engine setup: pip install exited with code 0
 nibux engine setup: running /tmp/nbx/bin/neurobrix setup, outside the sandbox, with your rights: it installs the engine's libraries
 NeuroBrix setup: this is a stand-in for the real one

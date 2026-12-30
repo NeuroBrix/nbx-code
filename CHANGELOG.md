@@ -4,8 +4,18 @@ Each release has a section here; its text is the release's notes on GitHub (`.gi
 section of the tag's version and refuses one still marked unreleased). A release candidate takes the section of the
 release it comes before, which names it with its date.
 
-## Unreleased
+## 0.1.2 (2026-12-30)
 
+- **The first `nibux engine setup` needs no engine.** With no `neurobrix` yet, the Python next to `nibux` installs it,
+  then its setup runs. When the engine's setup prepares another Python environment (its last line, `NBX-ENGINE-PATH
+  <path>`), nibux says so and keeps that path in `~/.nibux/engine`: `nibux models get` runs that `neurobrix` first, and
+  the usual search takes over when it is gone. A later setup, without options, that names none forgets it.
+- **`--effort` reaches NeuroBrix serve**, as `reasoning_effort`; the engine ignores it with a note when the model's
+  template does not read it.
+- **`nibux exec` says when a call was refused.** A task in which a call needed an approval nobody was there to give no
+  longer ends `done` with exit code 0: its outcome is `refused`, its exit code 7, with the answer and a `why` that
+  names the tool and the option that allows it, in the three output formats. A script that reads the exit code sees
+  the difference.
 - **A Microsoft Store program is named on Windows.** Python from the Store (`python`, `python3`, `py`) and other Store
   programs are app aliases in `%LOCALAPPDATA%\Microsoft\WindowsApps` that lead to `C:\Program Files\WindowsApps`,
   a folder Windows gives only to the program's own package, so no sandboxed command starts them. A command calling
@@ -18,9 +28,6 @@ release it comes before, which names it with its date.
   started since its upgrade), the download is refused by name with the way out (run any `neurobrix` command once, for
   example `neurobrix info`, and the engine moves it), never written to the default store instead of the folder the
   file names. When both files are there, `config/paths.json` is used.
-
-## 0.1.2 (2026-12-03)
-
 - **`exec` takes its task after `--`.** `nibux exec [options] -- <task>`: every word after the first `--` is the task,
   even one starting with `-`, as NeuroBrix Studio's Code panel gives it; `--sandbox` is another name of `--level`. A
   task given both before and after `--` is refused by name.
@@ -60,7 +67,7 @@ release it comes before, which names it with its date.
   eager neurobrix` (the engine's own requirements bring the newest nbxtensor and nbxgrammar they allow) with the Python
   of the environment `neurobrix` belongs to, then the engine's own `neurobrix setup`; pip's own settings (`PIP_FIND_LINKS`, `PIP_PRE`) apply. An engine installed before
   is brought up to date; when pip cannot install it, nothing else runs and the command ends with pip's code. The wheel
-  `nbx-code` now depends on `neurobrix>=0.7.10`.
+  `nbx-code` now depends on `neurobrix>=0.8.2`.
 - **The line numbers of `read` never end up in a file.** `read` shows each line after its number and a tab; a text
   given to `replace` or `insert` (or `edit`) whose adjacent lines carry those numbers is refused by name when the
   file's own lines do not (a table with an id column takes them), nothing changes, and the model writes the lines
