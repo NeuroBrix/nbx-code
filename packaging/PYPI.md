@@ -14,7 +14,7 @@ the operating system enforces.
     nibux engine setup          # NeuroBrix's own setup for your GPU and driver
 
 Wheels for Linux (x86_64 and aarch64, glibc 2.28 or later), macOS (arm64 and x86_64) and Windows (x86_64 and arm64).
-The wheel carries the `nibux` binary alone and depends on the engine, `neurobrix>=0.7.10`; add `--no-deps` to install
+The wheel carries the `nibux` binary alone and depends on the engine, `neurobrix>=0.8.2`; add `--no-deps` to install
 nibux alone, for a model served elsewhere (llama.cpp, Ollama, vLLM). `nibux engine setup` brings
 the engine up to the latest NeuroBrix and its libraries, then runs its own setup, `neurobrix setup`. On Windows the binary is also published without
 Python, as a zip that [`install.ps1`](https://github.com/NeuroBrix/nbx-code/blob/main/packaging/install.ps1) installs
@@ -58,9 +58,10 @@ is closed, or open only to the hosts you name through NBX Code's proxy.
 ## Hardware
 
 NBX Code itself needs no GPU; the model server does. A 7B coding model in 16-bit (`Qwen2.5-Coder-7B-Instruct`,
-15 GB of weights) needs a GPU of 24 to 32 GB to answer at interactive speed; on a 16 GB GPU NeuroBrix runs it by
-streaming its layers, at about 1 to 2 tokens a second. A smaller or quantized model (llama.cpp, Ollama) fits smaller
-GPUs.
+15 GB of weights) needs a GPU of 24 to 32 GB to answer at interactive speed; on a 16 GB GPU NeuroBrix runs it in
+16-bit by streaming its layers, at about 1 to 2 tokens a second. To make it smaller, `neurobrix serve` takes
+`--quantize-weights int8` (or `int4`, on a device that has the kernels for it) for the weights and `--kv-quant int8`
+for the context's cache. A smaller model, or one already quantized (llama.cpp, Ollama), fits smaller GPUs too.
 
 ## More
 

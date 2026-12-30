@@ -1842,7 +1842,7 @@ No knob of nibux's for a release candidate: pip's own `PIP_FIND_LINKS` and `PIP_
 it).
 
 **A failed pip stops.** Offline, or a refused index: the command ends with pip's code and says that `neurobrix setup`
-was not run, so an older engine is never set up as if it were the latest. The floor in the wheel (`neurobrix>=0.7.10`)
+was not run, so an older engine is never set up as if it were the latest. The floor in the wheel (`neurobrix>=0.8.2`)
 makes a fresh `pip install nbx-code` take the latest engine too.
 
 **Tests** (seen red first). The Python beside the `neurobrix` next to nibux, and beside the one on PATH; pip first, from
