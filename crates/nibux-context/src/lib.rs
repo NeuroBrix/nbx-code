@@ -31,10 +31,12 @@ mod compact;
 pub mod events;
 mod plan;
 mod repeat;
+mod stop;
 mod view;
 
 pub use plan::{plan_tool, read_plan, rendered as rendered_plan};
-pub use repeat::{standing_repeat, Repeat, RepeatBy, RepeatRule};
+pub use repeat::{standing_refusals, standing_repeat, Repeat, RepeatBy, RepeatRule};
+pub use stop::{standing_stop, Stop};
 
 pub use nibux_api::Sampling;
 

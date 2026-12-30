@@ -351,6 +351,8 @@ The journal is what happened. The model's closing words are not proof: read the 
 - The repeat rule: the same call with the same result twice in a row is pointed out to the model; three times, or
   the same cycle of 2 or 3 calls three times, ends the task as stuck (exit code 6). Arguments are compared by their
   JSON value, so spacing and key order do not hide a repeat.
+- Three turns in a row of refused calls (writes at the read-only level, for one) end the task as stuck too, and so does
+  a model that stops twice with its plan unfinished: the first time, it is told.
 
 ### HTTPS servers
 
@@ -425,7 +427,7 @@ A task that starts with `/name` runs a command or asks for a skill. In `chat`, `
 | `--accept-slow` | (no value) | consents before the session runs to a very slow plan of a NeuroBrix server (CPU offload or CPU only on a machine with an accelerator, or an estimate of an hour or more); without it `chat` asks and `exec` stops with 75; yours only, never a project's ([docs](docs/exec-and-chat.md#a-very-slow-plan)) |
 | `--hub-url` | `https://neurobrix.org` | the hub `login`, `logout`, `whoami` and `models` speak to; yours only, never a project's |
 
-Run `nibux exec` with no task to print the usage.
+`nibux --help` prints the usage, `nibux <command> --help` that of one command.
 
 ## Exit codes
 
@@ -437,7 +439,7 @@ Run `nibux exec` with no task to print the usage.
 | 3 | the turn limit |
 | 4 | failed (a server refusal, a refused task, an unknown `/command`) |
 | 5 | cancelled |
-| 6 | stuck (a repeated call or cycle) |
+| 6 | stuck (a repeated call or cycle, refused calls turn after turn, a plan left unfinished) |
 | 7 | the model answered, but a call that needed approval was refused on the way (`exec`) |
 | 64 | refused before anything started (the command line, the sandbox level, an untrusted project) |
 | 75 | a NeuroBrix server would run only a very slow plan and `--accept-slow` was not given |

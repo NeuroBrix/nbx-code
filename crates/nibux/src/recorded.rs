@@ -25,7 +25,8 @@ impl Fixed {
     pub(crate) fn header(&self) -> Value {
         let mut header = json!({"plan_shown": if self.plan_shown == PlanShown::InResult { "result" } else { "system" },
                                 "repeat_by": if self.repeat.by == RepeatBy::Value { "value" } else { "as_written" },
-                                "repeat_cycle": self.repeat.longest_cycle, "temperature": self.sampling.temperature});
+                                "repeat_cycle": self.repeat.longest_cycle, "refusals_stop": self.repeat.refusals_stop,
+                                "plan_held": self.repeat.plan_held, "temperature": self.sampling.temperature});
         if let Some(p) = self.sampling.top_p {
             header["top_p"] = json!(p);
         }
@@ -39,7 +40,8 @@ impl Fixed {
 
     /// A recorded session's. A header without `plan_shown` had the plan in the system message; without `repeat_by` it
     /// compared arguments as written (before 2026-11-30); without `repeat_cycle` it caught only the same call in a row
-    /// (before 2026-12-01); without `temperature` / `top_p` it sampled at temperature 0, `top_p` unset, and without
+    /// (before 2026-12-01); without `refusals_stop` and `plan_held` refused calls went on to the turn limit and an unfinished
+    /// plan ended as done (before 2026-12-30); without `temperature` / `top_p` it sampled at temperature 0, `top_p` unset, and without
     /// `effort` it said nothing of the thinking, and without `compact_at` it compacted on overflow (written before those settings).
     /// A `repeat_cycle` no build writes (0 turns the rule off; larger than today's; not a number) is refused by name
     ///: the journal is neither replayed nor continued.
@@ -50,7 +52,8 @@ impl Fixed {
         let sampling = Sampling { temperature: header["temperature"].as_f64().unwrap_or(Sampling::REPRODUCIBLE.temperature),
                                   top_p: header["top_p"].as_f64(), thinking: thinking(header) };
         let compact_at = header["compact_at"].as_u64().and_then(|p| u8::try_from(p).ok());
-        Ok(Fixed { plan_shown, repeat: RepeatRule { by, longest_cycle }, sampling, compact_at })
+        Ok(Fixed { plan_shown, repeat: RepeatRule { by, longest_cycle, refusals_stop: header["refusals_stop"] == true,
+                                                     plan_held: header["plan_held"] == true }, sampling, compact_at })
     }
 }
 
@@ -83,6 +86,7 @@ mod tests {
         assert_eq!(Fixed::recorded(&fixed.header()).unwrap(), fixed);
         let old = Fixed::recorded(&json!({"level": "project"})).unwrap();
         assert_eq!((old.plan_shown, old.repeat.by, old.repeat.longest_cycle), (PlanShown::InSystem, RepeatBy::AsWritten, 1));
+        assert_eq!((old.repeat.refusals_stop, old.repeat.plan_held), (false, false));
         assert_eq!(old.sampling, Sampling::REPRODUCIBLE, "an older header sampled at temperature 0, top_p unset");
         assert_eq!(old.compact_at, None, "and compacted on overflow");
     }

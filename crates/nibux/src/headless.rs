@@ -18,6 +18,9 @@ const SLOW_PLAN_NOT_CONSENTED: u8 = 75;
 /// The exit code of a task that ended with an answer, a call that needed a person's yes having been refused on the way.
 const REFUSED: u8 = 7;
 
+/// The exit code of a task that did not advance: repeated or refused calls, a plan left unfinished.
+const STUCK: u8 = 6;
+
 /// Nobody is there: a call that asks is answered no, and so is a very slow plan (`--accept-slow` consents before).
 #[derive(Default)]
 struct NoHuman {
@@ -146,9 +149,10 @@ impl Shown {
 
     /// The end, as the format says it (`refused`: the calls nobody was there to allow); the exit code.
     fn end(&mut self, session: &Session, outcome: &Outcome, refused: Option<String>) -> u8 {
-        let refused = refused.filter(|_| matches!(outcome, Outcome::Done(_)));      // another end says its own why
+        let refused = refused.filter(|_| matches!(outcome, Outcome::Done(_) | Outcome::Stuck(_)));      // another end says its own why
         let (code, mut end) = match (outcome, &refused) {
             (Outcome::Done(answer), Some(why)) => (REFUSED, json!({"outcome": "refused", "answer": answer, "why": why})),
+            (Outcome::Stuck(stuck), Some(why)) => (STUCK, json!({"outcome": "stuck", "why": format!("{stuck}; {why}")})),
             _ => ending(outcome),
         };
         if let Outcome::NeedsConsent(why) = outcome {
@@ -199,7 +203,7 @@ fn ending(outcome: &Outcome) -> (u8, Value) {
         Outcome::Cut(why) => (2, json!({"outcome": "cut", "why": why})),
         Outcome::TurnLimit(n) => (3, json!({"outcome": "turn_limit", "why": format!("the task did not end in {n} turns")})),
         Outcome::Failed(why) => (4, json!({"outcome": "failed", "why": why})),
-        Outcome::Stuck(why) => (6, json!({"outcome": "stuck", "why": why})),
+        Outcome::Stuck(why) => (STUCK, json!({"outcome": "stuck", "why": why})),
         Outcome::Cancelled => (5, json!({"outcome": "cancelled"})),
         Outcome::NeedsConsent(why) => (SLOW_PLAN_NOT_CONSENTED, json!({"outcome": "needs_consent", "why": why})),
     }

@@ -1,5 +1,5 @@
 //! The conversation as the model is shown it: the journal's events, from the last compaction on.
-use crate::{events, repeat, ContextError};
+use crate::{events, repeat, stop, ContextError};
 use nibux_journal::{Event, Kind};
 use serde_json::{json, Value};
 
@@ -34,6 +34,7 @@ pub(crate) fn of(all: &[Event], rule: repeat::RepeatRule) -> Result<View, Contex
         shown = &all[at + 1..];
     }
     let told = repeat::told(all, rule);
+    let held = stop::told(all, rule);
     let mut open_calls: Vec<String> = Vec::new();
     for event in shown {
         let message = match event.kind {
@@ -46,10 +47,13 @@ pub(crate) fn of(all: &[Event], rule: repeat::RepeatRule) -> Result<View, Contex
                 open_calls = events::call_ids(&event.data);
                 view.messages.push(events::assistant_message(&event.data));
                 answered(&mut view, &event.data["usage"]);
-                if !events::is_empty_answer(&event.data) {
+                if held.contains(&event.seq) {
+                    json!({"role": "user", "content": stop::PLAN_NOTE})
+                } else if events::is_empty_answer(&event.data) {
+                    json!({"role": "user", "content": events::EMPTY_NOTE})
+                } else {
                     continue;
                 }
-                json!({"role": "user", "content": events::EMPTY_NOTE})
             }
             Kind::ToolResult => {
                 let id = event.data["call"].as_str().unwrap_or("").to_string();
@@ -60,6 +64,9 @@ pub(crate) fn of(all: &[Event], rule: repeat::RepeatRule) -> Result<View, Contex
                 let mut output = event.data["output"].as_str().unwrap_or("").to_string();
                 if let Some(note) = told.get(&event.seq) {
                     output.push_str(note);
+                }
+                if held.contains(&event.seq) {
+                    output = stop::PLAN_NOTE.to_string();        // the `answer` call: not taken, this is its result
                 }
                 json!({"role": "tool", "tool_call_id": id, "content": output})
             }

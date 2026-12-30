@@ -1,9 +1,10 @@
 //! One task as turns; one turn as a request, an answer, and its calls.
 use crate::{consent, Calls, LoopEvent, Outcome, Parts, ToolSpecView};
 use nibux_api::{ApiError, Completion, Delta, Finish, Request, ToolCall};
-use nibux_context::{compaction_now, events, next_request, plan_tool, read_plan, rendered_plan, standing_repeat, Next, PlanShown, Repeat, RequestParts};
+use nibux_context::{compaction_now, events, next_request, plan_tool, read_plan, rendered_plan, standing_refusals, standing_repeat, standing_stop, Next, PlanShown,
+                    Repeat, RequestParts, Stop};
 use nibux_journal::{Journal, JournalError, Kind};
-use nibux_permissions::{decide_call, Call, Subject, SubjectKind, Verdict};
+use nibux_permissions::{decide_call, refusal, Call, Subject, SubjectKind, Verdict};
 use serde_json::{json, Value};
 
 /// What a required call that did not come says (design page §32): the server did not hold `tool_choice` "required" (seen
@@ -112,7 +113,7 @@ fn turn(parts: &mut Parts, specs: &[ToolSpecView], writing: &mut Option<(std::ti
         _ if answer.tool_calls.is_empty() && parts.calls == Calls::Required => Ok(Some(failed(parts, format!(
             "a call was required and the turn is not one (the server returned text: {:?}){NOT_FORCED}", answer.content)))),
         _ if answer.tool_calls.is_empty() && answer.content.trim().is_empty() && empty_answers_of_this_task(parts)? == 1 => Ok(None),
-        _ if answer.tool_calls.is_empty() => Ok(Some(Outcome::Done(answer.content))),
+        _ if answer.tool_calls.is_empty() => ended(parts, answer.content),
         _ => calls_of_a_turn(parts, specs, &answer.tool_calls, on_event),
     }
 }
@@ -217,11 +218,31 @@ fn calls_of_a_turn(parts: &mut Parts, specs: &[ToolSpecView], calls: &[ToolCall]
             one_call(parts, specs, call, on_event)?;
         }
         if let Repeat::Stuck(why) = standing_repeat(&Journal::read(parts.journal.path())?, parts.setup.repeat) {
-            parts.journal.append(Kind::Error, json!({"what": why}))?;
-            return Ok(Some(Outcome::Stuck(why)));
+            return stuck(parts, why);
         }
     }
-    Ok(answered.map(Outcome::Done))
+    if let Some(answer) = answered {
+        return ended(parts, answer);
+    }
+    match standing_refusals(&Journal::read(parts.journal.path())?, parts.setup.repeat) {
+        Some(why) => stuck(parts, why),
+        None => Ok(None),
+    }
+}
+
+/// The model's answer: the task is done, unless its plan is unfinished - told once (the task goes on), then stuck.
+fn ended(parts: &mut Parts, answer: String) -> Result<Option<Outcome>, JournalError> {
+    match standing_stop(&Journal::read(parts.journal.path())?, parts.setup.repeat) {
+        Stop::Ends => Ok(Some(Outcome::Done(answer))),
+        Stop::Told => Ok(None),
+        Stop::Stuck(why) => stuck(parts, why),
+    }
+}
+
+/// The task ended as stuck, recorded.
+fn stuck(parts: &mut Parts, why: String) -> Result<Option<Outcome>, JournalError> {
+    parts.journal.append(Kind::Error, json!({"what": why}))?;
+    Ok(Some(Outcome::Stuck(why)))
 }
 
 /// The `answer` call: its text ends the task; without a text the model is told and the task goes on.
@@ -295,7 +316,7 @@ fn decided(parts: &mut Parts, specs: &[ToolSpecView], call: &ToolCall, arguments
     if allowed {
         Ok(parts.tools.run(&call.name, arguments))
     } else {
-        Ok((format!("{}: refused ({}); nothing was run", call.name, decision.rule), true))
+        Ok((refusal(&call.name, &decision.rule), true))
     }
 }
 

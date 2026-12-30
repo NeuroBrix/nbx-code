@@ -153,27 +153,27 @@ fn a_call_that_asks_is_run_only_on_a_yes_and_a_no_is_told_to_the_model_with_the_
 
 #[test]
 fn the_plan_tool_writes_the_plan_and_runs_nothing() {
-    let plan = "{\"items\":[{\"text\":\"look\",\"status\":\"doing\"}]}";
+    let plan = "{\"items\":[{\"text\":\"look\",\"status\":\"done\"}]}";
     let mut s = session("plan", vec![calls(&[("c1", "plan", plan)], Finish::ToolCalls), says("planned")], vec![]);
     assert_eq!(go(&mut s, Mode::ValidateAll, 8), Outcome::Done("planned".to_string()));
     assert!(s.tools.ran.is_empty() && s.asker.1.is_empty(), "the plan is the model's own: no tool runs, nobody is asked");
     assert!(kinds(&s).contains(&Kind::Plan));
     let second = &s.script.requests.borrow()[1];
-    assert!(second.messages[0]["content"].as_str().unwrap().contains("[doing] look"));
+    assert!(second.messages[0]["content"].as_str().unwrap().contains("[done] look"));
 }
 
 /// With the plan in its result (a new session's placement), the model reads its plan in the plan tool's answer, and
 /// the next request starts exactly as the one before (the system message unchanged).
 #[test]
 fn with_the_plan_in_its_result_the_model_reads_it_there_and_the_request_start_does_not_move() {
-    let plan = "{\"items\":[{\"text\":\"look\",\"status\":\"doing\"}]}";
+    let plan = "{\"items\":[{\"text\":\"look\",\"status\":\"done\"}]}";
     let mut s = session("plan_result", vec![calls(&[("c1", "plan", plan)], Finish::ToolCalls), says("planned")], vec![]);
     let setup = Setup { plan_shown: PlanShown::InResult, ..roomy() };
     assert_eq!(go_in(&mut s, Mode::ValidateAll, 8, Calls::Auto, setup), Outcome::Done("planned".to_string()));
     let requests = s.script.requests.borrow();
     assert_eq!(requests[0].messages[0], requests[1].messages[0], "the system message is the same");
     let result = requests[1].messages.iter().find(|m| m["role"] == "tool").unwrap();
-    assert!(result["content"].as_str().unwrap().contains("[doing] look"), "{result}");
+    assert!(result["content"].as_str().unwrap().contains("[done] look"), "{result}");
 }
 
 #[test]
@@ -313,6 +313,124 @@ fn the_same_call_with_the_same_result_is_told_then_ends_the_task_as_stuck() {
     assert_eq!(recorded.last().unwrap().kind, Kind::Error);
     let report = verify(s.journal.path(), &Tools::default().specs(), &roomy(), Mode::Free, Calls::Auto, "m", LIMITS).unwrap();
     assert_eq!(report.first_difference, None, "a stuck session verifies as what it was");
+}
+
+const DOING: &str = "{\"items\":[{\"text\":\"look\",\"status\":\"done\"},{\"text\":\"repair calc.py\",\"status\":\"doing\"},{\"text\":\"test\",\"status\":\"pending\"}]}";
+const DONE: &str = "{\"items\":[{\"text\":\"look\",\"status\":\"done\"},{\"text\":\"repair calc.py\",\"status\":\"done\"},{\"text\":\"test\",\"status\":\"done\"}]}";
+
+fn plan(id: &str, items: &str) -> Result<Completion, ApiError> {
+    calls(&[(id, "plan", items)], Finish::ToolCalls)
+}
+
+/// The session replayed from its journal is the one that ran.
+fn verifies(s: &Session, setup: &Setup, mode: Mode, calls: Calls) {
+    let report = verify(s.journal.path(), &Tools::default().specs(), setup, mode, calls, "m", LIMITS).unwrap();
+    assert_eq!(report.first_difference, None);
+}
+
+/// Seen on real tasks: the plan says `doing`, the model announces the repair and calls nothing. It is told once, and
+/// goes on.
+#[test]
+fn a_model_that_stops_with_its_plan_unfinished_is_told_once_and_goes_on() {
+    let mut s = session("plan_told", vec![plan("c1", DOING), says("I will now repair calc.py."), calls(&[("c2", "shell", "{\"command\":\"fix\"}")], Finish::ToolCalls),
+                                          plan("c3", DONE), says("Repaired.")], vec![]);
+    assert_eq!(go(&mut s, Mode::Free, 8), Outcome::Done("Repaired.".to_string()));
+    let requests = s.script.requests.borrow();
+    let told = requests[2].messages.last().unwrap();
+    assert_eq!(told["role"], "user");
+    assert!(told["content"].as_str().unwrap().contains("unfinished steps"), "{told}");
+    assert_eq!(requests[4].messages.iter().filter(|m| m["content"].as_str().is_some_and(|c| c.contains("unfinished steps"))).count(), 1);
+    assert_eq!(kinds(&s).iter().filter(|k| **k == Kind::User).count(), 1, "the note is derived, never journaled");
+    verifies(&s, &roomy(), Mode::Free, Calls::Auto);
+}
+
+#[test]
+fn a_model_that_stops_again_with_its_plan_unfinished_is_stuck_never_done() {
+    let mut s = session("plan_stuck", vec![plan("c1", DOING), says("I will now repair calc.py."), says("The repair comes next.")], vec![]);
+    match go(&mut s, Mode::Free, 8) {
+        Outcome::Stuck(why) => assert!(why.contains("[doing] repair calc.py") && why.contains("The repair comes next."), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(*kinds(&s).last().unwrap(), Kind::Error);
+    verifies(&s, &roomy(), Mode::Free, Calls::Auto);
+}
+
+/// One reminder a task: work done after it does not buy another.
+#[test]
+fn the_plan_reminder_is_given_once_a_task() {
+    let mut s = session("plan_once", vec![plan("c1", DOING), says("Now."), calls(&[("c2", "look", "{}")], Finish::ToolCalls), says("Next.")], vec![]);
+    assert!(matches!(go(&mut s, Mode::Free, 8), Outcome::Stuck(_)));
+}
+
+/// An empty answer has its own note first; the next one, the plan unfinished, is told of the plan; then stuck.
+#[test]
+fn empty_answers_do_not_end_a_task_whose_plan_is_unfinished_as_done() {
+    let mut s = session("plan_empty", vec![plan("c1", DOING), says(""), says(""), says("")], vec![]);
+    assert!(matches!(go(&mut s, Mode::Free, 8), Outcome::Stuck(_)));
+    let requests = s.script.requests.borrow();
+    let last = |i: usize| requests[i].messages.last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(!last(2).contains("unfinished steps") && last(3).contains("unfinished steps"));
+    drop(requests);
+    verifies(&s, &roomy(), Mode::Free, Calls::Auto);
+}
+
+/// A task can be to write a plan: one never begun is told once, then the task ends.
+#[test]
+fn a_plan_never_begun_is_told_once_and_may_be_the_answer() {
+    let mut s = session("plan_only", vec![plan("c1", "{\"items\":[{\"text\":\"look\",\"status\":\"pending\"}]}"), says("Here is the plan."), says("Only a plan was asked.")], vec![]);
+    assert_eq!(go(&mut s, Mode::Free, 8), Outcome::Done("Only a plan was asked.".to_string()));
+}
+
+/// Where every turn is a call, the `answer` call is the stop: held the same way, in its result.
+#[test]
+fn an_answer_call_with_the_plan_unfinished_is_held_too() {
+    let answer = |id: &str, text: &str| calls(&[(id, "answer", &format!("{{\"text\":\"{text}\"}}"))], Finish::ToolCalls);
+    let mut s = session("plan_answer", vec![plan("c1", DOING), answer("c2", "I will repair."), answer("c3", "Soon.")], vec![]);
+    match go_with(&mut s, Mode::Free, 8, Calls::Required) {
+        Outcome::Stuck(why) => assert!(why.contains("Soon."), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    let requests = s.script.requests.borrow();
+    let told = requests[2].messages.last().unwrap();
+    assert!(told["role"] == "tool" && told["content"].as_str().unwrap().contains("unfinished steps"), "{told}");
+    drop(requests);
+    verifies(&s, &roomy(), Mode::Free, Calls::Required);
+}
+
+/// A journal of before the rule: a header without it replays what nibux did then.
+#[test]
+fn without_the_rule_an_unfinished_plan_ends_as_it_did() {
+    let old = Setup { repeat: RepeatRule { plan_held: false, refusals_stop: false, ..RepeatRule::NEW }, ..roomy() };
+    let mut s = session("plan_old", vec![plan("c1", DOING), says("I will now repair calc.py.")], vec![]);
+    assert_eq!(go_in(&mut s, Mode::Free, 8, Calls::Auto, old.clone()), Outcome::Done("I will now repair calc.py.".to_string()));
+    verifies(&s, &old, Mode::Free, Calls::Auto);
+}
+
+/// Three turns of refused calls end the task, each call different: no repeat, and no thirty turns.
+#[test]
+fn turns_of_refused_calls_end_the_task_as_stuck() {
+    let refused: Vec<_> = (0..30).map(|i| calls(&[(&format!("c{i}"), "shell", &format!("{{\"command\":\"echo {i} > a\"}}"))], Finish::ToolCalls)).collect();
+    let mut s = session("refused", refused, vec![false; 30]);
+    match go(&mut s, Mode::ValidateAll, 30) {
+        Outcome::Stuck(why) => assert!(why.contains("3 turns in a row") && why.contains("echo 2 > a") && why.contains("does not allow"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(s.script.requests.borrow().len(), 3);
+    assert!(s.tools.ran.is_empty());
+    verifies(&s, &roomy(), Mode::ValidateAll, Calls::Auto);
+}
+
+/// Something learned between two refusals starts the count again; reading the same thing again does not.
+#[test]
+fn a_refusal_counts_again_from_the_last_thing_learned() {
+    let write = |i: usize| calls(&[(&format!("w{i}"), "shell", &format!("{{\"command\":\"echo {i} > a\"}}"))], Finish::ToolCalls);
+    let look = |i: usize, n: usize| calls(&[(&format!("l{i}"), "look", &format!("{{\"n\":{n}}}"))], Finish::ToolCalls);
+    let rules = |s: &mut Session| go(s, Mode::Default, 30);
+    let mut s = session("refused_learned", vec![write(0), write(1), look(0, 0), write(2), write(3), says("It cannot be done here.")], vec![false; 4]);
+    assert_eq!(rules(&mut s), Outcome::Done("It cannot be done here.".to_string()));
+    let mut s = session("refused_same", vec![look(0, 0), write(0), look(1, 0), write(1), look(2, 1), write(2), look(3, 1), write(3), look(4, 0), write(4)], vec![false; 5]);
+    assert!(matches!(rules(&mut s), Outcome::Stuck(_)));
+    assert_eq!(s.script.requests.borrow().len(), 10);
 }
 
 #[test]

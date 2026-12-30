@@ -78,8 +78,9 @@ what runs, or type it again yourself:
 nibux engine setup: running /tmp/nbx/bin/neurobrix setup --branch pytorch, outside the sandbox, with your rights: it installs the engine's libraries
 ```
 
-Before `--`, `nibux engine setup` takes nothing of its own: an option given there (`nibux engine setup --help`) is
-refused by name, with where it goes (`nibux engine setup -- --help`), and nothing runs. No other nibux command takes
+Before `--`, `nibux engine setup` takes nothing of its own but `--help`, which prints nibux's own usage: an option given
+there (`nibux engine setup --plan-only`) is refused by name, with where it goes (`nibux engine setup -- --plan-only`), and
+nothing runs. No other nibux command takes
 `--`. Which options `neurobrix setup` takes is NeuroBrix's to say: `nibux engine setup -- --help` asks it.
 
 - **Which `neurobrix`.** The one installed next to `nibux` first (the same environment's `bin` folder, `Scripts` on

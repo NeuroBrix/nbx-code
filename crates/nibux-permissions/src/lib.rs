@@ -18,8 +18,10 @@
 //!   A subject is a command line, a path, or a name (a subagent's, §30: matched whole, no chain rule).
 //! - `Rules::parse(text, source)`: a file not of the rules' shape is refused by name (source, index, what is wrong).
 
+mod refusal;
 mod rules;
 
+pub use refusal::{is_refusal, refusal, sandbox_denied, READ_ONLY, READ_ONLY_NOTE};
 pub use rules::{glob, Rule, Rules, Subject, SubjectKind};
 
 use nibux_sandbox::Level;

@@ -1968,3 +1968,29 @@ counted where they are given, in `NoHuman`, the asker of `exec`: a subagent's re
 before the exit code, kept through a failure and a plan, forgotten after. `tests/models_get.rs`: the engine named imports
 the file, the one on PATH when it is gone. `tests/request_shape.rs`: the effort to `neurobrix`. `tests/output_formats.rs`:
 a refused write in the three formats, and done with the option named.
+
+## 45. A task is not done while its plan is not, and refused calls are not retried for ever (2026-12-30)
+
+**The plan.** Seen five times out of five on "repair calc.py and replay its tests": the model wrote a plan, set a step to
+`doing`, announced the repair in text without a call, and the loop took the text for the answer: `done`, exit 0, nothing
+repaired. Now an answer without a call (or an accepted `answer` call) that leaves unfinished the plan written in this task
+is told once, in one message: make the next call, set every step to `done`, or say what blocks. If the model stops again
+and the plan is still unfinished, the task ends `Stuck`, exit 6, never `done`; the words name the step and carry the
+model's last ones, so an explanation is not lost. One reminder a task, whatever is done after it. A plan never begun
+(every step `pending`) may be what was asked ("write me a plan"): it is told once too, then the task is done. A plan of an
+earlier message of the human says nothing of this one, and the first empty answer keeps its own note (§17).
+
+**The refusals.** At the read-only level the sandbox refuses every write in the project, whatever the approval mode, and
+a model could try thirty ways, one a turn, up to the turn limit: each call was different, so no repeat. Now three turns
+with a refused call, nothing new learned between them, end the task as `Stuck`, naming the last refusal. Refused is: by
+the permissions, or by the read-only level (the file tools then say so in our own words, and the shell's output is
+followed by a line that does, instead of the system's "Read-only file system" alone). A call that succeeds with a result
+not yet seen in the task starts the count again; reading the same file again does not. Turns are counted, not calls: the
+model reads the refusals of one turn together.
+
+Both notes are derived from the journal, and the rule is in the session's header (`plan_held`, `refusals_stop`): a header
+without them replays what nibux did then.
+
+**The help.** `nibux --help`, `-h` and `help` print the usage on standard output, exit 0; `nibux <command> --help` or `-h`
+that of the command, its options written out. An option's value and what follows `--` are not a call for help. An unknown
+option is still refused by name, exit 64.
