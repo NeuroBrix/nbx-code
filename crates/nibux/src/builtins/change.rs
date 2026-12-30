@@ -12,7 +12,7 @@ pub(super) fn model(here: &mut Here, argument: &str) -> Result<Act, String> {
         let note = if here.session.current.model == recorded { "the header's".to_string() } else { format!("switched; the header's: {recorded}") };
         return Ok(Act::Say(format!("model: {} ({note})", here.session.current.model)));
     }
-    here.session.current.model = argument.to_string();
+    here.session.switch_model(argument)?;
     Ok(Act::Say(format!("the next tasks run with the model {argument} (recorded in each task's event)")))
 }
 
