@@ -28,6 +28,12 @@ jobs:
           fetch-depth: 0     # the whole history: the check refuses a shallow clone
       - name: No commit message names a coding assistant or its maker
         run: sh testing/ci-commit-words.sh
+  selfhosted-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Verify self-hosted runner guard
+        run: python3 scripts/ci/selfhosted_guard_check.py .github/workflows/*.yml
   test:
     strategy:
       fail-fast: false

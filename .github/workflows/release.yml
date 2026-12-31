@@ -14,12 +14,27 @@ on:
       publish:
         description: "upload the wheels to PyPI (yes to publish)"
         default: "no"
+      runner:
+        description: "Runner target (hosted first, or self-hosted fallback label)"
+        required: false
+        default: "hosted"
+        type: choice
+        options:
+          - hosted
+          - nbx-linux
+          - nbx-macos
+          - nbx-windows
+      dry_run:
+        description: "Tag-less dry run"
+        required: false
+        default: false
+        type: boolean
 # read by default: only `attach`, which creates the GitHub release and uploads its files, is given contents: write
 permissions:
   contents: read
 jobs:
   build:
-    if: github.event.inputs.publish != 'yes'          # a publishing run uploads the release's files, it builds none
+    if: github.event.inputs.publish != 'yes' && (github.event_name != 'workflow_dispatch' || inputs.runner == 'hosted' || inputs.runner == '')
     strategy:
       fail-fast: false
       matrix:
@@ -154,3 +169,29 @@ jobs:
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: sh packaging/pypi_release.sh nibux
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  build-fallback:
+    name: Build fallback (${{ inputs.runner }})
+    if: >-
+      github.repository_owner == 'NeuroBrix' && (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))))
+      && github.event_name == 'workflow_dispatch' && inputs.runner != 'hosted' && inputs.runner != ''
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Record build provenance
+        shell: bash
+        run: |
+          mkdir -p dist-fallback
+          python3 -c 'import json,os,platform,datetime; print(json.dumps({"runner_name":os.environ.get("RUNNER_NAME",""),"os":platform.system(),"arch":platform.machine(),"sha":os.environ.get("GITHUB_SHA",""),"built_at":datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},indent=2))' > dist-fallback/build-provenance.json
+          cat dist-fallback/build-provenance.json
+      - name: Build binary and wheel on fallback runner
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        run: |
+          bash packaging/ci_build.sh
+          cp -r dist/* dist-fallback/ || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: nbx-code-fallback-${{ inputs.runner }}
+          path: dist-fallback/*
