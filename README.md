@@ -1,6 +1,13 @@
 # NBX Code
 
+**Part of the NeuroBrix AI ecosystem**: NBX Code 0.1, the coding agent behind the `nibux` command.
+
+[![PyPI: nbx-code](https://img.shields.io/pypi/v/nbx-code?label=nbx-code&color=blue)](https://pypi.org/project/nbx-code/)
+[![PyPI: nibux](https://img.shields.io/pypi/v/nibux?label=nibux&color=blue)](https://pypi.org/project/nibux/)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/NeuroBrix)
+
+[Website](https://neurobrix.org) | [Model Hub (65 models)](https://neurobrix.org/models) | [Documentation](https://docs.neurobrix.org) | [NeuroBrix Engine](https://github.com/NeuroBrix/neurobrix) | [NeuroBrix Studio](https://github.com/NeuroBrix/neurobrix-studio)
 
 ![nibux chat with Devstral-Small-2-24B served by neurobrix: the request "Add a median function to stats.py", the agent's work ending in "Task completed", then the git diff of the new median function](https://raw.githubusercontent.com/NeuroBrix/nbx-code/main/docs/nbx-code-demo.gif)
 
@@ -73,6 +80,10 @@ at interactive speed. On a 16 GB GPU it runs in 16-bit by streaming its layers, 
 make it smaller, `neurobrix serve` takes `--quantize-weights int8` (or `int4`, on a device that has the kernels for
 it) for the weights and `--kv-quant int8` for the context's cache.
 
+Every serving and execution flag of the engine is in its generated reference,
+[`docs/reference/flags.md`](https://github.com/NeuroBrix/neurobrix/blob/main/docs/reference/flags.md); its HTTP server
+is described in [`docs/guide/embedding.md`](https://github.com/NeuroBrix/neurobrix/blob/main/docs/guide/embedding.md).
+
 One task, without a person, for scripts and CI (one JSON object per line on standard output):
 
     nibux exec "Run the tests and fix what fails." \
@@ -86,6 +97,10 @@ With llama.cpp or Ollama instead:
     ollama serve
     ollama pull qwen2.5:7b
     nibux chat --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b
+
+NBX Code also works directly from the **Code** tab of
+[NeuroBrix Studio](https://github.com/NeuroBrix/neurobrix-studio), the ecosystem's desktop application, with the same
+project memory, `nibux.md`.
 
 The full walk-through, with real output, is in [docs/getting-started.md](docs/getting-started.md).
 
@@ -555,3 +570,7 @@ Questions about supporting the project: contact@neurobrix.org
 ## License
 
 [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+
+---
+
+© 2025–2026 Hocine Benkelaya. NeuroBrix open-source components released under the Apache License 2.0; NeuroBrix Studio under the NeuroBrix Studio Source-Available License 1.0.
