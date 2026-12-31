@@ -39,8 +39,7 @@ jobs:
       fail-fast: false
       matrix:
         # Windows on main and by hand only: a branch's pull request runs Linux and macOS
-        os: [ubuntu-latest, macos-latest, windows-latest, windows-11-arm]
-    if: matrix.os == 'ubuntu-latest' || matrix.os == 'macos-latest' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        os: ${{ fromJSON((github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "macos-latest", "windows-latest", "windows-11-arm"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:

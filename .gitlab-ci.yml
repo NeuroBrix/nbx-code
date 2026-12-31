@@ -1,4 +1,41 @@
+# The GitLab mirror runs the Linux half of .github/workflows/ci.yml (the macOS half runs on GitHub).
+# The job provides what the tests need (git with an identity, bubblewrap that really confines here) and says so;
+# a test that still cannot run is named at the end (testing/skip.rs, testing/ci-not-run.sh), never skipped in silence.
+# Pipelines run for the default branch, tags, merge requests and by hand (web); never for another branch's push.
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "web"
+    - when: never
+
+commit-messages:
+  image: rust:1.99.1        # the same image as test-linux: it has git
+  variables:
+    GIT_DEPTH: "0"          # the whole history: the check refuses a shallow clone
+  script:
+    - sh testing/ci-commit-words.sh
+
+test-linux:
+  image: rust:1.99.1        # pinned: the toolchain the code is built and tested with
+  variables:
+    NIBUX_REQUIRE: "bubblewrap"                 # provided below: a test needing it fails rather than skips
+    NIBUX_TEST_SKIPS: "$CI_PROJECT_DIR/not-run"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends bubblewrap git netcat-openbsd curl >/dev/null
+    - git config --global user.name "CI" && git config --global user.email "ci@example.invalid"
+    - uname -r && (grep -o landlock /sys/kernel/security/lsm || echo "Landlock not active on this kernel")
+    - sh testing/ci-bubblewrap.sh
+    - rustup component add clippy
+  script:
+    - cargo test --workspace --locked --no-fail-fast
+    - cargo clippy --workspace --all-targets --locked -- -D warnings
+  after_script:
+    - sh testing/ci-not-run.sh
+
 stages:
+  - test
   - build
   - release
 
@@ -8,7 +45,7 @@ build-linux:
     - nbx-linux
   rules:
     - if: $CI_COMMIT_TAG =~ /^v/
-    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_REF_PROTECTED == "true"
   script:
     - bash packaging/ci_build.sh
     - bash packaging/build_meta.sh
@@ -22,7 +59,7 @@ build-macos:
     - nbx-macos
   rules:
     - if: $CI_COMMIT_TAG =~ /^v/
-    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_REF_PROTECTED == "true"
   script:
     - source ~/.zprofile 2>/dev/null || true
     - bash packaging/ci_build.sh
