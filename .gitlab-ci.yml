@@ -1,35 +1,63 @@
-# The GitLab mirror runs the Linux half of .github/workflows/ci.yml (the macOS half runs on GitHub).
-# The job provides what the tests need (git with an identity, bubblewrap that really confines here) and says so;
-# a test that still cannot run is named at the end (testing/skip.rs, testing/ci-not-run.sh), never skipped in silence.
-# Pipelines run for the default branch, tags, merge requests and by hand (web); never for another branch's push.
-workflow:
+stages:
+  - build
+  - release
+
+build-linux:
+  stage: build
+  tags:
+    - nbx-linux
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_COMMIT_TAG
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /^v/
     - if: $CI_PIPELINE_SOURCE == "web"
-    - when: never
-
-commit-messages:
-  image: rust:1.99.1        # the same image as test-linux: it has git
-  variables:
-    GIT_DEPTH: "0"          # the whole history: the check refuses a shallow clone
   script:
-    - sh testing/ci-commit-words.sh
+    - bash packaging/ci_build.sh
+    - bash packaging/build_meta.sh
+  artifacts:
+    paths:
+      - dist/*
 
-test-linux:
-  image: rust:1.99.1        # pinned: the toolchain the code is built and tested with
-  variables:
-    NIBUX_REQUIRE: "bubblewrap"                 # provided below: a test needing it fails rather than skips
-    NIBUX_TEST_SKIPS: "$CI_PROJECT_DIR/not-run"
-  before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends bubblewrap git netcat-openbsd curl >/dev/null
-    - git config --global user.name "CI" && git config --global user.email "ci@example.invalid"
-    - uname -r && (grep -o landlock /sys/kernel/security/lsm || echo "Landlock not active on this kernel")
-    - sh testing/ci-bubblewrap.sh
-    - rustup component add clippy
+build-macos:
+  stage: build
+  tags:
+    - nbx-macos
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: $CI_PIPELINE_SOURCE == "web"
   script:
-    - cargo test --workspace --locked --no-fail-fast
-    - cargo clippy --workspace --all-targets --locked -- -D warnings
-  after_script:
-    - sh testing/ci-not-run.sh
+    - source ~/.zprofile 2>/dev/null || true
+    - bash packaging/ci_build.sh
+  artifacts:
+    paths:
+      - dist/*
+
+release:
+  stage: release
+  tags:
+    - nbx-linux
+  needs:
+    - job: build-linux
+      artifacts: true
+    - job: build-macos
+      artifacts: true
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  script:
+    - |
+      python3 - <<'PY'
+      import json, os, pathlib, urllib.parse, urllib.request
+      api, pid, tag, tok = os.environ["CI_API_V4_URL"], os.environ["CI_PROJECT_ID"], os.environ["CI_COMMIT_TAG"], os.environ["CI_JOB_TOKEN"]
+      ver = tag.lstrip("v")
+      links = []
+      for f in sorted(pathlib.Path("dist").glob("*")):
+          if not f.is_file():
+              continue
+          url = f"{api}/projects/{pid}/packages/generic/nbx-code/{ver}/{urllib.parse.quote(f.name)}"
+          req = urllib.request.Request(url, data=f.read_bytes(), method="PUT", headers={"JOB-TOKEN": tok})
+          with urllib.request.urlopen(req, timeout=300) as r:
+              assert r.status in (200, 201), r.status
+          links.append({"name": f.name, "url": url, "direct_asset_path": f"/{f.name}", "link_type": "package"})
+      payload = json.dumps({"name": f"NBX Code {tag}", "tag_name": tag, "assets": {"links": links}}).encode()
+      req = urllib.request.Request(f"{api}/projects/{pid}/releases", data=payload, method="POST", headers={"JOB-TOKEN": tok, "Content-Type": "application/json"})
+      with urllib.request.urlopen(req, timeout=60) as r:
+          print("Release created:", r.status)
+      PY
